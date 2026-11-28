@@ -708,6 +708,27 @@ the exception leaves `run_next` and the loop pauses the runner (task 26 decides 
 clauses "the idle predicate turns true once the idle period passes" (task 22) and "the failure's own write is made to
 fail as well" (task 26) are not tested here; a paused runner has no way back until task 26.
 
+**D55 — Task 22 names three public functions, and its tests go in a new file.** (user, 2026-11-28, asked before task
+22's red tests were written; he approved the names and the placement. The question said "four names" and listed three;
+the three listed are the whole set.) In `treko/ledger_jobs.py`: `recover_interrupted(ledger)`, which at startup, after
+the lock, turns every `running` item into `interrupted` with `detail.stage` and `detail.repo` `None`, persists it (write
+4, section 5.6) and returns the ids it changed; and `is_idle(queue, paused, last_request, last_job_end, now,
+idle_secs)`, section 5.5's pure predicate, where `queue` is the list `ledger.snapshot()["queue"]` and every clock is
+passed in. In `treko/ledger_routes.py`: `is_status_poll(path)`, true only for `/ledger/status`. The tests go in the NEW
+`treko/test_ledger_lifetime.py` (B1, B2, the restart rows of D3 and D4, and `is_status_poll`), since `test_ledger_jobs.py`
+is 589 lines; spec section 1.1 holds that file to 800 lines and task 24's B3 will join it. `server.py` stands at 764 of
+its 780-line cap and task 22's own proof line requires it to stay at or under 780: if the edit would pass 780 the helper
+stops and the user is asked before anything is moved.
+**Decided by me and NOT asked, on the card for him to overrule:** (1) `is_idle` reads `busy` as an item `running`, or an
+item `waiting` while `paused` is false (a paused runner's waiting items do not count), and counts the idle period from
+the later of `last_request` and `last_job_end`, where a `last_job_end` of `None` (no job has ended yet) is ignored;
+idle is `not busy and now - that >= idle_secs`; (2) `is_status_poll` compares the part of the path before any `?`, so
+`/ledger/status?x=1` is still a status poll and `/ledger/status/` and `/ledger/statusx` are not; (3) startup calls
+`recover_interrupted`, starts the runner and wakes it, so waiting items start by themselves; (4) a failing write 4 is
+task 26's (startup exits 2 naming the file and the errno): until then `recover_interrupted` lets the error out, and the
+watchdog keeps the `paused` input at `runner.paused()`, a runner never started because git is too old (D33) being a later
+task's.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
