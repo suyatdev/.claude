@@ -88,6 +88,9 @@ def test_no_retired_variable_name_survives_in_server_source(retired):
     # D6 moved constants and `bind_surface` out of server.py; without this the guard would
     # stop seeing the code it moved.
     assert retired not in (Path(channel.__file__)).read_text()
+    # D58 moved `read_port` and `read_timeout`, where a fallback to a retired name would hide,
+    # into server_startup.py. Read by path, not imported, so only this guard fails if the file is gone.
+    assert retired not in (Path(server.__file__).with_name("server_startup.py")).read_text()
 
 
 # --------------------------------------------------------------------------
