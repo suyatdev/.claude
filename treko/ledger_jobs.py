@@ -293,3 +293,36 @@ class JobRunner:
             return dict(part, run=run)
         return dict(part, failure={"exit": proc.returncode, "timedOut": expired.is_set(), "stderr": last,
                                    "stage": stage_reached(reported)})
+
+
+# ------------------------------------------------------------------------------- lifetime (sections 5.2, 5.5; D55)
+
+INTERRUPTED, RUNNING, WAITING = "interrupted", "running", "waiting"
+
+
+def recover_interrupted(ledger):
+    """Startup, after the lock: every `running` item was cut off by a hard kill, so it becomes `interrupted` with no
+    stage or repo known (section 5.2), saved in one write (section 5.6 write 4). Returns the ids it changed. It
+    writes nothing when nothing was running, and a failed write raises LedgerWriteError with the state unchanged."""
+    changed = []
+
+    def change(state):
+        for item in state["queue"]:
+            if item["state"] == RUNNING:
+                item.update(state=INTERRUPTED, detail=detail_of(JobFailure(INTERRUPTED, None)))
+                changed.append(item["item"])
+        return state
+
+    if any(item["state"] == RUNNING for item in ledger.snapshot()["queue"]):
+        ledger.update(change)  # the choice is made inside the change, so it cannot go stale
+    return changed
+
+
+def is_idle(queue, paused, last_request, last_job_end, now, idle_secs):
+    """Section 5.5: the server may exit when no job is running, none is waiting for a runner that is going, and
+    `idle_secs` have passed since the later of the last request and the last job end (None: no job has ended)."""
+    for item in queue:
+        if item["state"] == RUNNING or (item["state"] == WAITING and not paused):
+            return False
+    last_activity = last_request if last_job_end is None else max(last_request, last_job_end)
+    return now - last_activity >= idle_secs

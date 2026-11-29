@@ -17,6 +17,7 @@ from ledger_state import LedgerWriteError, enqueue, hide_run, queue_label, remov
 
 STORE_FILE = "tracker-data.js"  # where runs live; server.py's FIRST_RUN_OPTIONAL names the same file
 TOKEN_HEADER = "X-Tracker-Token"
+STATUS_PATH = "/ledger/status"
 STORE_UNREADABLE = "store_unreadable"
 LEDGER_MAX_BODY_BYTES = 4096  # a macOS path alone can be 1024 bytes and JSON quoting can double it (3.4 step 3)
 MAX_DIRECTORY_BYTES, MAX_NAME_BYTES, MAX_RUN_BYTES = 1024, 255, 255
@@ -311,3 +312,9 @@ def handle_op(op, fields, config):
     if answer[0] == 200 and op in WAKING_OPS:
         config["runner"].wake()
     return answer
+
+
+def is_status_poll(path):
+    """True for a request to /ledger/status (its query string ignored): the page polls it, and a poll alone must not
+    keep the server awake (section 2 default 2)."""
+    return path.split("?", 1)[0] == STATUS_PATH

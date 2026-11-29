@@ -36,6 +36,7 @@ import store_location  # noqa: E402  (D1, D2 and D4 live there; see D5 for why)
 import ledger_routes  # noqa: E402  (D46: what /ledger/status checks and answers)
 from ledger_state import (  # noqa: E402  (D44: the saved queue and the one-server-per-folder lock)
     Ledger, LedgerStartupError, acquire_store_lock, load_ledger)
+import ledger_jobs  # noqa: E402  (D55: startup recovery and the idle predicate)
 from ledger_jobs import ChildRegistry, JobRunner  # noqa: E402  (D45: the job runner and its child registry)
 from store_location import StartupAbort  # noqa: E402  (moved out per D5, both modules import it)
 from channel import (  # noqa: E402  (D6: the cmux control channel and its closed reason set)
@@ -322,6 +323,13 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def parse_request(self):
+        # The idle clock moves on a parsed request line, so a status poll can be told apart (section 2 default 2).
+        parsed = super().parse_request()
+        if parsed and not ledger_routes.is_status_poll(self.path):
+            self.server.last_request = time.monotonic()
+        return parsed
+
     def __getattr__(self, name):
         # BaseHTTPRequestHandler dispatches on do_<METHOD>. Anything not defined below is
         # 405 rather than the base class's 501, so an unusual verb is answered the same
@@ -601,10 +609,6 @@ class ControlServer(http.server.ThreadingHTTPServer):
         self.last_request = time.monotonic()
         super().__init__(address, handler)
 
-    def process_request(self, request, client_address):
-        self.last_request = time.monotonic()
-        super().process_request(request, client_address)
-
 
 # ----------------------------------------------------------------- lifetime
 
@@ -619,7 +623,8 @@ def watchdog(httpd, idle_secs, poll_secs, parent_pid, stop):
         if os.getppid() != parent_pid:
             sys.stderr.write("server: parent session ended; exiting\n")
             break
-        if time.monotonic() - httpd.last_request >= idle_secs:
+        if ledger_jobs.is_idle(httpd.config["ledger"].snapshot()["queue"], httpd.config["runner"].paused(),
+                               httpd.last_request, httpd.config["runner"].last_job_end, time.monotonic(), idle_secs):
             sys.stderr.write("server: idle for %ds; exiting\n" % idle_secs)
             break
     else:
@@ -716,10 +721,12 @@ def main(argv=None):
         sys.stderr.write("server: %s\n" % exc)
         httpd.server_close()
         return 2
-    # The one place the real environment is read for children (a copy). No wake here: restart is task 22's.
+    # The one place the real environment is read for children (a copy).
     config["registry"], config["scan_secs"] = ChildRegistry(dict(os.environ)), scan_secs
     config["runner"] = JobRunner(config["ledger"], config["registry"], config["store_path"], analyze_secs, scan_secs)
+    ledger_jobs.recover_interrupted(config["ledger"])  # before the runner starts, so it is never run again (D3)
     config["runner"].start()
+    config["runner"].wake()  # items still waiting start by themselves
 
     # Both steps below are auto-launch only (--open); a plain `server.py` start must not
     # gain a side effect it never had -- other tests start the server against a deliberately
