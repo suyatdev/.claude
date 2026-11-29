@@ -781,6 +781,57 @@ queue gains that first item. No test's meaning changes and no production code ch
 overrule:** until the clean-shutdown tasks (23, 24) land, `Server.stop()`'s `SIGTERM` is a hard kill, so each of the four leaves
 one fake-scan process alive for the rest of its ten seconds.
 
+**D57 — Task 23 names two new things, adds two test files, and touches `ledger_routes.py`.** (user, 2026-11-28, asked
+before task 23's red tests were written; he approved all three questions as proposed: the names and the two test files, the
+change to `treko/ledger_routes.py`, which is not on the task's own Files line, and fitting the writer plug into
+`ledger_state.py` without growing it (400 of 400) rather than moving code out first.) The proposal came from a read-only
+Opus planner and is a claim: I re-opened only three of its citations, and they hold: the closed-registry check in
+`ledger_jobs.py` (the loop at line 137 and `run_next` at about 152), `Ledger.update` calling the module's `write_ledger` at
+`ledger_state.py:292-299`, and the bare `finally: stop.set(); httpd.server_close()` at `server.py:764-766`. Its line
+estimates below are not measured.
+**New.** (1) `ledger_state.Ledger(state=None, store_dir=None, write_ledger=None)`: the function that saves `ledger.json`,
+called as `write_ledger(store_dir, state)` on every change. Left out, the module's own `write_ledger` is looked up at each
+save, not bound in the signature, because tests patch `ledger_state.write_ledger` (the planner lists
+`test_ledger_store.py:391`, `test_ledger_edits.py:67` and `:313`, `test_ledger_accept.py:85`, `:228` and `:389`; I did not
+re-check them) and a default bound in the signature would make those patches see nothing. Tests pass one that counts saves or
+closes the registry during a chosen save; task 26 passes one that fails. Three lines change and one docstring is reflowed, so
+the file stays at 400. (2) `ledger_jobs.shut_down(registry, runner)` and `SHUTDOWN_WAIT_SECS = 0.4`: close the registry, kill
+and reap every registered process group (the job's and any submit-time scan's), then wait at most 0.4 s for the runner to
+save how its job ended; safe when the runner never started.
+**Changed.** `JobRunner.run_next()`: a job whose first launch (its scan) is refused goes back to `waiting`, a job stopped
+later ends `interrupted`, and a scan or analyzer that ends after the close is never read as a failure (and a check before
+each family). `ledger_routes.accept_analysis` and `handle_op` return `None` when the registry closed while the request's scan
+ran, and `server.py`'s `_handle_ledger` then sends nothing. `main()`'s `finally` calls `shut_down` before `server_close()`.
+**Tests** go in the NEW `treko/test_ledger_shutdown.py` (in process) and `treko/test_ledger_shutdown_server.py` (end to
+end), not in the spec's `test_ledger_jobs.py` (589 lines; it would pass the 800 cap).
+**Not task 23's (planner's reading of the spec):** the `SIGTERM` and `SIGHUP` handlers, the ignore of a second signal and
+`Server.stop()` becoming tidy (24); failed writes 1 to 6, exit 2 on write 4 and resuming a paused runner (26); the B1 and D11
+rows over the new endings (25); D2's put-back transition (27); the legacy `run_reanalyze` child outside the registry (29, 38).
+**Decided by the planner or me and NOT asked, on the card for him to overrule:** (1) a killed scan's `detail` is stage
+`scan`, repo `null`; a killed analyzer's is the stage it reached and its family's label; a family stopped by the check or by
+a refused launch is `worktrees` and its family's label; in every case `error`, `exit` and `errno` are `null` and `timedOut`
+is `false`; (2) after the close any scan or analyzer that ends, whatever its exit status, ends the job `interrupted`, and
+no merge or write is tried; (3) the put-back changes only `state`, keeps the item's place in the queue and sets
+`last_job_end`; (4) the log lines are `server: job <item> interrupted at <stage>` and `server: job <item> waiting at start`;
+(5) a request whose scan shutdown killed writes no audit line and queues nothing, and D49's `500 internal_error` for a launch
+refused by an already-closed registry stays; (6) `main()`'s `try` starts just before the runner starts, so the `--open` block,
+the watchdog and the banner move inside it with no line added; (7) 0.4 s, because `serve_forever` can take its full 0.5 s
+poll to notice a stop, leaving about half a second inside the poll + 1 s exit bound, and a job not saved by then is
+recovered at the next start without detail, as after a hard kill; (8) failing writes 5 and 6 stay task 26's, and until then
+the loop logs and pauses and the bounded wait still lets the server exit; (9) task 24 can call `registry.close()` and its
+ignore step just before `shut_down`, whose own close is then a no-op.
+**Budget, the planner's estimate, to be measured at green:** `ledger_jobs.py` about 363 of 400, `server.py` about 774 of
+780 (the cap still binds: spec line 4000), `ledger_routes.py` about 324 of 400. Task 24 will need about 10 lines of
+`server.py` and have about 6, so it will probably need §1.1's planned extraction of `read_timeout` through `probe_listener`
+(`server.py:161-266`) into `server_startup.py`.
+**What the red tests must pin, so a wrong shortcut fails:** count saves through the writer, not only end states (without the
+check before step 1 the end state and the file bytes are identical); start markers for anything that must never start; the
+exact endings (`interrupted` with `error` `null`; the put-back `waiting` with `last_job_end` set; never `scan_failed`,
+`scan_timeout`, `analysis_failed` or `internal_error`); "gone" is `os.killpg(<pid the fake wrote>, 0)` raising
+`ProcessLookupError`; the server exits 0 within the poll + 1 s bound plus slack; a hung request gets no status line at all;
+and if pytest runs with SIGINT ignored the server inherits it, so the helper sets `signal.default_int_handler` around the
+launch.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
