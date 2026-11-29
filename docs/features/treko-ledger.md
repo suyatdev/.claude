@@ -729,6 +729,37 @@ task 26's (startup exits 2 naming the file and the errno): until then `recover_i
 watchdog keeps the `paused` input at `runner.paused()`, a runner never started because git is too old (D33) being a later
 task's.
 
+*D55 addendum (2026-11-28, recorded with the green code, commits d4b92f8 red and 9fc4629 green; none of it changes a name
+above).* `treko/test_ledger_lifetime.py` (589 lines) collects 54 cases: 52 fast and the 2 slow B2 tests. On arrival, by my
+runs: the fast run was 51 failed and 1 passed, the slow run 2 failed. The failures said `is_idle` missing (29), `is_status_poll`
+missing (14), `recover_interrupted` missing (6), the two server restart tests never seeing the waiting item start within 20 s,
+and both B2 tests "still alive 66 s after the last real request, with /ledger/status polled throughout". The one pass is D4:
+a job running with no client connected was already built, so that test is a guard against a regression, not a red test. The
+helper reports that all 54 passed against a throwaway implementation and that 12 deliberately wrong ones (a recovery that
+sets `running` to `waiting`, `min` instead of `max`, `>` instead of `>=`, a prefix match in `is_status_poll`, no wake at
+startup, and so on) each failed at least one test; I did not re-run those. Green: `ledger_jobs.py` 328 lines,
+`ledger_routes.py` 320, `server.py` 771 of its 780 cap (`wc -l`). Whole `treko` directory on the green tree: 1113 passed,
+37 failed and 14 errors, all in the five Chrome-pin files of D44 (test_sidebar 8, test_theme 12, test_drawer 6,
+test_drawer_sections 11, test_nontext_contrast 14), counted per file from the run's output; four older HTTP rows needed
+D56 first.
+**Decided by the red helper and NOT asked, on the card for him to overrule:** (1) in the end-to-end D3 and D4 tests the
+"done" item ends `failed` with `no_repository`, since a real success needs the real analyzer, so they prove the runner
+started and finished the job, not that a run was stored; (2) the interrupted item's `detail` is asserted as all five keys
+(`stage` and `repo` `None`, `exit` `None`, `timedOut` `False`, `errno` `None`), not only the two D55 names; (3)
+`recover_interrupted` writes nothing when no item is running (a test pins it: an unwritable store must not stop a startup
+with nothing to record); (4) the order of the returned ids is asserted only in the single-item cases; (5) no `slow` marker is
+registered in the repo, so pytest prints one unknown-mark warning per run; I left it; (6) B2's bounds are an exit within the
+idle period + the poll + 5 s of the last real request, a loose lower bound of 55 s, and a control test with a `GET /` at 40 s
+that must keep the server alive at 62 s and end it by about 106 s (about 2 min 50 s for the two); (7) the put-back and the
+shutdown interruption are pure table rows only, driving them through the runner being task 23's; (8) `is_status_poll` takes
+the raw request path, so an encoded spelling of the status path counts as activity (the safe direction), untested.
+**Decided by the green helper and NOT asked:** `INTERRUPTED` is passed to `JobFailure` as its code only so `detail_of` can be
+reused (an interrupted item's `error` stays `None`); `recover_interrupted` takes a snapshot first and decides again inside
+`update`; the watchdog reads `httpd.config["ledger"]` and `["runner"]` directly; `server.py` keeps its three
+`"/ledger/status"` literals and only `ledger_routes.py` got the new constant. **A consequence, mine:** the idle clock now
+moves on a parsed request line, so a connection that sends no request line no longer counts as activity (before, any
+connection did).
+
 **D56 — Task 22's startup wake breaks four old HTTP rows, and they are re-seeded behind a held-up first job.** (user,
 2026-11-28, asked at the green step; he chose to edit the four tests over dropping the startup wake.) D55 call 3 makes
 startup start the runner and wake it, so a `waiting` item seeded in `ledger.json` now runs. Four rows seeded one and relied on
@@ -858,7 +889,7 @@ spec §11; a card decision is written "decision D10", and a round-2 fix "fix F4"
 - [x] 19 — Run queued analyses one at a time, with progress that moves only on real stages (E4, D7) (done, red 804d849, green b1d3fa9; built before 14 per D44; names D45; tests in treko/test_ledger_runner.py; ledger_jobs.py is 390 of its 400-line cap)
 - [x] 20 — Give each way a job can fail its own code and reason (D12, D13) (done, red e57d9e2, green 41bc54b; names D53 and its two addenda; tests in treko/test_ledger_failures.py, not the spec's two named test files, which are full; ledger_jobs.py is 419 lines, over its 400 cap, and he chose to split it in its own step before task 21 (done, 7d2dead: ledger_jobs.py 273 lines, ledger_children.py 172); whole treko directory: 1046 pass, the only red the 51 Chrome-pin tests of D44)
 - [x] 21 — Make sure no job can stay "running" for ever (D14, D15) (done, red ce12df0, green a17174b; names D54 and its addendum; tests in treko/test_ledger_catchall.py, not the spec's test_ledger_jobs.py, which is full; no sweep of the child registry, he chose to skip it; whole treko directory: 1059 pass, the only red the 51 Chrome-pin tests of D44)
-- [ ] 22 — After a restart, mark the interrupted job and start the waiting ones; polling alone never keeps the server awake (D3, D4, B2)
+- [x] 22 — After a restart, mark the interrupted job and start the waiting ones; polling alone never keeps the server awake (D3, D4, B2) (done, red d4b92f8, green 9fc4629; names D55 and its addendum; D56 a3b11ea and its test edit 069e0bb re-seeded four old HTTP rows the startup wake broke; tests in the new treko/test_ledger_lifetime.py, 54 cases, the 2 slow ones about 3 minutes; server.py 771 of 780; whole treko directory: 1113 pass, the only red the 51 Chrome-pin tests of D44)
 - [ ] 23 — Stop cleanly: no new work, every process killed, the job marked interrupted (D6)
 - [ ] 24 — Shut down as tidily on a stop request or a closed terminal as on Ctrl-C (B3)
 - [ ] 25 — Check that every way a job ends restarts the idle clock and keeps its reason (B1, D11)
