@@ -26,8 +26,8 @@ import ledger_state  # noqa: E402
 import store  # noqa: E402
 from test_ledger_accept import REAL_WRITE, cmux_log, queued, refuse_write, req, snap, untouched, writes  # noqa: E402,F401
 from test_ledger_accept import disk as folder_disk  # noqa: E402
-from test_ledger_accept_server import (SAMPLE_RUNS, Runner, assert_refused, audit_since, boot, config, ledger_doc,  # noqa: E402,F401
-                                       post)  # cmux_log is autouse (A5), boot and writes are fixtures
+from test_ledger_accept_server import (SAMPLE_RUNS, Runner, assert_refused, audit_since, boot, config, held_item,  # noqa: E402,F401
+                                       ledger_doc, post, wait_until_held)  # cmux_log is autouse (A5), boot and writes are fixtures
 from test_ledger_accept_server import disk as server_disk  # noqa: E402
 
 NO_ITEM = "f" * 16  # 16 hex digits that name no item
@@ -345,17 +345,21 @@ def test_http_retry_of_an_unknown_item_is_404_no_such_item(boot):
 
 
 def test_http_retry_of_a_waiting_item_is_409_not_retryable(boot):
-    """A2 row. The item is seeded and nothing wakes the runner (a refusal never does), so it stays waiting."""
-    srv = boot(seed=lambda proj: seeded_doc([item(1, "waiting")]))
+    """A2 row. A held item is seeded first (running at boot, holding the runner), so the item under test stays waiting
+    behind it. Catches a retry that accepts a waiting item (it would then be changed or queued twice)."""
+    srv = boot(seed=lambda proj: seeded_doc([held_item(), item(1, "waiting")]))
+    wait_until_held(srv)
     assert_refused(srv, {"op": "retry", "item": iid(1)}, 409, "not_retryable")
-    assert [row["state"] for row in server_doc(srv)["queue"]] == ["waiting"]
+    assert [row["state"] for row in server_doc(srv)["queue"]] == ["running", "waiting"]
 
 
 def test_http_retry_of_a_failed_item_whose_run_is_waiting_is_409_already_queued(boot):
-    """A2 row. The twin is seeded waiting, as in the analyze already_queued row, so it stays waiting."""
-    srv = boot(seed=lambda proj: seeded_doc([item(1, "failed", proj), item(2, "waiting", proj)]))
+    """A2 row. A held item is seeded first (running at boot, holding the runner), so the twin of the failed item, seeded
+    waiting as in the analyze already_queued row, stays waiting behind it. Catches a retry that ignores a live twin."""
+    srv = boot(seed=lambda proj: seeded_doc([held_item(), item(1, "failed", proj), item(2, "waiting", proj)]))
+    wait_until_held(srv)
     assert_refused(srv, {"op": "retry", "item": iid(1)}, 409, "already_queued")
-    assert [row["state"] for row in server_doc(srv)["queue"]] == ["failed", "waiting"]
+    assert [row["state"] for row in server_doc(srv)["queue"]] == ["running", "failed", "waiting"]
 
 
 def test_http_delete_of_the_only_visible_run_is_409_last_run(boot):

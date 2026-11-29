@@ -1,7 +1,7 @@
 """Task 17, part 2 (spec 3.4 step 8, 3.5, 5.6; G7, A2 rows, A5; D49): the ops route (`handle_op`, reanalyze, G7) in process,
 then the same codes as real HTTP requests to a real `server.py`. Helpers and the A5 autouse fixture come from
 test_ledger_accept.py. Server rows swap the scan script inside the harness's private tree copy: its `branch` field names
-the outcome to print, and `hang`, `crash`, `garbage` misbehave. The token goes only into headers.
+the outcome to print, `hang`, `crash`, `garbage` misbehave, and `hold` answers as the default does after HOLD_SECS. The token goes only into headers.
 API ASSUMED: as test_ledger_accept.py. NOT drivable over HTTP: `launch_failed` (the scan runs on the server's own
 interpreter, so nothing cheap stops it starting); it is driven in process in test_ledger_accept.py."""
 
@@ -25,6 +25,7 @@ from test_ledger_accept import (HEX16, SCAN_SECS, cmux_log, fake_scan, make_ledg
 from test_ledger_scan_more import add_worktree, git, make_repo, world  # noqa: E402,F401  (`world` is a fixture)
 from test_ledger_scan_narrow import write_card  # noqa: E402
 
+HOLD_SECS = 10  # how long the `hold` mode sleeps; HTTP_SCAN below is built from it, so the two cannot drift apart
 HTTP_SCAN = '''import json, sys, time
 request = json.load(sys.stdin)
 mode = request["branch"]
@@ -35,10 +36,14 @@ elif mode == "crash":
 elif mode == "garbage":
     print("not json")
 else:
+    if mode == "hold":
+        time.sleep(HOLD_SECS)
     print(json.dumps({"outcome": mode or "ok", "families": [], "questions": [], "missed": {}}))
-'''
+'''.replace("HOLD_SECS", str(HOLD_SECS))
 SAMPLE_RUNS = [run["id"] for run in store.read_store(harness.REAL_TREE / "tracker-data.sample.js")["runs"]]
 TOKEN = "X-Tracker-Token"
+HELD_NUMBER = 99  # the held item's id; item numbers 1 to 20 are taken by the other rows
+HELD_WAIT_SECS = 5  # how long a test waits for the held item to start (the scan itself sleeps HOLD_SECS)
 
 
 # ------------------------------------------------------------------------- reanalyze, G7, and handle_op (in process)
@@ -200,6 +205,26 @@ def queue_of(srv):
     return srv.get("/ledger/status", headers={TOKEN: srv.token}).json()["queue"]
 
 
+def held_item(number=HELD_NUMBER):
+    """A waiting item whose scan sleeps HOLD_SECS. Seed it FIRST: task 22's startup wake runs the oldest waiting item at boot,
+    so this one becomes `running` and holds the one-job-at-a-time runner, and the item a test is about stays `waiting`
+    behind it. Its own id, directory and branch give it a run id no other item in a test shares."""
+    row = queued(req("hold", branch="hold"), number=number)
+    row["queuedAt"] = "2026-11-13T00:00:00Z"  # older than every other seeded item, so it is the one the runner takes
+    return row
+
+
+def wait_until_held(srv, number=HELD_NUMBER):
+    """Wait (bounded) until the status route shows the held item `running`, so its own save at boot lands before any
+    snapshot of ledger.json that a test takes."""
+    deadline = time.monotonic() + HELD_WAIT_SECS
+    while time.monotonic() < deadline:
+        if [row["state"] for row in queue_of(srv) if row["item"] == "%016x" % number] == ["running"]:
+            return
+        time.sleep(0.05)
+    raise AssertionError("the held item never became running: %r" % queue_of(srv))
+
+
 def audit_since(srv, baseline):
     deadline = time.monotonic() + 5
     while len(srv.audit()) <= baseline and time.monotonic() < deadline:
@@ -242,14 +267,18 @@ def test_http_an_accepted_analyze_answers_audits_and_records_the_request(boot):
 
 
 def test_http_started_is_false_when_another_item_is_already_waiting(boot):
-    """Catches `started` hard-coded true: the page would tell the user a queued job had begun."""
-    srv = boot(seed=lambda proj: ledger_doc([queued(req("/work/other"))]))
+    """Catches `started` hard-coded true: the page would tell the user a queued job had begun. A held item is seeded first
+    (so it is running at boot and the one under test is waiting behind it), then the other item is waiting."""
+    srv = boot(seed=lambda proj: ledger_doc([held_item(), queued(req("/work/other"))]))
+    wait_until_held(srv)
     assert post(srv, {"op": "analyze", "directory": srv.proj})[1].get("started", "no body") is False
 
 
 def test_http_a_run_already_waiting_is_409_already_queued(boot):
-    """A2 row. The item is seeded, so it is still waiting however fast the server is."""
-    srv = boot(seed=lambda proj: ledger_doc([queued(req(proj))]))
+    """A2 row. A held item is seeded first (running at boot, holding the runner), so the seeded item for the run is still
+    waiting however fast the server is. Catches a check that misses a waiting twin."""
+    srv = boot(seed=lambda proj: ledger_doc([held_item(), queued(req(proj))]))
+    wait_until_held(srv)
     assert_refused(srv, {"op": "analyze", "directory": srv.proj}, 409, "already_queued")
 
 
