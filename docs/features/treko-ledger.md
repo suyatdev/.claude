@@ -832,6 +832,43 @@ exact endings (`interrupted` with `error` `null`; the put-back `waiting` with `l
 and if pytest runs with SIGINT ignored the server inherits it, so the helper sets `signal.default_int_handler` around the
 launch.
 
+*D57 addendum (2026-11-29, recorded with the green code, commits d713de4 red and 9c66c36 green; none of it changes a name
+above).* Two NEW files: `treko/test_ledger_shutdown.py` (586 lines, 36 cases) and `treko/test_ledger_shutdown_server.py`
+(285 lines, 5 cases). On arrival, by my run: 38 failed and 3 passed. The 3 passes (read off the failure list) are a control
+(the D6 two-family case against a registry with no `closed` flag, which must fail its own assertions), a guard on call 5 (a
+launch refused by an already-closed registry still answers `500 internal_error`), and a guard that a patched
+`ledger_state.write_ledger` is still seen. The red helper built a reference version in scratch and I re-ran both files
+against it: 41 passed. It reports that 20 deliberately wrong versions of it each failed at least one test except one (below);
+I did not re-run those. Green, by `wc -l`: `ledger_state.py` 400 of 400, `ledger_jobs.py` 392, `ledger_routes.py` 327,
+`server.py` 774 of 780 (task 24 has 6 lines left there). Whole `treko` directory at 9c66c36: 1154 passed, 37 failed and 14
+errors, all in the five Chrome-pin files of D44 (test_sidebar 8, test_theme 12, test_drawer 6, test_drawer_sections 11,
+test_nontext_contrast 14 errors), counted per file from the output. The green helper's own runs (the new files three times
+at 41 each, 716 across 15 neighbouring files) I did not repeat on their own; my whole run covers them.
+**Not testable, and why:** the check before each family (in `_run_job`'s loop) changes nothing a test can see, because the
+window between it and the refused-launch handling is microseconds; the helper's version without it passed 41 of 41. It is in
+the code as the spec asks and nothing pins it. The check before step 1 already existed in `run_next`, so that test is red
+today only because `Ledger` takes no writer: it guards, it does not discriminate further. The end-to-end rows cannot tell
+"the handler sends nothing" from "the handler crashed" (the client sees a closed connection either way), so that half is
+pinned by an in-process handler test.
+**Decided by the red helper and NOT asked, on the card for him to overrule:** (1) a killed analyzer's `detail.stage` is
+`ledger_failures.stage_reached(<stages it reported>)`: `worktrees` at no report, `cards` at two; (2) a put-back also clears
+`runner.progress()`; (3) the put-back test compares the whole item, so only `state` may change; (4) the log lines are
+compared exactly; (5) a scan that finishes cleanly after the close also gets no answer (call 5 named killed scans only);
+(6) `reanalyze` is covered like `analyze`; (7) a hung request is a fake scan sleeping 120 s, and the client must see a closed
+connection with no status line; (8) bounds: exit within poll + 1 + 2 s of SIGINT, 0.6 s extra in process, a group counts as
+gone within a 1.0 s grace; (9) `shut_down` must work on an already-closed registry, with or without a started runner; (10)
+"waits for the runner's save" is observed through a 0.15 s writer, "wedged" through a writer blocked on the `interrupted`
+save; (11) the end-to-end jobs are seeded into `ledger.json`; (12) parent death checks that the server's pid vanishes and
+the port frees, not an exit status; (13) the handler test uses a stand-in `self`.
+**Decided by the green helper and NOT asked:** `JobRunner.wait_idle(secs)`, backed by an event, is how `shut_down` learns the
+runner has saved (D57 did not say how); a new `Stopped` exception (stage, repo, at_start) carries the stop to a new `_stop`
+method that does the save and the log line; the close check after the scan runs before `_scan_error`, and the one after an
+analyzer runs after its `finally`; a launch refused after the first ends `interrupted` at `worktrees` with that family's
+label; `stop = threading.Event()` now sits just above the new `try:` so the `finally` can always set it; `shut_down` runs
+after `stop.set()` and before `server_close()`; a close during the merge or write step is NOT handled (the spec covers scans
+and analyzers only). **A consequence, mine:** `shut_down` ignores whether `wait_idle` timed out, so a runner still busy after
+0.4 s is left, as D57 call 7 says.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
@@ -941,7 +978,7 @@ spec §11; a card decision is written "decision D10", and a round-2 fix "fix F4"
 - [x] 20 — Give each way a job can fail its own code and reason (D12, D13) (done, red e57d9e2, green 41bc54b; names D53 and its two addenda; tests in treko/test_ledger_failures.py, not the spec's two named test files, which are full; ledger_jobs.py is 419 lines, over its 400 cap, and he chose to split it in its own step before task 21 (done, 7d2dead: ledger_jobs.py 273 lines, ledger_children.py 172); whole treko directory: 1046 pass, the only red the 51 Chrome-pin tests of D44)
 - [x] 21 — Make sure no job can stay "running" for ever (D14, D15) (done, red ce12df0, green a17174b; names D54 and its addendum; tests in treko/test_ledger_catchall.py, not the spec's test_ledger_jobs.py, which is full; no sweep of the child registry, he chose to skip it; whole treko directory: 1059 pass, the only red the 51 Chrome-pin tests of D44)
 - [x] 22 — After a restart, mark the interrupted job and start the waiting ones; polling alone never keeps the server awake (D3, D4, B2) (done, red d4b92f8, green 9fc4629; names D55 and its addendum; D56 a3b11ea and its test edit 069e0bb re-seeded four old HTTP rows the startup wake broke; tests in the new treko/test_ledger_lifetime.py, 54 cases, the 2 slow ones about 3 minutes; server.py 771 of 780; whole treko directory: 1113 pass, the only red the 51 Chrome-pin tests of D44)
-- [ ] 23 — Stop cleanly: no new work, every process killed, the job marked interrupted (D6)
+- [x] 23 — Stop cleanly: no new work, every process killed, the job marked interrupted (D6) (done, red d713de4, green 9c66c36; names D57 and its addendum; tests in the new treko/test_ledger_shutdown.py (36 cases) and treko/test_ledger_shutdown_server.py (5), not the spec's test_ledger_jobs.py, which is full; ledger_jobs.py 392, server.py 774 of 780; the check before each family is unpinned by any test; whole treko directory: 1154 pass, the only red the 51 Chrome-pin tests of D44)
 - [ ] 24 — Shut down as tidily on a stop request or a closed terminal as on Ctrl-C (B3)
 - [ ] 25 — Check that every way a job ends restarts the idle clock and keeps its reason (B1, D11)
 - [ ] 26 — Decide, case by case, what happens when the queue file cannot be written (D10)
