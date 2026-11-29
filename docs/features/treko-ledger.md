@@ -869,6 +869,80 @@ after `stop.set()` and before `server_close()`; a close during the merge or writ
 and analyzers only). **A consequence, mine:** `shut_down` ignores whether `wait_idle` timed out, so a runner still busy after
 0.4 s is left, as D57 call 7 says.
 
+**D58 — Task 24 names two functions in `server.py`, moves the two port/timeout readers into a NEW `server_startup.py`, and puts
+its tests in a NEW `treko/test_ledger_shutdown_signals.py`.** (user, 2026-11-29, asked before task 24's red tests were
+written; he approved all three questions as proposed: make room by moving `read_timeout` and `read_port` with their two settings;
+a new test file plus one extra test; and two edits outside the task's Files line, below.) The proposal came from a read-only Opus
+planner at max effort and is a claim. **I re-opened and they hold:** `server.py` is 774 lines; `DEFAULT_PORT`/`PORT_ENV` at
+`server.py:54-55`; `read_timeout` starts at `:161`; `main()`'s `try:` then `config["runner"].start()` at `:731-732`; the
+`finally` at `:766-769` and `return 0` after it; `ledger_children.py`'s `close()` only sets `closed = True` under the lock, so a
+second call is a no-op; `test_server_lifetime.py:65-73` rewrites `STATIC_MANIFEST = (` inside `server.py`;
+`test_ledger_scan_more.py:420` requires `^GIT_TIMEOUT_SECS = ` in `server.py`; `test_rename.py`'s retired-name check reads only
+`server.py` and `channel.py`; `server.read_port`, `server.read_timeout` and `server.DEFAULT_PORT` are used by `test_rename.py`
+(`:54`, `:63`, `:76`); the harness's `stop()` is `terminate()` then a 10 s wait then `kill()` (`server_harness.py:140-147`; the
+spec's 139-146 is a line off). **Not re-opened, still the planner's:** the line estimates below, the 19 `.stop()` call sites,
+the statement that no assertion reads a stop's exit status, `signal.signal` raising off the main thread in
+`test_ledger_shutdown.py:199-200` and `:424-480`, and the possible watchdog bug at the end.
+**New.** (1) `server.install_stop_handlers()` (returns None): for SIGTERM and SIGHUP, install `signal.default_int_handler` only
+when `signal.getsignal(sig) == signal.SIG_DFL`; SIGINT is not touched. It is the first statement of `main()`'s `try`, before
+`config["runner"].start()`. (2) `server.ignore_stop_signals()` (returns None): set SIGINT, SIGTERM and SIGHUP to `SIG_IGN`.
+`main()`'s `finally` calls `config["registry"].close()` then `ignore_stop_signals()`, then `stop.set()`, `shut_down(...)`,
+`server_close()`; `shut_down`'s own close is then a no-op (D57 call 9). It is not inside `shut_down`, because tests call
+`shut_down` on pytest's own thread (that would leave pytest ignoring all three signals) and from worker threads (where
+`signal.signal` raises). Exit status 0 needs no new code. (3) `treko/server_startup.py` (about 40 lines): `DEFAULT_PORT`,
+`PORT_ENV`, `read_timeout(spec, environ=None)`, `read_port(environ=None)`, moved verbatim (`server.py:54-55` and `:161-190`,
+re-read: `PORT_ENV` is used only inside `read_port`, and both functions raise `StartupAbort`, which lives in
+`store_location.py`, so the new file imports it from there with no loop). `server.py` imports `DEFAULT_PORT`, `read_port` and
+`read_timeout` back, which keeps the `server.` names the tests use; `PORT_ENV` need not come back.
+**Why not the spec's planned extraction (§1.1, `read_timeout` through `probe_listener`, `server.py:161-266`).** Four of its six
+functions use constants the server still uses (`STATIC_MANIFEST`, `EXTENSION_TYPES`, `SERVE_ROOT`, `INDEX_FILE`, `LEDGER_PAGE`,
+`GIT_TIMEOUT_SECS`, `HOST`), two tests pin two of them in `server.py`'s own text, and a new module cannot import them back
+because `server.py` runs as `__main__`, so the import would load a second copy and loop. §1.1 is not edited (the spec cannot
+change inside a task); this entry is the record that only the two readers move.
+**Budget, estimates except the 774 and the moved spans:** `server.py` 774 now, about 742 after the move (33 lines out, 1 import
+in), about 759-761 after task 24 (17-19 new lines; the spec's "about 10" was low), so about 19-21 lines of room for tasks 26, 28
+and 29. The new test file is about 200-230 lines; `test_ledger_lifetime.py` stays at 589.
+**Tests** go in the NEW `treko/test_ledger_shutdown_signals.py`, not the spec's `test_ledger_lifetime.py`: it could not reuse
+task 23's helpers without an import loop (`test_ledger_shutdown.py:40` imports `Bounded` from it) and task 25 adds to it too.
+Rows: (1) SIGINT as the reference, SIGTERM, SIGHUP, each sent to the server alone while a one-family job runs: exit exactly 0
+within `EXIT_BOUND_SECS`, item `interrupted` with `error` null, stage `worktrees`, the `interrupted at worktrees` line, the
+analyzer's group gone, no `Traceback`; (2) the falsifier tree copy whose `server.py` has `install_stop_handlers` as a no-op:
+SIGTERM gives -15 and SIGHUP -1 exactly, the item stays `running`, SIGINT still passes; (3) an inherited ignore: SIGHUP set to
+`SIG_IGN` around the launch, the server survives a SIGHUP and still answers, then a SIGTERM meets row 1; falsifier: an
+installer without the `SIG_DFL` check; (4) the second-signal case in a child interpreter: install, assert
+`default_int_handler` is set, call the ignore step, send itself SIGTERM, exit 0, no `KeyboardInterrupt`, all three read
+`SIG_IGN`; falsifier: without the ignore call, non-zero exit and `KeyboardInterrupt` in stderr; (5) **the extra one he approved:**
+the shutdown held open (the copy wraps `ignore_stop_signals` to do the real ignore, write a marker and sleep 1 s), a second
+signal arrives 0.3 s in, exit 0, item `interrupted`, marker present; falsifier: wrapped without the real ignore, non-zero exit
+and the item still `running`. Without row 5 a `main()` that defines the ignore step and never calls it passes every row the spec
+lists. Every launch sets SIGTERM and SIGHUP to default around it, so no row depends on how pytest was started.
+**Two edits outside the Files line, approved:** (a) `test_rename.py`'s retired-name check also reads `server_startup.py`,
+otherwise it goes blind to the moved code; (b) three stale comments: `test_ledger_shutdown_server.py:5-7` ("SIGTERM and SIGHUP
+stay hard kills until task 24"), `test_ledger_lifetime.py:17-21` (lists `Server.stop()` as the tidy path as not built), and
+`store_location.py:51` (cites `server.py` for `read_port`/`read_timeout`, which will live in `server_startup.py`). Only the
+first two are about the stop route; the third is a file citation, which I did not make clear when asking.
+**Order, mine, not asked:** the guard widening in (a) goes first as its own commit and is red alone (it reads a file that does
+not exist yet); then the move commit makes it green and changes nothing else (the whole suite before and after is its proof);
+then the red tests for B3; then the green code (`install_stop_handlers`, `ignore_stop_signals`, the three lines in `main()`)
+together with the comment edits in (b); then the whole suite; then the tick. The spec's Proof line names
+`test_ledger_lifetime.py`; the proof here runs the new file instead, and `wc -l treko/server.py` stays at or under 780.
+**Decided by the planner or me and NOT asked, on the card for him to overrule:** (1) the `finally` order above, close and ignore
+ahead of `stop.set()`, which shortens the window for a second signal; (2) exact pins: exit 0 exactly, -15 and -1 exactly in the
+falsifier rows, and row 4's falsifier as non-zero plus `KeyboardInterrupt` rather than -2 exactly; (3) two more child rows
+beyond the spec: an inherited SIGTERM ignore is kept, and SIGINT is left untouched; (4) no check on the order of statements in
+`main()`; (5) the falsifier rows are committed, as task 23's control rows were.
+**Not testable, and why:** that `install_stop_handlers` is the `try`'s first statement and that the close comes before the
+ignore (a window of milliseconds, visible only to a syntax-tree check, which row 5 does not replace); a second signal landing
+during `registry.close()`, which waits on the registry lock while a launch is in flight (it escapes the `finally`: traceback,
+exit -2, no kill, no save; the next start recovers the job; the spec accepts this); a real terminal hangup with a dead stderr;
+children started after the ignore inherit `SIG_IGN`, for example the legacy `run_reanalyze` at `server.py:281` still running on a
+request thread (reasoned, unlikely, outside this task).
+**Possible bug outside task 24, the planner's reading, unverified:** the watchdog writes its "parent ended" line
+(`server.py:626`) before starting the shutdown (`:634`); if stderr is dead that write could kill the thread and the shutdown
+would never start. It needs its own look before anyone relies on it.
+**Whole-suite baseline to compare against:** 1154 passed, 37 failed and 14 errors, all in the five Chrome-pin files of D44
+(from the D57 addendum; not re-run this session).
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
