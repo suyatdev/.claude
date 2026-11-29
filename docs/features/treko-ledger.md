@@ -729,6 +729,27 @@ task 26's (startup exits 2 naming the file and the errno): until then `recover_i
 watchdog keeps the `paused` input at `runner.paused()`, a runner never started because git is too old (D33) being a later
 task's.
 
+**D56 — Task 22's startup wake breaks four old HTTP rows, and they are re-seeded behind a held-up first job.** (user,
+2026-11-28, asked at the green step; he chose to edit the four tests over dropping the startup wake.) D55 call 3 makes
+startup start the runner and wake it, so a `waiting` item seeded in `ledger.json` now runs. Four rows seeded one and relied on
+nothing waking the runner at boot: in `treko/test_ledger_edits.py`,
+`test_http_retry_of_a_waiting_item_is_409_not_retryable` and
+`test_http_retry_of_a_failed_item_whose_run_is_waiting_is_409_already_queued`; in `treko/test_ledger_accept_server.py`,
+`test_http_started_is_false_when_another_item_is_already_waiting` and `test_http_a_run_already_waiting_is_409_already_queued`.
+Measured by me with the task 22 green code applied and nothing committed: those four fail (4 failed in 1.21 s). Two
+answer `200` where `409 already_queued` was expected (so no live twin was left by then), one answers `started: True`
+where `False` was expected, and the retry of a waiting item answers its `409` but finds `ledger.json` changed on disk (the
+seeded item had run). The green helper reported that removing only the `wake()` line makes
+the two files pass (70 of 70); I did not re-run that. The card had predicted the two rows in `test_ledger_edits.py` (task 18's
+tick and the D51 addendum) and not the two in `test_ledger_accept_server.py`; the spec's task 22 entry says `§12 edits: none`
+and names neither pair, which is why this was asked rather than done.
+**The fix, and what it is not:** each of the four seeds a first `waiting` item whose request names a new `hold` mode of the
+fake scan (`HTTP_SCAN` in `test_ledger_accept_server.py`: it sleeps about 10 seconds, then answers as the default mode does),
+so at boot that item becomes `running` and the item the test is about stays `waiting` behind it, and the test's expected
+queue gains that first item. No test's meaning changes and no production code changes. **Cost, on the card for him to
+overrule:** until the clean-shutdown tasks (23, 24) land, `Server.stop()`'s `SIGTERM` is a hard kill, so each of the four leaves
+one fake-scan process alive for the rest of its ten seconds.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
