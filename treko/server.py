@@ -555,6 +555,8 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
             status, error, reason, audit_id = refusal
             return self._fail(status, error, reason, command_id=audit_id)
         answer = ledger_routes.handle_op(op, fields, self.config)
+        if answer is None:  # the scan was cut short by shutdown: the server is exiting and nobody is answered
+            return
         if answer[0] != 200:
             return self._fail(*answer, command_id=op)
         self._respond(200, json.dumps(answer[1]).encode(), "application/json")
@@ -725,44 +727,45 @@ def main(argv=None):
     config["registry"], config["scan_secs"] = ChildRegistry(dict(os.environ)), scan_secs
     config["runner"] = JobRunner(config["ledger"], config["registry"], config["store_path"], analyze_secs, scan_secs)
     ledger_jobs.recover_interrupted(config["ledger"])  # before the runner starts, so it is never run again (D3)
-    config["runner"].start()
-    config["runner"].wake()  # items still waiting start by themselves
-
-    # Both steps below are auto-launch only (--open); a plain `server.py` start must not
-    # gain a side effect it never had -- other tests start the server against a deliberately
-    # emptied or symlinked tracker-data.js and expect it to stay exactly as they left it.
-    if args.open_browser:
-        # First-run only: a repo with no run would otherwise open to an empty page, which
-        # reads as "nothing is in flight" rather than "nothing has been measured". A repo
-        # that already has one is never re-analyzed here -- that is what the `reanalyze`
-        # button is for, and re-running on every launch would silently overwrite a survey
-        # the user is reading.
-        if not store.read_store(config["store_path"])["runs"]:
-            run_reanalyze(repo_root, config["store_path"], analyze_secs)
-
-        # Inside the already-running server process, after the bind above and before
-        # serve_forever below -- never a forked child, which would become the server's new
-        # parent and silently disable the watchdog's os.getppid() check.
-        webbrowser.open(config["origin"])
-
     stop = threading.Event()
-    watcher = threading.Thread(
-        target=watchdog, args=(httpd, idle_secs, poll_secs, os.getppid(), stop), daemon=True)
-    watcher.start()
-
-    if channel == CHANNEL_OK:
-        sys.stderr.write("server: http://%s:%d/ surface=%s idle=%ds poll=%ds store=%s\n"
-                         % (HOST, port, surface, idle_secs, poll_secs, config["store_dir"]))
-    else:
-        sys.stderr.write(
-            "server: http://%s:%d/ surface=none reason=%s idle=%ds poll=%ds store=%s\n"
-            % (HOST, port, channel, idle_secs, poll_secs, config["store_dir"]))
     try:
+        config["runner"].start()
+        config["runner"].wake()  # items still waiting start by themselves
+
+        # Both steps below are auto-launch only (--open); a plain `server.py` start must not
+        # gain a side effect it never had -- other tests start the server against a deliberately
+        # emptied or symlinked tracker-data.js and expect it to stay exactly as they left it.
+        if args.open_browser:
+            # First-run only: a repo with no run would otherwise open to an empty page, which
+            # reads as "nothing is in flight" rather than "nothing has been measured". A repo
+            # that already has one is never re-analyzed here -- that is what the `reanalyze`
+            # button is for, and re-running on every launch would silently overwrite a survey
+            # the user is reading.
+            if not store.read_store(config["store_path"])["runs"]:
+                run_reanalyze(repo_root, config["store_path"], analyze_secs)
+
+            # Inside the already-running server process, after the bind above and before
+            # serve_forever below -- never a forked child, which would become the server's new
+            # parent and silently disable the watchdog's os.getppid() check.
+            webbrowser.open(config["origin"])
+
+        watcher = threading.Thread(
+            target=watchdog, args=(httpd, idle_secs, poll_secs, os.getppid(), stop), daemon=True)
+        watcher.start()
+
+        if channel == CHANNEL_OK:
+            sys.stderr.write("server: http://%s:%d/ surface=%s idle=%ds poll=%ds store=%s\n"
+                             % (HOST, port, surface, idle_secs, poll_secs, config["store_dir"]))
+        else:
+            sys.stderr.write(
+                "server: http://%s:%d/ surface=none reason=%s idle=%ds poll=%ds store=%s\n"
+                % (HOST, port, channel, idle_secs, poll_secs, config["store_dir"]))
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         stop.set()
+        ledger_jobs.shut_down(config["registry"], config["runner"])  # before the socket closes: no child outlives the server
         httpd.server_close()
     return 0
 

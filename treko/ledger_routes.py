@@ -234,13 +234,16 @@ def _scan_refusal(result):
 
 
 def _submit(op, ledger, registry, scan_secs, request, program):
-    """The scan, outside the ledger lock (5.6), then `enqueue`; the success body or a refusal tuple."""
+    """The scan, outside the ledger lock (5.6), then `enqueue`; the success body or a refusal tuple, or None when the
+    registry closed while the scan ran (killed or not): the server is exiting, so nothing is queued or answered."""
     try:
         result = ledger_jobs.run_scan(registry, request, scan_secs, program=program)
     except ledger_jobs.RegistryClosed:
         return INTERNAL_ERROR
     except OSError:
         return LAUNCH_FAILED
+    if registry.closed:
+        return None
     if refusal := _scan_refusal(result):
         return refusal
     try:
@@ -253,7 +256,8 @@ def _submit(op, ledger, registry, scan_secs, request, program):
 
 
 def accept_analysis(ledger, registry, scan_secs, request, *, program=None):
-    """Spec 3.4 step 8 for `analyze`: `(200, body)` once the request is queued, else `(status, error, reason)`."""
+    """Spec 3.4 step 8 for `analyze`: `(200, body)` once the request is queued, else `(status, error, reason)`, or None
+    (no answer at all) when shutdown ended its scan."""
     return _submit("analyze", ledger, registry, scan_secs, request, program)
 
 
@@ -293,7 +297,8 @@ def _edit(op, fields, config):
 
 
 def handle_op(op, fields, config):
-    """What `server.py` answers for an accepted `/ledger` request: `(200, body)` or `(status, error, reason)`.
+    """What `server.py` answers for an accepted `/ledger` request: `(200, body)` or `(status, error, reason)`, or None
+    when shutdown ended the scan of an `analyze` or `reanalyze` (nothing is sent).
 
     `analyze` and `reanalyze` answer the queued item; `remove`, `retry` and `delete` answer `{"ok": True, "op": op}`
     or their refusal (404 no_such_item; 409 item_running, not_retryable, already_queued, last_run; 500
@@ -309,6 +314,8 @@ def handle_op(op, fields, config):
         answer = _reanalyze(ledger, registry, scan_secs, fields["run"], program)
     else:
         answer = _edit(op, fields, config)
+    if answer is None:
+        return None
     if answer[0] == 200 and op in WAKING_OPS:
         config["runner"].wake()
     return answer

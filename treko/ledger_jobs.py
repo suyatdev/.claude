@@ -42,9 +42,19 @@ STAGE_LABELS = ("reading worktrees", "reading branches", "reading cards", "deriv
 MERGE_LABEL, WRITE_LABEL = "merging the runs", "writing the store"
 PROGRESS_PREFIX = "treko-progress "
 SCAN_FAILED = "scan_failed"
+SHUTDOWN_WAIT_SECS = 0.4  # how long shutdown waits for the runner to save how its job ended: about half of poll + 1 s
 
 
 # ------------------------------------------------------------------------------------------ the job runner
+
+class Stopped(Exception):
+    """Shutdown ended the job at `stage` (in family `repo`, when an analyzer was the one), `at_start` when the registry
+    refused its very first launch, the scan, so nothing of it ever ran."""
+
+    def __init__(self, stage, repo=None, at_start=False):
+        super().__init__("stopped")
+        self.stage, self.repo, self.at_start = stage, repo, at_start
+
 
 def _scan_error(result):
     """(error code or None, the scan's object or None) for a finished scan process."""
@@ -92,6 +102,12 @@ class JobRunner:
         self._last_stage = None  # the last stage the running job reached; the catch-all records it (job thread only)
         self._paused = False  # set by the loop when an exception escapes outside any item; nothing clears it yet
         self._wake = threading.Event()
+        self._idle = threading.Event()  # set while no job is between its claim and its ending; `shut_down` waits on it
+        self._idle.set()
+
+    def wait_idle(self, secs):
+        """Wait at most `secs` for the job in hand to end; True when none is (the runner may never have started)."""
+        return self._idle.wait(secs)
 
     # ------------------------------------------------------------------------------ stage record (section 6.2)
 
@@ -148,9 +164,17 @@ class JobRunner:
     # ----------------------------------------------------------------------------------------------- one job
 
     def run_next(self):
-        """Section 5.4, steps 1 to 6, for the oldest waiting item; its id, or None when none ran."""
+        """Section 5.4, steps 1 to 6, for the oldest waiting item; its id, or None when none ran. Nothing is claimed
+        once the registry is closed (the server is stopping, section 5.3)."""
         if self._registry.closed:
             return None
+        self._idle.clear()
+        try:
+            return self._run_next()
+        finally:
+            self._idle.set()
+
+    def _run_next(self):
         item = self._claim()
         if item is None:
             return None
@@ -163,6 +187,8 @@ class JobRunner:
                 self._stage = {"done": 0, "total": None,
                                "label": "scanning " + ledger_state.run_dir(request["directory"])}
             self._run_job(item_id, request)
+        except Stopped as stop:
+            self._stop(item_id, stop)
         except JobFailure as failure:
             self._settle(item_id, failure.code, detail_of(failure))
             _stderr_line(job_failure_line(item_id, failure))
@@ -178,8 +204,12 @@ class JobRunner:
         try:
             result = run_scan(self._registry, request, self._scan_secs, label="job " + item_id,
                               program=self._scan_program)
+        except RegistryClosed as error:
+            raise Stopped(SCAN_STAGE, at_start=True) from error
         except OSError as error:
             raise failure_from_error(LAUNCH_FAILED, SCAN_STAGE, error) from error
+        if self._registry.closed:  # killed, or finished on its own after the close: either way nothing of it is used
+            raise Stopped(SCAN_STAGE)
         error, scan = _scan_error(result)
         if error is not None:
             raise JobFailure(error, SCAN_STAGE, exit=result.returncode if error == SCAN_FAILED else None,
@@ -187,7 +217,11 @@ class JobRunner:
         families = scan["families"]
         self._labels = [family["label"] for family in families]
         self._set_done(1)
-        parts = [self._analyze(number, family, "job " + item_id) for number, family in enumerate(families)]
+        parts = []
+        for number, family in enumerate(families):
+            if self._registry.closed:
+                raise Stopped(FIRST_ANALYZER_STAGE, family["label"])
+            parts.append(self._analyze(number, family, "job " + item_id))
         if all("run" not in part for part in parts):
             raise analysis_failure(parts)
         self._last_stage = MERGE_STAGE
@@ -238,6 +272,24 @@ class JobRunner:
             self.last_job_end = time.monotonic()
             self._stage = None
 
+    def _stop(self, item_id, stop):
+        """Shutdown ended the job: back to `waiting` when its scan never launched, else `interrupted` (section 5.4)."""
+        def change(state):
+            for item in state["queue"]:
+                if item["item"] != item_id:
+                    continue
+                if stop.at_start:
+                    item["state"] = WAITING
+                else:
+                    item.update(state=INTERRUPTED, detail=detail_of(JobFailure(INTERRUPTED, stop.stage, repo=stop.repo)))
+            return state
+
+        self._ledger.update(change)
+        with self._lock:
+            self.last_job_end = time.monotonic()
+            self._stage = None
+        _stderr_line("server: job %s %s" % (item_id, "waiting at start" if stop.at_start else "interrupted at " + stop.stage))
+
     def _analyze(self, number, family, label):
         """One family's part for `ledger_merge.merge`: its run, or the failure the run gets a question for."""
         argv = [sys.executable, self._analyze_program, family["root"], "--progress"]
@@ -246,6 +298,8 @@ class JobRunner:
         try:
             proc = self._registry.launch(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                          stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        except RegistryClosed as error:
+            raise Stopped(FIRST_ANALYZER_STAGE, family["label"]) from error
         except OSError as error:  # not a family failure (OQ-2): it says nothing about the repository
             raise failure_from_error(LAUNCH_FAILED, FIRST_ANALYZER_STAGE, error, repo=family["label"]) from error
         out, last, expired = [], "", threading.Event()  # `last`: the final stderr line that is not progress
@@ -286,6 +340,8 @@ class JobRunner:
             raise
         finally:
             _close_streams(proc)
+        if self._registry.closed:  # killed, or finished on its own after the close: its exit status says nothing
+            raise Stopped(stage_reached(reported), family["label"])
         self._set_done(1 + 4 * (number + 1))  # the stages a failed family never reported count as done
         part = {"root": family["root"], "label": family["label"], "questions": family["questions"]}
         run = None if expired.is_set() or proc.returncode != 0 else _read_run(out[0] if out else "")
@@ -298,6 +354,14 @@ class JobRunner:
 # ------------------------------------------------------------------------------- lifetime (sections 5.2, 5.5; D55)
 
 INTERRUPTED, RUNNING, WAITING = "interrupted", "running", "waiting"
+
+
+def shut_down(registry, runner):
+    """Section 5.3: close the registry, kill and reap every registered group (the job's and any submit-time scan's), then
+    wait a bounded time for the runner to save how its job ended. Safe with a runner that never started and a closed registry."""
+    registry.close()
+    registry.kill_all()
+    runner.wait_idle(SHUTDOWN_WAIT_SECS)
 
 
 def recover_interrupted(ledger):

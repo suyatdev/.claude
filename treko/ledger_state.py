@@ -274,16 +274,16 @@ def acquire_store_lock(store_dir):
 class Ledger:
     """Section 5.1's state, guarded by the one lock of section 5.6.
 
-    Nothing outside holds a reference to the state: `snapshot` hands out a copy, and `update` gives
-    its change a private copy, so a change that raises leaves the state as it was. The lock is not
-    reentrant, so a change must not call back into the ledger. With a `store_dir` the new state is
-    saved before it replaces the old one, so a failed save changes nothing (section 5.6).
+    Nothing outside holds a reference to the state: `snapshot` hands out a copy, and `update` gives its change a private
+    copy, so a change that raises leaves the state as it was. The lock is not reentrant, so a change must not call back into
+    the ledger. With a `store_dir` the new state is saved, by `write_ledger(store_dir, state)` when given, else the module's
+    own, before it replaces the old one, so a failed save changes nothing (section 5.6).
     """
 
-    def __init__(self, state=None, store_dir=None):
+    def __init__(self, state=None, store_dir=None, write_ledger=None):
         self._lock = threading.Lock()
         self._state = _empty_state() if state is None else copy.deepcopy(state)
-        self._store_dir = store_dir
+        self._store_dir, self._write_ledger = store_dir, write_ledger
 
     def snapshot(self):
         with self._lock:
@@ -294,7 +294,7 @@ class Ledger:
         with self._lock:
             new_state = copy.deepcopy(change(copy.deepcopy(self._state)))
             if self._store_dir is not None:
-                write_ledger(self._store_dir, new_state)
+                (self._write_ledger or write_ledger)(self._store_dir, new_state)  # looked up now: tests patch the module's
             self._state = new_state
             return copy.deepcopy(self._state)
 
