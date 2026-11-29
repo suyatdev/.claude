@@ -39,6 +39,7 @@ from ledger_state import (  # noqa: E402  (D44: the saved queue and the one-serv
 import ledger_jobs  # noqa: E402  (D55: startup recovery and the idle predicate)
 from ledger_jobs import ChildRegistry, JobRunner  # noqa: E402  (D45: the job runner and its child registry)
 from store_location import StartupAbort  # noqa: E402  (moved out per D5, both modules import it)
+from server_startup import DEFAULT_PORT, read_port, read_timeout  # noqa: E402,F401  (tests read server.DEFAULT_PORT)
 from channel import (  # noqa: E402  (D6: the cmux control channel and its closed reason set)
     CHANNEL_OK,
     CONFIRM_REFUSAL_REASONS,
@@ -51,8 +52,6 @@ from channel import (  # noqa: E402  (D6: the cmux control channel and its close
 # ----------------------------------------------------------------- pinned constants
 
 HOST = "127.0.0.1"  # never 0.0.0.0, never a resolvable hostname (§Security)
-DEFAULT_PORT = 8422  # PORTS.md owns this number; it is read here, not re-decided
-PORT_ENV = "TREKO_PORT"
 
 # Every timeout below is (default, floor, env var). The floors exist because §Security
 # forbids a value meaning "never" -- an unspecified timeout is implemented as no timeout.
@@ -156,37 +155,6 @@ def audit(outcome, status, reason="-", command_id="-", surface="-", sent="no",
 
 
 # ----------------------------------------------------------------- startup checks
-
-
-def read_timeout(spec, environ=None):
-    """Resolve one (default, floor, env) triple. Rejects anything meaning "never"."""
-    default, floor, var = spec
-    raw = (environ if environ is not None else os.environ).get(var)
-    if raw is None or raw == "":
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
-        raise StartupAbort("%s=%r is not an integer" % (var, raw))
-    if value <= 0:
-        raise StartupAbort("%s=%d would disable the timeout; it may not be disabled" % (var, value))
-    if value < floor:
-        sys.stderr.write("server: %s=%d raised to the %ds minimum\n" % (var, value, floor))
-        return floor
-    return value
-
-
-def read_port(environ=None):
-    raw = (environ if environ is not None else os.environ).get(PORT_ENV)
-    if raw is None or raw == "":
-        return DEFAULT_PORT
-    try:
-        port = int(raw)
-    except ValueError:
-        raise StartupAbort("%s=%r is not an integer" % (PORT_ENV, raw))
-    if not 1 <= port <= 65535:
-        raise StartupAbort("%s=%d is not a valid port" % (PORT_ENV, port))
-    return port
 
 
 def check_manifest_types(manifest=STATIC_MANIFEST, types=EXTENSION_TYPES):
