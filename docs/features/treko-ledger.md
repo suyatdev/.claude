@@ -943,6 +943,58 @@ would never start. It needs its own look before anyone relies on it.
 **Whole-suite baseline to compare against:** 1154 passed, 37 failed and 14 errors, all in the five Chrome-pin files of D44
 (from the D57 addendum; not re-run this session).
 
+*D58 addendum (2026-11-30, recorded with the green code; none of it changes a name above).* Commits: D58 104ad0e; guard widening
+be67d52 (red alone: 4 failed, 15 passed in `test_rename.py`, by my run); the move b4b12c9 (`server.py` 774 to 742,
+`server_startup.py` 46; the helper's diff of the moved text against HEAD printed nothing; `test_rename.py` and
+`test_store_location.py` 40 passed by my run); red 5a7b35b; green aaa92b4.
+**Red.** The NEW `treko/test_ledger_shutdown_signals.py`, 321 lines, 18 cases. On arrival, by my run: 14 failed and 4 passed. The
+4 passes are the SIGINT reference row and the three cases of the no-op-installer falsifier, which pass vacuously because HEAD
+has no installer to disable. The red helper's reference build passed 18 of 18 (Python 3.9.6 three times, the pinned 3.11.15
+once); it reports six wrong versions of the reference, each failing at least one test: installer on SIGTERM only (5), no
+`SIG_DFL` check (2), ignore step defined but never called (6), ignore step for SIGTERM only (3), installer also resets SIGINT
+(1), exit status 1 after a tidy stop (10). I did not re-run any of that. Two thin spots it names: the SIGINT-reset variant is
+caught only by `test_g` (a reset to the identical default is invisible to any server-level row), and the SIGTERM-only ignore
+step is caught only because `test_h` varies the second signal over all three.
+**Green.** `server.py` 762 of 780 (the planner's 17-19 lines became 20: the `import signal` line, two docstrings and the three
+lines in `main()`); the diff is exactly D58's names and order (read in full). Whole `treko` directory on the pinned
+interpreter (Python 3.11.15, pytest 9.1.1, `TREKO_CHROME_DENY_BIRD=1`), by my run, 8 min 47 s: **1172 passed, 37 failed, 14
+errors**; counted per file from the output, the 37 failures are test_sidebar 8, test_theme 12, test_drawer 6 and
+test_drawer_sections 11, and the 14 errors are test_nontext_contrast, the five Chrome-pin files of D44 and nothing else. That is
+the D57 baseline's failures unchanged and 18 more passes, the 18 new cases. The comment edits (b) are in the green commit.
+**Found, not fixed, and not task 24's:** `test_ledger_lifetime.py::test_b1_the_runner_records_the_end_of_every_job_and_the_server_is_not_idle_just_after_it`
+(task 22's B1 test) fails at random in this environment, and did in the green helper's neighbour run (2 of 142). Its last line asks
+`is_idle(..., ended + IDLE_SECS, IDLE_SECS) is True`, which computes `(ended + 60.0) - ended`; for `ended = 5.194314333` that is
+`59.99999999999999`, below 60.0. By a random-value measurement the rounding bites when `ended` (a `time.monotonic()` value)
+is between about 4 and 1000: about 20% of values from 4 to 64, 12% from 64 to 128, 6% from 128 to 256, 2% from 256 to 1000, none
+from 0 to 4 or at 100000 and above. A fresh `python3` here reports `time.monotonic()` about 0.005, so the clock is near zero
+and a test that runs a few seconds in lands in the range. **Not caused by task 24:** a clean copy of 5a7b35b (no
+`install_stop_handlers` in it; unpacked by `git archive`) failed 3 of 10 runs when the same python process slept 5, 6, 7, 9, 11,
+13, 17, 19, 23 or 29 s before running `-k test_b1` (the 5 s, 6 s and 17 s runs failed, five failing cases in all; I read two of
+the failure messages, and both are that `is_idle(..., ended + 60.0, 60.0)` returned False for `ended` 5.185 and 17.178), and passed
+12 of 12 runs and 3 of 3 whole-file runs when the test ran in the first seconds. Why the whole-suite runs of D55 to D57 passed is
+not known to me: the clock there may have been large or I may have been lucky. The fix is in the test (compare with a small
+margin, or build `now` from a value that adds exactly), not in `is_idle`; it is a separate change, not made here. **Question for
+the user, asked in the reply that follows this commit:** fold it into task 25 (B1 and D11 sit on the same idle-clock tests), or
+make it its own small change first.
+**Decided by the red helper and NOT asked, on the card for him to overrule:** (1) the new file imports `seed`,
+`wait_for_lines`, `assert_interrupted_at`, `EXIT_BOUND_SECS` and the fake scan and analyzer from `test_ledger_shutdown_server.py`
+and `group_is_gone` from `test_ledger_shutdown.py`; (2) it has its own `lab` fixture because task 23's sets only SIGINT, and
+its teardown is SIGKILL rather than `Server.stop()`, so a server that ignores SIGTERM costs no 10 s; (3) every launch sets
+SIGINT to `default_int_handler` and SIGTERM and SIGHUP to `SIG_DFL`, and the inherited-ignore rows override one with `SIG_IGN`;
+(4) bounds: `SLACK_SECS` 5 beyond `EXIT_BOUND_SECS`, `SURVIVE_SECS` 1.0 to wrongly die, the hold 1.0 s, the second signal 0.3 s
+after the marker, "at least 0.9 s" measured from the first signal; (5) row 5 uses SIGTERM first and varies the second signal
+over all three; (6) row 4's child resets SIGINT to `default_int_handler` itself and sleeps 0.3 s after the self-signal;
+(7) child rows run with `PYTHONDONTWRITEBYTECODE=1`; (8) the falsifiers are separate committed tests, and `test_d` waits only
+`EXIT_BOUND_SECS` + 1 so it fails fast on a wrong server; (9) row 2's SIGINT case asserts the full tidy stop; (10) falsifier
+copy B uses a local `import signal as _signal`, and the copies rely on `time` already being imported in `server.py`.
+**Decided by the green helper and NOT asked:** `import signal` sits between `import secrets` and `import subprocess`; the
+`test_ledger_lifetime.py` paragraph now ends "(...task 23...) and a failing startup write exiting 2 (task 26)", and the sentence
+after it ("never with `Server.stop()`'s SIGTERM, which would take the shutdown path and hide the recovery") was left as it was;
+no thread guard on `signal.signal`, per D58.
+**Not testable, beyond D58's list:** that `install_stop_handlers()` is the `try`'s first statement; that the registry closes
+before the ignore step; whether the real ignore step runs before or after `shut_down` (row 5 shows only that it is called and in
+force during the held window).
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
@@ -1053,7 +1105,7 @@ spec §11; a card decision is written "decision D10", and a round-2 fix "fix F4"
 - [x] 21 — Make sure no job can stay "running" for ever (D14, D15) (done, red ce12df0, green a17174b; names D54 and its addendum; tests in treko/test_ledger_catchall.py, not the spec's test_ledger_jobs.py, which is full; no sweep of the child registry, he chose to skip it; whole treko directory: 1059 pass, the only red the 51 Chrome-pin tests of D44)
 - [x] 22 — After a restart, mark the interrupted job and start the waiting ones; polling alone never keeps the server awake (D3, D4, B2) (done, red d4b92f8, green 9fc4629; names D55 and its addendum; D56 a3b11ea and its test edit 069e0bb re-seeded four old HTTP rows the startup wake broke; tests in the new treko/test_ledger_lifetime.py, 54 cases, the 2 slow ones about 3 minutes; server.py 771 of 780; whole treko directory: 1113 pass, the only red the 51 Chrome-pin tests of D44)
 - [x] 23 — Stop cleanly: no new work, every process killed, the job marked interrupted (D6) (done, red d713de4, green 9c66c36; names D57 and its addendum; tests in the new treko/test_ledger_shutdown.py (36 cases) and treko/test_ledger_shutdown_server.py (5), not the spec's test_ledger_jobs.py, which is full; ledger_jobs.py 392, server.py 774 of 780; the check before each family is unpinned by any test; whole treko directory: 1154 pass, the only red the 51 Chrome-pin tests of D44)
-- [ ] 24 — Shut down as tidily on a stop request or a closed terminal as on Ctrl-C (B3)
+- [x] 24 — Shut down as tidily on a stop request or a closed terminal as on Ctrl-C (B3) (done, guard widening be67d52, move b4b12c9, red 5a7b35b, green aaa92b4; names D58 and its addendum; tests in the new treko/test_ledger_shutdown_signals.py (18 cases), not the spec's test_ledger_lifetime.py; `read_port` and `read_timeout` moved to the new server_startup.py (46 lines), server.py 762 of 780; whole treko directory: 1172 pass, the only red the 51 Chrome-pin tests of D44; found and not fixed: test_b1 in test_ledger_lifetime.py fails at random when the clock is small, see the D58 addendum)
 - [ ] 25 — Check that every way a job ends restarts the idle clock and keeps its reason (B1, D11)
 - [ ] 26 — Decide, case by case, what happens when the queue file cannot be written (D10)
 - [ ] 27 — Check the queue's order, its state changes, and two tabs racing (D1, D2, D9)
