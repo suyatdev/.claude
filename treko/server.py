@@ -20,6 +20,7 @@ import http.server
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -602,6 +603,22 @@ def watchdog(httpd, idle_secs, poll_secs, parent_pid, stop):
     threading.Thread(target=httpd.shutdown, daemon=True).start()
 
 
+def install_stop_handlers():
+    """A stop request or a closed terminal then raises KeyboardInterrupt, the same tidy path as Ctrl-C.
+
+    Only where the signal is still at its default: an inherited ignore (nohup) is the user's choice.
+    """
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(sig) == signal.SIG_DFL:
+            signal.signal(sig, signal.default_int_handler)
+
+
+def ignore_stop_signals():
+    """Once shutdown has begun, a second signal must not interrupt the cleanup."""
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
+
+
 def build_config(surface, token, repo_root, port, analyze_secs, store_dir, channel):
     origin = "http://%s:%d" % (HOST, port)
     return {
@@ -697,6 +714,7 @@ def main(argv=None):
     ledger_jobs.recover_interrupted(config["ledger"])  # before the runner starts, so it is never run again (D3)
     stop = threading.Event()
     try:
+        install_stop_handlers()
         config["runner"].start()
         config["runner"].wake()  # items still waiting start by themselves
 
@@ -732,6 +750,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        config["registry"].close()
+        ignore_stop_signals()
         stop.set()
         ledger_jobs.shut_down(config["registry"], config["runner"])  # before the socket closes: no child outlives the server
         httpd.server_close()

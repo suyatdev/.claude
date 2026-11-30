@@ -16,8 +16,8 @@ API ASSUMED (decision D55, quoted from the card; the three new public names are 
   request line is parsed and is skipped for `/ledger/status`; the watchdog's idle test is `is_idle(...)`.
 
 NOT built, so not tested: the put-back of a job to `waiting` and the shutdown interruption (task 23; so section 5.4's
-put-back and interruption endings appear only as table rows over `is_idle`, never driven through the runner),
-`Server.stop()` as the tidy path (task 24), a failing startup write exiting 2 (task 26).
+put-back and interruption endings appear only as table rows over `is_idle`, never driven through the runner)
+and a failing startup write exiting 2 (task 26).
 
 The real server tests end the first server with SIGKILL or seed `ledger.json` with a `running` item, never with
 `Server.stop()`'s SIGTERM, which would take the shutdown path and hide the recovery (D3, spec criteria). Fakes are

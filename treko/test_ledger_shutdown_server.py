@@ -2,8 +2,8 @@
 real SIGINT, or when its parent dies, with a real fake scan or analyzer running as its child. The in-process rows, which count
 saves through an injected writer, are in test_ledger_shutdown.py.
 
-Only SIGINT and parent death are sent: SIGTERM and SIGHUP stay hard kills until task 24 (B3), so a test that sent them would
-pass or fail for that task's reason. No new name is needed here: these rows fail today on behaviour (the server returns from
+This file still sends only SIGINT and parent death; SIGTERM and SIGHUP (task 24, B3) are tested in
+test_ledger_shutdown_signals.py. No new name is needed here: these rows fail today on behaviour (the server returns from
 `main()` without touching its children, so a scan or analyzer outlives it and the item stays `running`).
 
 FAKES, dropped into the harness's private tree copy: a scan whose behaviour the request's `branch` names (`scan-hold` sleeps,

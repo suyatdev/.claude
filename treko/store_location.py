@@ -48,7 +48,7 @@ class StartupAbort(Exception):
 def read_store_dir(environ=None):
     """Resolve the configured store directory to a canonical absolute `Path`.
 
-    Takes `environ` for the same reason `read_port` and `read_timeout` do (`server.py`) --
+    Takes `environ` for the same reason `read_port` and `read_timeout` do (`server_startup.py`) --
     so tests inject a mapping rather than mutating the process environment. `~` in the value
     is expanded via `expanduser()`; nothing else is. In particular, a literal `$VAR` inside
     the value is never expanded -- `expanduser()` only ever touches a leading `~`, and that is
