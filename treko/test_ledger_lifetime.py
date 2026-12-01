@@ -15,9 +15,9 @@ API ASSUMED (decision D55, quoted from the card; the three new public names are 
   server.py: startup calls recover_interrupted, starts the runner and wakes it; the idle reset moves to where the
   request line is parsed and is skipped for `/ledger/status`; the watchdog's idle test is `is_idle(...)`.
 
-NOT built, so not tested: the put-back of a job to `waiting` and the shutdown interruption (task 23; so section 5.4's
-put-back and interruption endings appear only as table rows over `is_idle`, never driven through the runner)
-and a failing startup write exiting 2 (task 26).
+NOT built, so not tested: a failing startup write exiting 2 (task 26). The put-back of a job to `waiting` and the
+shutdown interruption are built (task 23); task 25 (decision D59) drives all six of section 5.4's endings through the
+runner in B1's test, on a made-up clock, so no B1 assertion reads the real one.
 
 The real server tests end the first server with SIGKILL or seed `ledger.json` with a `running` item, never with
 `Server.stop()`'s SIGTERM, which would take the shutdown path and hide the recovery (D3, spec criteria). Fakes are
@@ -47,7 +47,7 @@ from test_ledger_catchall import FAMILY_WITHOUT_LABEL  # noqa: E402
 from test_ledger_failures import (  # noqa: E402
     SCAN_EXITS_ONE, FailingLaunch, failed_detail, runner_with, write_program,
 )
-from test_ledger_runner import OLDER, jobs, world  # noqa: E402,F401  (`world` is a fixture)
+from test_ledger_runner import OLDER, STAGES, jobs, world  # noqa: E402,F401  (`world` is a fixture)
 
 IDLE_SECS = 60.0  # section 5.5 tables use the floor
 NOW = 10_000.0  # every table clock is NOW minus a whole or half number of seconds, so subtraction is exact
@@ -286,7 +286,7 @@ def test_b1_each_way_a_job_ends_leaves_the_server_awake_until_the_period_has_pas
         ending, states, paused):
     """B1, the rows by ending (the queue each ending leaves behind, with `last_job_end` the end's time and the last
     request long ago). Falsifier: a predicate that ignores `last_job_end` goes idle at once on every row. The runner
-    side of this (that each ending records the time) is the next test, and task 23 owns the last two endings."""
+    side of this (that each ending, the interruption and the put-back included, records the time) is the test below."""
     just_after, exactly, a_tick_under = 1.0, IDLE_SECS, IDLE_SECS - 0.5
     assert idle(states, paused=paused, request_ago=3_000.0, job_end_ago=just_after) is False, ending
     assert idle(states, paused=paused, request_ago=3_000.0, job_end_ago=a_tick_under) is False, ending
@@ -299,48 +299,155 @@ def test_b1_a_put_back_item_is_busy_while_the_runner_is_going_so_it_is_never_idl
     assert idle(("waiting",), paused=False, request_ago=3_000.0, job_end_ago=3_000.0) is False
 
 
+END = 10_000.0  # the made-up moment every job in B1's rows ends at (see `end_clock`)
+LONG_AGO = END - 3_000.0  # the last request, far enough back that only the job's end can keep the server awake
+
+
+@pytest.fixture
+def end_clock(monkeypatch):
+    """`ledger_jobs.time` replaced by a stand-in whose only attribute is `monotonic()`, always END. The runner reads the clock
+    only as `time.monotonic()` (at both of its job-end sites), so any other use fails loudly on the missing attribute, and
+    a refactor to `from time import monotonic` makes the rows fail rather than silently use the real clock again. Every
+    B1 clock below is END plus a whole or half number of seconds, so the subtractions are exact; the real clock was not
+    (for some `ended` between about 4 and 1000, `(ended + 60.0) - ended` is 59.99999999999999)."""
+    monkeypatch.setattr(jobs(), "time", SimpleNamespace(monotonic=lambda: END))
+
+
+def expect_removed(world, item):
+    assert world.item(item["item"]) == (None, None)
+
+
+def expect_failed(code):
+    return lambda world, item: failed_detail(world, item["item"], code)
+
+
+def expect_interrupted(world, item):
+    """In memory and in ledger.json, `error` null, the repo the analyzer was on, and no exit status, timeout or errno."""
+    memory, disk = world.item(item["item"])
+    assert memory["state"] == disk["state"] == "interrupted", (memory, disk)
+    assert memory["error"] is None and disk["error"] is None
+    assert disk["detail"] == memory["detail"]
+    detail = memory["detail"]
+    assert detail["stage"] in STAGES and detail["repo"] == "alpha", detail
+    assert (detail["exit"], detail["timedOut"], detail["errno"]) == (None, False, None), detail
+
+
+def expect_waiting(world, item):
+    """The put-back: only `state` moved, and it moved back; the item is the one that was queued, in memory and on disk."""
+    assert world.item(item["item"]) == (item, item)
+
+
 def ending_success(world):
     world.families("alpha")
-    return world.runner(), world.queue("1111000000000001", OLDER), None
+    return world.runner(), world.queue("1111000000000001", OLDER), expect_removed, False
 
 
 def ending_launch_failed(world):
     world.families("alpha")
     world.registry = FailingLaunch(world.registry, fail_on=1)  # launch 1 is the scan
-    return world.runner(), world.queue("1111000000000002", OLDER), "launch_failed"
+    return world.runner(), world.queue("1111000000000002", OLDER), expect_failed("launch_failed"), False
 
 
 def ending_scan_failed(world):
     world.families("alpha")
     runner = runner_with(world, write_program(world, "scan_exits_one.py", SCAN_EXITS_ONE))
-    return runner, world.queue("1111000000000003", OLDER), "scan_failed"
+    return runner, world.queue("1111000000000003", OLDER), expect_failed("scan_failed"), False
 
 
 def ending_internal_error(world):
     runner = runner_with(world, write_program(world, "scan_no_label.py", FAMILY_WITHOUT_LABEL))
-    return runner, world.queue("1111000000000004", OLDER), "internal_error"
+    return runner, world.queue("1111000000000004", OLDER), expect_failed("internal_error"), False
 
 
-@pytest.mark.parametrize("ending", [ending_success, ending_launch_failed, ending_scan_failed, ending_internal_error],
-                         ids=lambda ending: ending.__name__[len("ending_"):])
-def test_b1_the_runner_records_the_end_of_every_job_and_the_server_is_not_idle_just_after_it(world, ending):
-    """B1's falsifier, driven through a real JobRunner.run_next with the existing fakes: a runner that records the end
-    only on success leaves `last_job_end` None on the failure rows, and with the last request long ago the predicate
-    then says idle at once. The `last_job_end` half is built (tasks 19 to 21) and is asserted first, so a red
-    run of this test names `is_idle` as the missing piece. The put-back and the interruption are task 23's."""
-    runner, item, code = ending(world)
-    before = time.monotonic()
+def ending_interruption(world):
+    """The report handler closes the registry on the analyzer's first stage line (a shutdown landing mid-job); the analyzer
+    then finishes on its own, and the runner reads the close, not the clean exit. Copied from task 23's way of driving this."""
+    world.families("alpha")
+    runner = world.runner(report=lambda stage: world.registry.close())
+    return runner, world.queue("1111000000000005", OLDER), expect_interrupted, False
+
+
+def ending_put_back(world):
+    """D57's writer closes the registry during the runner's first save (the claim), so the scan launch is refused and the
+    item goes back to `waiting`. The ledger is rebuilt before the item is queued, and the writer is armed after, so the
+    seeding save does not trip it. The runner is not paused (a put-back is not a failure), so the real `paused()` is False
+    and a waiting item then counts as busy; the row passes True instead, the state of a server that is stopping."""
+    armed = []
+    def write(store_dir, state):
+        if armed:
+            armed.clear()
+            world.registry.close()
+        ledger_state.write_ledger(store_dir, state)
+
+    world.ledger = ledger_state.Ledger(state=None, store_dir=world.store_dir, write_ledger=write)
+    world.families("alpha")
+    item = world.queue("1111000000000006", OLDER)
+    armed.append(True)
+    return world.runner(), item, expect_waiting, True
+
+
+ENDINGS = [ending_success, ending_launch_failed, ending_scan_failed, ending_internal_error, ending_interruption,
+           ending_put_back]
+ENDING_IDS = [ending.__name__[len("ending_"):] for ending in ENDINGS]
+
+
+def run_row(world, ending, wrap=None):
+    """One job through `run_next` (optionally behind a wrapper): its end state is asserted, then (runner, queue, paused)."""
+    runner, item, expect_end, paused = ending(world)
+    if wrap is not None:
+        runner = wrap(runner, world.ledger)
     assert Bounded(runner.run_next).result() == item["item"]
-    after = time.monotonic()
+    expect_end(world, item)
+    return runner, world.ledger.snapshot()["queue"], paused
+
+
+def assert_awake_after_the_end(runner, queue, paused):
+    """The end was recorded as the clock's value, the server is not idle just after it, and is idle once the period passed."""
     ended = runner.last_job_end
-    assert ended is not None and before <= ended <= after, "the end's time was not recorded as time.monotonic()"
-    if code is None:
-        assert world.item(item["item"]) == (None, None)
-    else:
-        failed_detail(world, item["item"], code)
-    queue, long_ago = world.ledger.snapshot()["queue"], after - 10_000.0
-    assert jobs().is_idle(queue, runner.paused(), long_ago, ended, after, IDLE_SECS) is False
-    assert jobs().is_idle(queue, runner.paused(), long_ago, ended, ended + IDLE_SECS, IDLE_SECS) is True
+    assert ended == END, "the end's time was not recorded (last_job_end is %r, the clock said %r)" % (ended, END)
+    for secs_after, expected in ((1.0, False), (IDLE_SECS - 0.5, False), (IDLE_SECS, True)):
+        assert jobs().is_idle(queue, paused, LONG_AGO, ended, END + secs_after, IDLE_SECS) is expected, secs_after
+
+
+@pytest.mark.parametrize("ending", ENDINGS, ids=ENDING_IDS)
+def test_b1_the_runner_records_the_end_of_every_job_and_the_server_is_not_idle_just_after_it(world, end_clock, ending):
+    """B1, driven through a real JobRunner.run_next with the existing fakes, on a made-up clock: success, a failure code,
+    `internal_error`, an interruption by a shutdown and the put-back to `waiting`. Each row's end state is asserted first,
+    then `last_job_end` is the clock's value, and with the last request long ago the server is not idle one second or 59.5
+    after the end and is idle at 60. Catches a runner that records the end only on some endings (the falsifier below)."""
+    assert_awake_after_the_end(*run_row(world, ending))
+
+
+class RecordsOnlySuccess:
+    """B1's falsifier: the real runner, except that the end is recorded only when the item left the queue (a success). A
+    job that ends any other way leaves the item in the queue, and `last_job_end` goes back to what it was before."""
+
+    def __init__(self, real, ledger):
+        self._real, self._ledger = real, ledger
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def run_next(self):
+        before = self._real.last_job_end
+        ended = self._real.run_next()
+        if any(item["item"] == ended for item in self._ledger.snapshot()["queue"]):
+            self._real.last_job_end = before
+        return ended
+
+
+@pytest.mark.parametrize("ending", ENDINGS, ids=ENDING_IDS)
+def test_b1_falsifier_a_runner_that_records_only_success_lets_every_other_end_go_idle_at_once(world, end_clock, ending):
+    """The proof B1's checks can fail. Behind `RecordsOnlySuccess` the success row still passes; each of the other five
+    must trip the missing-time check, and the server must then read as idle one second after the end (the spec's "idle at
+    once"). The interruption and the put-back are here too: until task 25 no test caught a runner that never records them."""
+    runner, queue, paused = run_row(world, ending, RecordsOnlySuccess)
+    if ending is ending_success:
+        assert_awake_after_the_end(runner, queue, paused)
+        return
+    with pytest.raises(AssertionError, match="was not recorded"):
+        assert_awake_after_the_end(runner, queue, paused)
+    assert jobs().is_idle(queue, paused, LONG_AGO, runner.last_job_end, END + 1.0, IDLE_SECS) is True
 
 
 # ------------------------------------------------------------------------------- C. is_status_poll
