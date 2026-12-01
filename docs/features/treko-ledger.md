@@ -1066,6 +1066,51 @@ time, and neither can today's bracket. The message a user reads is built by the 
 detail, and `test_ledger_routes.py:352-368` already checks the status payload carries it. The lifetime proof takes about 3
 minutes, because of B2's two slow tests.
 
+*D59 addendum (2026-12-01, recorded with the red commit 18b9732; none of it changes a name or a placement above).* **There is
+no green commit: no source changed.** Both sets of checks passed on arrival, as the spec expects of checks over code that exists,
+so each counts only through its falsifier. Sizes by `wc -l`: `test_ledger_lifetime.py` 696 (estimated about 640; under the 800
+cap) and the new `test_ledger_detail.py` 297 (estimated 220 to 280; 17 over, because of the restart step below).
+**By my run:** `test_ledger_lifetime.py -k test_b1` 37 passed on plain `python3`; `test_ledger_detail.py` 8 passed; the whole
+`treko` directory on the pinned interpreter (Python 3.11.15, pytest 9.1.1, `TREKO_CHROME_DENY_BIRD=1`), 9 min 1 s: **1188
+passed, 37 failed, 14 errors**, the same 51 Chrome-pin tests of D44 and nothing else (counted per file from the output:
+test_sidebar 8, test_theme 12, test_drawer 6, test_drawer_sections 11 failed; test_nontext_contrast 14 errors). That is 16
+more passes than after task 24 (1172): the 8 new D11 tests, two more B1 rows, and the 6 falsifier cases.
+**Helpers' results, NOT re-run by me.** B1 (helper A): on the pinned interpreter `-k test_b1` passed 37 with no change to the
+source; with `_settle` recording the end only when `error is None` and `_stop` never recording, the `launch_failed`,
+`scan_failed`, `internal_error`, interruption and put-back rows failed (5 failed, 32 passed) and the success row passed; with
+only `_stop` never recording, the interruption and put-back rows failed (2 failed, 35 passed); every failure was the "was not
+recorded" assertion. The start-up-delay loop (the process sleeps 5 to 29 s, then runs `-k test_b1`) failed 4 of 10 on the old
+file and 0 of 10 on the new one; the old file failed at delays 7, 9, 11 and 19, not at the 5, 6 and 17 I saw, so which delays
+fail varies between runs and only the 0 of 10 is the claim. The whole file on plain `python3`: 62 passed in 166.9 s.
+D11 (helper B), each one-line change in a scratch copy made from `git archive HEAD` of `treko` and `hooks/lib` (the second is
+needed because `cards.py` imports `feature_tasks` from it), with the new test file copied in: `ledger_failures.py:73`
+`repo=first["label"]` to `repo=failed["stderr"]` fails the `analysis_failed` row, the narrowed test and the restart test;
+`ledger_jobs.py:284` `repo=stop.repo` to a request value fails the interrupted and restart tests; `:375` `== RUNNING` to
+`!= WAITING` failed nothing on the first draft (**a hole**: the restart test had no `running` item, so `recover_interrupted`
+never entered the changed code), so the helper extended the restart test to add a `running` item and assert
+`recover_interrupted` returns exactly that id, and it then fails; and `write_ledger` dropping the `detail` key fails all 8,
+including both stubs, because their good-ledger control relies on `write_ledger` keeping it.
+**Decided by helper A and NOT asked, on the card for him to overrule:** the `ending_*` helpers return
+`(runner, item, expect_end, paused)`; `ENDINGS`, `ENDING_IDS`, `run_row` and `assert_awake_after_the_end` are new; the falsifier
+is parametrized over the six rows; `RecordsOnlySuccess(real, ledger)` forwards other attributes through `__getattr__`; `STAGES` is
+imported from `test_ledger_runner`; the falsifier's `pytest.raises` uses `match="was not recorded"` so another AssertionError
+cannot satisfy it; `END` is a new constant, not `NOW`; and the interruption row checks its stage only as a member of `STAGES`,
+because the default fake analyzer finishes all four stage lines before the runner reads the close (D11's interrupted test pins
+`branches`).
+**Decided by helper B and NOT asked:** it reuses `FailingLaunch`, `SECRET`, `failed_detail`, `runner_with`, `seed_waiting` and
+`write_program` from `test_ledger_failures` (no import loop) and builds the logging analyzer as `FAKE_ANALYZER.replace(...)`
+with an assert that the replace changed it; the three failed rows are one parametrized test; the "keeps everything" stub has four
+leaks (a stderr line in `error`, a request value in `error`, a request value as `detail.repo`, an unfound repo `gamma`), each
+matched to its own clause by message; `assert_reason_on_disk` takes `(store_dir, expected_by_item, printed_texts,
+request_dicts, found_labels)`; and "the narrowed case" is read as `detail.repo == request.repo == "alpha"` with `alpha` among the
+labels the fake scan printed, `alpha` still being forbidden in every other string outside `request` and `requests`.
+**What these checks cannot see:** that `last_job_end` is set after the save, so a failing write skips it (task 26's, above); a
+request value that is also a found label, or sits inside `detail.repo` when it happens to be one; a request value shorter than
+the strings it sits in (the values were chosen to avoid this, the check does not prove it); the timeout rows (left out as
+decided); the real clock in the server watchdog, which these tests never exercise; a fixed clock cannot tell the end's time from
+the claim's time; the `launch_failed` D11 row has no program stderr, so there it proves only that `SECRET` is absent; the
+restart runs in process and takes no store lock; and the falsifier runs used `HEAD`'s source, not the working tree.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
@@ -1177,7 +1222,7 @@ spec §11; a card decision is written "decision D10", and a round-2 fix "fix F4"
 - [x] 22 — After a restart, mark the interrupted job and start the waiting ones; polling alone never keeps the server awake (D3, D4, B2) (done, red d4b92f8, green 9fc4629; names D55 and its addendum; D56 a3b11ea and its test edit 069e0bb re-seeded four old HTTP rows the startup wake broke; tests in the new treko/test_ledger_lifetime.py, 54 cases, the 2 slow ones about 3 minutes; server.py 771 of 780; whole treko directory: 1113 pass, the only red the 51 Chrome-pin tests of D44)
 - [x] 23 — Stop cleanly: no new work, every process killed, the job marked interrupted (D6) (done, red d713de4, green 9c66c36; names D57 and its addendum; tests in the new treko/test_ledger_shutdown.py (36 cases) and treko/test_ledger_shutdown_server.py (5), not the spec's test_ledger_jobs.py, which is full; ledger_jobs.py 392, server.py 774 of 780; the check before each family is unpinned by any test; whole treko directory: 1154 pass, the only red the 51 Chrome-pin tests of D44)
 - [x] 24 — Shut down as tidily on a stop request or a closed terminal as on Ctrl-C (B3) (done, guard widening be67d52, move b4b12c9, red 5a7b35b, green aaa92b4; names D58 and its addendum; tests in the new treko/test_ledger_shutdown_signals.py (18 cases), not the spec's test_ledger_lifetime.py; `read_port` and `read_timeout` moved to the new server_startup.py (46 lines), server.py 762 of 780; whole treko directory: 1172 pass, the only red the 51 Chrome-pin tests of D44; found and not fixed: test_b1 in test_ledger_lifetime.py fails at random when the clock is small, see the D58 addendum)
-- [ ] 25 — Check that every way a job ends restarts the idle clock and keeps its reason (B1, D11)
+- [x] 25 — Check that every way a job ends restarts the idle clock and keeps its reason (B1, D11) (done, tests 18b9732, no source change and so no green commit; names D59 and its addendum; B1 grown to six rows on a made-up clock in test_ledger_lifetime.py (696 lines), which also fixes the flaky test_b1; D11 in the new treko/test_ledger_detail.py (297 lines, 8 tests), not the spec's test_ledger_jobs.py; whole treko directory: 1188 pass, the only red the 51 Chrome-pin tests of D44; open for task 26: `last_job_end` is set after the save)
 - [ ] 26 — Decide, case by case, what happens when the queue file cannot be written (D10)
 - [ ] 27 — Check the queue's order, its state changes, and two tabs racing (D1, D2, D9)
 - [ ] 28 — Hidden runs leave both pages and come back on re-analysis; old-style runs re-analyze (G2, G3, G6)
