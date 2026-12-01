@@ -995,6 +995,77 @@ no thread guard on `signal.signal`, per D58.
 before the ignore step; whether the real ignore step runs before or after `shut_down` (row 5 shows only that it is called and in
 force during the held window).
 
+**D59 — Task 25 adds no public name; B1 grows inside `test_ledger_lifetime.py` on a made-up clock, D11 goes in a NEW
+`treko/test_ledger_detail.py`, and the proof line changes.** (user, 2026-11-30, asked before task 25's red tests were written;
+he approved both questions as proposed: "B1 stays, D11 gets a new file", and "fix the flaky test inside task 25's B1 rewrite".)
+The plan came from a read-only Opus planner at max effort and is a claim. **I re-opened and they hold:** `last_job_end` is set
+at `ledger_jobs.py:272` (`_settle`) and `:289` (`_stop`), each after `self._ledger.update(change)`; `test_ledger_lifetime.py` and
+`test_ledger_jobs.py` are each 589 lines; a fresh `uv run --python 3.11.15 python` reads `time.monotonic()` 2760116.69 and the
+plain `python3` (3.9.6) 0.0048. **Not re-opened, still the planner's:** every other file:line in the coverage map below, the
+falsifier line numbers, the line estimates, and its reading that no source change is needed.
+**Corrects the D58 addendum.** It said I did not know why the whole-suite runs passed. The answer is the interpreter: the pinned
+3.11.15 counts from machine uptime, where `ended + 60.0` is exact, and the plain 3.9.6 counts from process start, where it is
+not. So the pinned `SUITE` does not flake today (the planner reasons it could in roughly the first 15 minutes after a reboot),
+plain `python3` does (19% of cases for `ended` 4 to 64, 11% for 64 to 128, 6% for 128 to 256, 2% for 256 to 1000, 0.07% for
+1000 to 100000, 0 above, 20,000 samples per band, the planner's measurement), and task 31 runs everything on 3.9.6.
+**Placement.** B1: the existing `test_b1_the_runner_records_the_end_of_every_job_and_the_server_is_not_idle_just_after_it`
+(about `:323`) keeps its name, which the card cites, and grows to six rows: success, `launch_failed`, `scan_failed`,
+`internal_error`, plus an interruption and the put-back (the two endings no runner row reaches today). It runs on an injected
+clock: a fixture patches `ledger_jobs.time` with a stand-in whose only attribute is `monotonic()`, returning a fixed
+`END = 10_000.0`, and each row asserts `is_idle(...)` is False at `END + 1` and `END + 59.5`, True at `END + 60`, and that
+`runner.last_job_end == END`; the put-back row is checked with `paused=True`. That removes the flake, with no source change and
+no new `clock=` parameter. The flake fix is part of task 25's red commit and the message names it. The interruption row closes
+the registry from the report handler on the first stage line; the put-back row rebuilds the ledger with D57's writer, which
+closes the registry during write 1, so the scan launch is refused. Neither imports from `test_ledger_shutdown.py`
+(`test_ledger_shutdown.py:40` imports `Bounded` from this file). The file goes from 589 to about 640.
+D11: a NEW `treko/test_ledger_detail.py` (about 220 to 280 lines; `test_ledger_jobs.py` would pass the 800-line cap with D11's
+about 230, and tasks 26 and 27 name it too). The spec's Proof line names `test_ledger_jobs.py`; the proof here is
+`SUITE treko/test_ledger_lifetime.py treko/test_ledger_detail.py`, then `SUITE treko`.
+**D11's tests.** (1) A failed item keeps exactly its `detail`, three rows: `analysis_failed` exit 5 gives stage `worktrees`,
+repo `alpha`, exit 5, `timedOut` false, `errno` null; a scan that prints to stderr and exits 1 gives `scan`, null, 1, false,
+null; `FailingLaunch(fail_on=2)` gives `worktrees`, `alpha`, null, false, `ENOENT`. (2) An interrupted item keeps its detail
+(an analyzer that prints stderr and exits 7 after the report handler closed the registry gives `branches`, `alpha`). (3) A
+narrowed request: `detail.repo` equals the request's repo only as the found label. (4) The detail survives a restart: both
+items written, then the server's startup sequence run in process (`Ledger(state=load_ledger(dir), store_dir=dir)` and
+`recover_interrupted`, which must return `[]`), then a fresh save from an `enqueue`; both details unchanged in memory and on
+disk. One shared check `assert_reason_on_disk`: the detail equals its expected dictionary; the raw file text holds none of the
+fixture's stderr lines; no string outside `queue[].request` and `requests` holds a request value (chosen so they cannot occur in
+ids, timestamps, error codes or stage words: the directory path, branch `zz-d11-branch`, worktree `zz-d11-worktree`); every
+`detail.repo` is None or a found label. The fakes log what they print so each test first asserts it really was printed, and never
+use the fake's default last line `failed`, which is also a state word in `ledger.json`.
+**Falsifiers.** B1's is the spec's: a runner that records the end only on success (`RecordsOnlySuccess` wraps the real runner and
+restores `last_job_end` when the item is still in the queue); the success row passes, the other five must fail with "idle at
+once". §11 names none for D11, so the two-stub rule applies: one committed test where the check must reject a ledger that keeps
+everything (a stderr line in `error`, a request value as `detail.repo`, a repo the scan did not find) and one where it must
+reject a ledger that keeps nothing (a null detail, before and after a reload). Then, once after the red commit, four one-line
+changes in a scratch copy made with `git archive` and run against the new files, results recorded on the card:
+`ledger_failures.py:73` `repo=first["label"]` to `repo=failed["stderr"]`; `ledger_jobs.py:284` `repo=stop.repo` to a request
+value; `ledger_jobs.py:375` `== RUNNING` to `!= WAITING`; and `:272` and `:289` recording the time only when `error is None`.
+**Source change predicted: none** (the planner's reading: both end paths set `last_job_end`, every detail comes from `detail_of`,
+every repo is a family label, `_scan_error`, `analysis_failure` and `internal_failure` drop stderr, and `load_ledger` returns the
+file unchanged). If a test fails on arrival it is a finding, and the source fix has little room: `ledger_state.py` is 400 of 400,
+`ledger_jobs.py` 392 of 400.
+**What is already pinned, so the new rows are not duplicates (planner's map, unverified):** the idle predicate's rules and
+boundary at `test_ledger_lifetime.py:240-299`; B1's success, failure and `internal_error` rows through the runner at `:324-343`;
+the interrupted item's detail at `test_ledger_shutdown.py:203-217` and end to end at `test_ledger_shutdown_server.py:160-166`,
+`:263` and `:284` (also across a restart). Not pinned today: an interruption's effect on `last_job_end` through the runner
+(a runner that never records it still passes `:282`), the put-back's value, no stderr line and no stray request value in
+`ledger.json`, the narrowed case, and a failed item's detail across a restart.
+**Decided by the planner or me and NOT asked, on the card for him to overrule:** (1) the interruption and put-back rows use the
+public hooks (the report handler, D57's writer), not `ClosesAtLaunch` (an import loop) or `shut_down` (threads and timing);
+(2) the clock is made up by patching `ledger_jobs.time`, so a refactor to `from time import monotonic` would make the rows fail
+loudly rather than silently; (3) the put-back row is checked with `paused=True`, otherwise it is never idle and only the
+`== END` assertion catches the falsifier; (4) falsifiers are committed as tests, as D57 and D58 did, plus the four one-off runs;
+(5) the restart in D11 runs in process; (6) D11 adds a `launch_failed` row (for `errno`) and leaves out the timeout rows, which
+`test_ledger_failures.py:204` and `test_ledger_catchall.py:340` already pin; (7) the order: this entry, red, the four falsifier
+runs, green only if something fails, then the `SUITE` runs, then the tick.
+**Open, not task 25's:** for task 26, the planner found that both end paths set `last_job_end` after the save (`:270-272`,
+`:287-289`, which I read), so a failing write skips it and the exception pauses the runner; §5.6 says write 3's failure is still
+recorded in memory, so task 26 should set the time on that path too. A fixed clock cannot tell the end's time from the claim's
+time, and neither can today's bracket. The message a user reads is built by the page (§9.2, task 33), so D11 here pins the
+detail, and `test_ledger_routes.py:352-368` already checks the status payload carries it. The lifetime proof takes about 3
+minutes, because of B2's two slow tests.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
