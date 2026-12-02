@@ -14,7 +14,8 @@ Five parts, all in the standard library:
     record the status route reads (section 6.2).
 
 The builder is the only protection a child gets, so every process this package starts goes through `launch`.
-The first four parts live in `ledger_children.py` and are imported back below under the same names.
+The first four parts live in `ledger_children.py` and are imported back below under the same names. The server's
+lifetime (`shut_down`, `recover_interrupted`, `is_idle`) lives in `ledger_lifetime.py` and is imported back the same way.
 """
 
 import json
@@ -32,6 +33,8 @@ from ledger_children import ChildRegistry, RegistryClosed, ScanResult, build_chi
 from ledger_failures import (FIRST_ANALYZER_STAGE, LAUNCH_FAILED, MERGE_FAILED, MERGE_STAGE, SCAN_STAGE,
                              STORE_WRITE_FAILED, WRITE_STAGE, JobFailure, analysis_failure, detail_of,
                              failure_from_error, internal_failure, job_failure_line, stage_reached)
+from ledger_lifetime import INTERRUPTED, WAITING
+from ledger_lifetime import RUNNING, SHUTDOWN_WAIT_SECS, is_idle, recover_interrupted, shut_down  # noqa: F401 - re-exported: tests and the server reach these through ledger_jobs
 
 ANALYZE_PROGRAM = Path(__file__).resolve().with_name("analyze.py")
 
@@ -42,7 +45,6 @@ STAGE_LABELS = ("reading worktrees", "reading branches", "reading cards", "deriv
 MERGE_LABEL, WRITE_LABEL = "merging the runs", "writing the store"
 PROGRESS_PREFIX = "treko-progress "
 SCAN_FAILED = "scan_failed"
-SHUTDOWN_WAIT_SECS = 0.4  # how long shutdown waits for the runner to save how its job ended: about half of poll + 1 s
 
 
 # ------------------------------------------------------------------------------------------ the job runner
@@ -349,44 +351,3 @@ class JobRunner:
             return dict(part, run=run)
         return dict(part, failure={"exit": proc.returncode, "timedOut": expired.is_set(), "stderr": last,
                                    "stage": stage_reached(reported)})
-
-
-# ------------------------------------------------------------------------------- lifetime (sections 5.2, 5.5; D55)
-
-INTERRUPTED, RUNNING, WAITING = "interrupted", "running", "waiting"
-
-
-def shut_down(registry, runner):
-    """Section 5.3: close the registry, kill and reap every registered group (the job's and any submit-time scan's), then
-    wait a bounded time for the runner to save how its job ended. Safe with a runner that never started and a closed registry."""
-    registry.close()
-    registry.kill_all()
-    runner.wait_idle(SHUTDOWN_WAIT_SECS)
-
-
-def recover_interrupted(ledger):
-    """Startup, after the lock: every `running` item was cut off by a hard kill, so it becomes `interrupted` with no
-    stage or repo known (section 5.2), saved in one write (section 5.6 write 4). Returns the ids it changed. It
-    writes nothing when nothing was running, and a failed write raises LedgerWriteError with the state unchanged."""
-    changed = []
-
-    def change(state):
-        for item in state["queue"]:
-            if item["state"] == RUNNING:
-                item.update(state=INTERRUPTED, detail=detail_of(JobFailure(INTERRUPTED, None)))
-                changed.append(item["item"])
-        return state
-
-    if any(item["state"] == RUNNING for item in ledger.snapshot()["queue"]):
-        ledger.update(change)  # the choice is made inside the change, so it cannot go stale
-    return changed
-
-
-def is_idle(queue, paused, last_request, last_job_end, now, idle_secs):
-    """Section 5.5: the server may exit when no job is running, none is waiting for a runner that is going, and
-    `idle_secs` have passed since the later of the last request and the last job end (None: no job has ended)."""
-    for item in queue:
-        if item["state"] == RUNNING or (item["state"] == WAITING and not paused):
-            return False
-    last_activity = last_request if last_job_end is None else max(last_request, last_job_end)
-    return now - last_activity >= idle_secs
