@@ -1111,6 +1111,38 @@ decided); the real clock in the server watchdog, which these tests never exercis
 the claim's time; the `launch_failed` D11 row has no program stderr, so there it proves only that `SECRET` is absent; the
 restart runs in process and takes no store lock; and the falsifier runs used `HEAD`'s source, not the working tree.
 
+**D60 — Task 26 moves two sections into NEW `ledger_rows.py` and `ledger_lifetime.py` first, adds `open_ledger` and a resume
+hook, and its tests go in a NEW `treko/test_ledger_write_failures.py`.** (user, 2026-12-02, asked before task 26's red tests
+were written. He approved all four questions as proposed: "Yes, move both", "Any later good save" un-pauses, "Accept all" of the
+spec readings below, and "Fix comments, skip extra test".)
+The plan came from a read-only Opus planner at xhigh effort and is a claim. **I re-opened these and they hold:**
+`Ledger.update` saves before it replaces the state (`ledger_state.py:292-299`), so a failed save leaves memory unchanged; the claim
+at `ledger_jobs.py:178` sits outside the job's `try` (`:183`); `_settle` and `_stop` set `last_job_end` after the save
+(`:270-272`, `:287-289`); `main()` calls `recover_interrupted` at `server.py:714`, outside the `try` at `:705-710` that turns
+`LedgerStartupError` into exit 2; `test_ledger_edits.py:229-235` forbids a wake after `remove`; sizes by `wc -l` at a03d2c8:
+`ledger_state.py` 400, `ledger_jobs.py` 392, `server.py` 762, `test_ledger_jobs.py` 589, `ledger_failures.py` 74. **Not re-opened,
+still the planner's:** every other file:line, the line estimates and its finding that no old test breaks.
+**Moves (each its own commit, no behaviour change, before the red tests).** M1: §8.3's rows section of `ledger_state.py` goes to
+NEW `treko/ledger_rows.py`; `ledger_state` re-exports `run_rows`. M2: the lifetime section of `ledger_jobs.py` (`shut_down`,
+`recover_interrupted`, `is_idle`, `SHUTDOWN_WAIT_SECS`) goes to NEW `treko/ledger_lifetime.py`; `ledger_jobs` re-exports every name
+the tests read.
+**Names.** Changed: `Ledger.update(change, on_failure=None)` (on a failed save, memory takes `on_failure(new state, error)` and the
+error is still raised; the default keeps today's all-or-nothing); `JobRunner.run_next()` returns `None` while paused; `paused()` can
+go back to `False`. New: `Ledger.on_saved` (attribute, default `None`, called inside the lock after every kept change), wired in
+`JobRunner.__init__` to a private `_resume`; private `_ended(change=None)`, the one place every job end goes through;
+`ledger_failures.LEDGER_WRITE_FAILED`, `START_STAGE` and `start_not_recorded(error)`; `ledger_lifetime.open_ledger(store_dir,
+write_ledger=None)`, which locks, loads, runs write 4 and turns a failed save into `LedgerStartupError` naming the file and the
+errno, so `main()`'s existing handler exits 2.
+**Spec readings (accepted as a set; each is his to overrule).** Write 1's failure is a job end: it sets `last_job_end` and writes
+the §3.6 job line; `detail.errno` is `null` when the message is `UNEXPECTED`; writes 5 and 6 also record their state in memory;
+only write 1 pauses; a D54 loop pause also ends on the next successful save; any successful save un-pauses, so a `remove` or
+`delete` while paused starts the waiting items, while `handle_op` keeps waking after `retry` only (D51).
+**D59's open item.** `last_job_end` is set in `_ended` after the save attempt, whether or not it worked.
+**Placement and proof.** Red: about 12 tests in NEW `treko/test_ledger_write_failures.py`, each failing one numbered save through
+the injected writer of D57. Proof becomes `SUITE treko/test_ledger_write_failures.py`; `SUITE treko`. `ledger_failures.py` and the
+two new modules are outside the spec's Files line. The green commit fixes the stale comments at `test_ledger_catchall.py:7-8`,
+`:17` and `test_ledger_lifetime.py:18`. The optional end-to-end test of write 5 is not written: an in-process test covers it.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
