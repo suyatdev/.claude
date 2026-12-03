@@ -24,10 +24,20 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import ledger_jobs  # noqa: E402
+import ledger_routes  # noqa: E402
 import ledger_state  # noqa: E402  — path shim above must run first
+import store  # noqa: E402
+from test_ledger_accept import fake_scan, make_ledger, snap, untouched, writes  # noqa: E402,F401  (`writes` is a fixture)
+from test_ledger_accept_server import SAMPLE_RUNS, Runner, boot, config, post  # noqa: E402,F401  (`boot` is a fixture)
+from test_ledger_edits import server_doc  # noqa: E402
+from test_ledger_runner import OLDER, run_to_end, world  # noqa: E402,F401  (`world` is a fixture)
+from test_ledger_shutdown import ClosesAtLaunch  # noqa: E402
 
 DASH = "—"  # U+2014, the character the analyzer writes for "no worktree" (cards.NO_VALUE)
 UNREADABLE = "?/?"  # a card whose checklist cannot be parsed (analyze.py:47)
@@ -348,3 +358,218 @@ def test_rows_are_computed_on_every_call_and_the_inputs_are_left_alone():
     second = {row["id"]: row for row in ledger_state.run_rows(runs, hidden)}
     assert (first["r1"]["features"], second["r1"]["features"]) == (5, 6)  # a cached row says 5
     assert (first["r1"]["tasksDone"], second["r1"]["tasksDone"]) == (13, 14)
+
+
+# ---------------------------------------------------------------- G2, G3, G6 (task 28, D62)
+# Names are D62's: `ledger_routes.visible_tracker_data(body, hidden)` is looked up INSIDE each test that uses it, so the
+# missing function fails those tests alone. G2 and the guards (a failed job, an empty hide list) may pass today; each
+# says so, and what wrong implementation it still catches.
+
+LEGACY_RUN, OTHER_HIDDEN = "legacy-run", "r0000000000000009"  # an id from before the Ledger (not a D12 id), and a stale hidden id
+GARBAGE_STORES = [b"this is not a store", b"\xff\xfe\x00"]  # does not parse; is not UTF-8
+NO_SUCH_DIRECTORY = (422, "no_such_directory", "no_such_directory")
+
+
+def envelope(*ids):
+    data = store.new_store(repo_urls={"alpha": "https://example.test/alpha"})
+    for run_id in ids:
+        data = store.upsert_run(data, make_run(run_id, dir="~/dev", features=[feature("café", "1/2")]))
+    return data
+
+
+def put_store(folder, *runs):
+    data = store.new_store()
+    for run in runs:
+        data = store.upsert_run(data, run)
+    store.write_store(Path(folder) / "tracker-data.js", data)
+
+
+def test_visible_tracker_data_filters_keeps_bytes_when_empty_and_none_on_bad_store():
+    """D62 answer 1. Catches a filter that edits the wrong runs or drops the envelope keys, an empty hide list that is
+    re-serialized (the odd layout below would change), and a store that does not parse or is not UTF-8 that is passed
+    through instead of answering None."""
+    visible = ledger_routes.visible_tracker_data
+    data = envelope("a", "b", "c")
+    body = store.dumps(data).encode("utf-8")
+    assert visible(body, ["b", "gone"]) == store.dumps({**data, "runs": [data["runs"][0], data["runs"][2]]}).encode("utf-8")
+    assert visible(body, ["a", "b", "c"]) == store.dumps({**data, "runs": []}).encode("utf-8")
+    assert visible(body, []) == body
+    odd = (store.dumps(data).replace("  ", "    ") + "\n\n").encode("utf-8")  # the same store in another layout
+    assert odd != body and store.loads(odd.decode("utf-8")) == data
+    assert visible(odd, []) == odd  # same bytes, not the same parse
+    for garbage in GARBAGE_STORES:
+        assert visible(garbage, ["b"]) is None, garbage
+
+
+def test_g3_get_tracker_data_leaves_out_hidden_runs_and_the_file_is_unchanged(boot):
+    """G3 over a real server: after a `delete`, the served store has no such run, every other run is as it was, and the
+    file on disk still holds all three. Catches a page that still gets the hidden run, a delete that rewrites the file, a
+    filter that damages the other runs or the envelope, and a changed content type."""
+    srv = boot()
+    path, first = srv.tree / "tracker-data.js", srv.get("/tracker-data.js")
+    before = path.read_bytes()
+    assert first.status == 200 and first.body == before and len(SAMPLE_RUNS) == 3
+    assert post(srv, {"op": "delete", "run": SAMPLE_RUNS[1]}) == (200, {"ok": True, "op": "delete"})
+    served = srv.get("/tracker-data.js")
+    assert served.status == 200 and served.header("Content-Type") == first.header("Content-Type")
+    got, whole = store.loads(served.body.decode("utf-8")), store.loads(before.decode("utf-8"))
+    assert [run["id"] for run in got["runs"]] == [SAMPLE_RUNS[0], SAMPLE_RUNS[2]]
+    assert got == {**whole, "runs": [whole["runs"][0], whole["runs"][2]]}
+    assert path.read_bytes() == before and server_doc(srv)["hidden"] == [SAMPLE_RUNS[1]]
+
+
+def test_g3_an_empty_hide_list_serves_the_file_byte_for_byte(boot):
+    """G3's last sentence. The tree's store is the sample, which is not in `store.dumps` form, so a server that always
+    parses and re-serializes serves different bytes. (May pass today: a guard for the filter's empty case.)"""
+    srv = boot()
+    on_disk = (srv.tree / "tracker-data.js").read_bytes()
+    assert store.dumps(store.loads(on_disk.decode("utf-8"))).encode("utf-8") != on_disk  # the fixture can tell the two apart
+    assert srv.get("/tracker-data.js").body == on_disk
+
+
+@pytest.mark.parametrize("garbage", GARBAGE_STORES, ids=["not-a-store", "not-utf-8"])
+def test_g3_hidden_with_an_unparseable_store_is_500_asset_unreadable(boot, garbage):
+    """D62 answer 1. Once a run is hidden the server must parse what it serves; if it cannot, `500 asset_unreadable`. Catches
+    serving the garbage with a 200, a 500 with another code, and a traceback instead of a refusal."""
+    srv = boot()
+    assert post(srv, {"op": "delete", "run": SAMPLE_RUNS[0]})[0] == 200
+    (srv.tree / "tracker-data.js").write_bytes(garbage)
+    served = srv.get("/tracker-data.js")
+    assert served.status == 500, "served %d bytes with a %d" % (len(served.body), served.status)
+    assert served.json() == {"ok": False, "error": "asset_unreadable"}
+    assert srv.stderr.count("Traceback") == 0
+
+
+def test_g3_a_successful_job_unhides_its_run_in_memory_and_ledger_json(world):
+    """G3, section 5.4 step 6. The run is on the hide list twice (a repeated delete appends twice) beside an unrelated id.
+    Catches a job that leaves it hidden, one that removes only the first copy, one that empties the list, and one that
+    changes memory but not the file (or the reverse)."""
+    world.families("alpha")
+    item = world.queue("dddd000000000028", OLDER)
+    world.ledger.update(lambda state: {**state, "hidden": [OTHER_HIDDEN, item["run"], item["run"]]})
+    assert world.disk()["hidden"] == [OTHER_HIDDEN, item["run"], item["run"]]
+    assert run_to_end(world, world.runner()) == item["item"]
+    assert world.stored_run(item["run"]) is not None  # the job did succeed
+    assert world.ledger.snapshot()["hidden"] == [OTHER_HIDDEN]
+    assert world.disk()["hidden"] == [OTHER_HIDDEN]
+
+
+@pytest.mark.parametrize("how", ["failed", "interrupted"])
+def test_g3_a_failed_or_interrupted_job_leaves_it_hidden(world, how):
+    """G3: `not by a failed one`. A job whose analyzer fails ends `failed`; one whose registry closes as the analyzer starts
+    ends `interrupted`. Catches an unhide on any job end instead of on success only. (May pass today: a guard.)"""
+    world.families("alpha")
+    item = world.queue("dddd000000000029", OLDER)
+    hidden = [OTHER_HIDDEN, item["run"]]
+    world.ledger.update(lambda state: {**state, "hidden": list(hidden)})
+    if how == "failed":
+        world.ctrl.analyzer("alpha", fail_after=0, exit=5, last="boom")
+    else:
+        world.registry = ClosesAtLaunch(world.registry, 2)  # closes the real registry as the analyzer launches
+    assert world.runner().run_next() == item["item"]
+    memory, disk = world.item(item["item"])
+    assert memory["state"] == disk["state"] == how
+    assert world.ledger.snapshot()["hidden"] == hidden and world.disk()["hidden"] == hidden
+
+
+def test_g2_reanalysis_replaces_in_place_other_runs_byte_identical(world):
+    """G2. Three runs; the middle one is re-analyzed. Catches a replace that appends or moves the run, and any change to
+    its neighbours. (May pass today: `store.upsert_run` already does this.)"""
+    world.families("alpha")
+    item = world.queue("dddd000000000030", OLDER)
+    for run in (make_run("neighbour-a", dir="~/a", features=[feature("café", "1/2")]),
+                make_run(item["run"], dir="~/old", features=[feature("stale", "0/1")]),
+                make_run("neighbour-c", dir="~/c", branches=[branch("gamma", "main")])):
+        store.emit_run(world.store_path, dict(run, analyzedAt="2026-11-01T00:00:00Z"))
+    stored = store.read_store(world.store_path)["runs"]
+    assert run_to_end(world, world.runner()) == item["item"]
+    after = store.read_store(world.store_path)["runs"]
+    assert [run["id"] for run in after] == ["neighbour-a", item["run"], "neighbour-c"]
+    assert [json.dumps(after[i], sort_keys=True) for i in (0, 2)] == [json.dumps(stored[i], sort_keys=True) for i in (0, 2)]
+    assert [f["name"] for f in after[1]["features"]] == ["card-alpha"] and after[1] != stored[1]
+
+
+@pytest.mark.parametrize("spelling", ["~/link", "{home}/link", "{home}/real/../link"], ids=["tilde", "absolute", "dot-dot"])
+def test_g6_reanalyze_with_no_recorded_request_queues_its_folder_unnarrowed(tmp_path, monkeypatch, spelling):
+    """G6 / OQ-7 / D62 answer 2. The run's `dir` is spelled three ways for one folder reached through a symlink; the queued
+    request is the real folder with the three empty narrowing keys, as every request is. Catches a request that keeps `~` or
+    the symlink (a different run id), one with only a `directory` key, one narrowed by the run's branches, and a run that
+    is recorded under the old id."""
+    home, real = tmp_path / "home", tmp_path / "home" / "real"
+    real.mkdir(parents=True)
+    os.symlink(real, home / "link")
+    monkeypatch.setenv("HOME", str(home))
+    put_store(tmp_path, make_run(LEGACY_RUN, dir=spelling.format(home=home), branches=[branch("alpha", "feat/x", "/w/x")]))
+    ledger = make_ledger(tmp_path)
+    runner = Runner(ledger)
+    folder = os.path.realpath(real)
+    assert folder != str(home / "link") and os.path.basename(folder) == "real"  # the fixture really goes through a link
+    answer = ledger_routes.handle_op("reanalyze", {"run": LEGACY_RUN},
+                                     dict(config(ledger, runner, fake_scan(tmp_path, "ok")), store_dir=tmp_path))
+    assert answer[0] == 200, answer
+    [queued_item] = ledger.snapshot()["queue"]
+    want = {"directory": folder, "repo": "", "branch": "", "worktree": ""}
+    assert answer == (200, {"ok": True, "op": "reanalyze", "item": queued_item["item"], "started": True})
+    assert queued_item["request"] == want and queued_item["run"] == ledger_state.run_id(folder, "", "", "")
+    assert queued_item["run"] != LEGACY_RUN and ledger.snapshot()["requests"] == {queued_item["run"]: want}
+    assert len(runner.saw) == 1
+
+
+def test_g6_result_lands_under_the_d12_id_old_run_unchanged(world):
+    """G6, end to end with a real scan and job. The old run (id from before the Ledger) stays exactly as it was, byte for
+    byte, and the analysis is a second run under the D12 id. Catches a result written over the old run, one under the old id,
+    and one that touches or reorders the old run."""
+    world.families("alpha")
+    world.ledger.update(lambda state: state)  # the fake scan reads ledger.json, so the file must exist
+    store.emit_run(world.store_path, dict(make_run(LEGACY_RUN, dir=world.directory, features=[feature("old", "0/1")]),
+                                          analyzedAt="2026-11-01T00:00:00Z"))
+    old = store.read_store(world.store_path)["runs"][0]
+    answer = ledger_routes.handle_op("reanalyze", {"run": LEGACY_RUN}, dict(
+        config(world.ledger, Runner(world.ledger), str(world.scan_program), world.registry), store_dir=world.store_dir))
+    assert answer[0] == 200, answer
+    assert run_to_end(world, world.runner()) == answer[1]["item"]
+    new_id = ledger_state.run_id(world.directory, "", "", "")
+    after = store.read_store(world.store_path)["runs"]
+    assert [run["id"] for run in after] == [LEGACY_RUN, new_id]
+    assert json.dumps(after[0], sort_keys=True) == json.dumps(old, sort_keys=True)
+    assert [f["name"] for f in after[1]["features"]] == ["card-alpha"]
+
+
+@pytest.mark.parametrize("case", ["no-dir", "folder-deleted", "tilde-folder-never-made"])
+def test_g6_folder_gone_or_no_dir_is_422_no_such_directory(tmp_path, monkeypatch, writes, case):
+    """D62 answer 2. A run without a `dir` (allowed by section 8.3) or whose folder is gone gets the refusal a typed folder
+    gets, and nothing is queued, saved, woken or scanned (the fake scan says `ok`, so a 200 would mean the check is
+    missing). Catches the old stub answer, a missing folder check, and a `dir` that is read without `~` expanded."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    run = {"no-dir": make_run(LEGACY_RUN), "folder-deleted": make_run(LEGACY_RUN, dir=str(gone)),
+           "tilde-folder-never-made": make_run(LEGACY_RUN, dir="~/missing")}[case]
+    put_store(tmp_path, run)
+    ledger = make_ledger(tmp_path)
+    runner = Runner(ledger)
+    gone.rmdir()
+    before, store_bytes = snap(ledger, tmp_path), (tmp_path / "tracker-data.js").read_bytes()
+    answer = ledger_routes.handle_op("reanalyze", {"run": LEGACY_RUN},
+                                     dict(config(ledger, runner, fake_scan(tmp_path, "ok")), store_dir=tmp_path))
+    assert answer == NO_SUCH_DIRECTORY and runner.saw == []
+    untouched(ledger, tmp_path, before, writes)
+    assert (tmp_path / "tracker-data.js").read_bytes() == store_bytes
+
+
+def test_g6_a_store_that_does_not_parse_is_500_store_unreadable_and_nothing_changes(tmp_path, writes):
+    """D62 answer 2. With no recorded request the store is read; if it does not parse the answer is `store_unreadable`.
+    Catches the stub answer, a StoreError that escapes `handle_op`, and a request queued from nowhere."""
+    (tmp_path / "tracker-data.js").write_bytes(GARBAGE_STORES[0])
+    ledger = make_ledger(tmp_path)
+    runner, before = Runner(ledger), snap(ledger, tmp_path)
+    answer = ledger_routes.handle_op("reanalyze", {"run": LEGACY_RUN},
+                                     dict(config(ledger, runner, fake_scan(tmp_path, "ok")), store_dir=tmp_path))
+    assert answer == (500, "store_unreadable", "store_unreadable") and runner.saw == []
+    untouched(ledger, tmp_path, before, writes)
+    assert (tmp_path / "tracker-data.js").read_bytes() == GARBAGE_STORES[0]
+
+
+def test_the_op_stub_refusal_is_gone():
+    """D62 answer 4: nothing answers a reanalyze with `internal_error` any more, so the constant has no reader."""
+    assert not hasattr(ledger_routes, "OP_STUB_REFUSAL")
