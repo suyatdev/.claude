@@ -1226,6 +1226,20 @@ returning the bytes to serve, or `None` when they do not parse. Private: `ledger
 Changed: `_reanalyze` reads `config["store_dir"]` only on the no-recorded-request path (two existing test configs have no
 `store_dir`); `_settle` takes the item's `run` off `hidden`, every copy, on success only (§5.4 step 6). Red tests go in the spec's
 `treko/test_ledger_state.py`; no move is needed.
+**D62 addendum (2026-12-03, after green).** Commits: old-test edit ecfb7b9 (the reanalyze row of `test_ledger_post.py` makes
+`~/dev/.claude` under its fake HOME, the dir of the sample store's first run, `guard-memsearch`, which I read from
+`tracker-data.sample.js`; that file's 267 cases passed before green), red 5cce0bd (18 new cases in 14 functions; 14 failed for the
+intended reasons and 4 guards passed, rerun by me), green be7dd6a. **Rerun by me:** the whole `treko` directory 1226 passed (1208
+plus the 18) in 8m22s, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of `test_ledger_scan.py`. Sizes:
+`server.py` 766 of 780, `ledger_routes.py` 351, `ledger_jobs.py` 389. I fixed one thing in the green helper's diff myself: it had
+joined two lines of the `handle_op` docstring.
+**Calls the green helper made that D62 did not spell out, for the user to overrule:** `_reanalyze` now takes `config` and reads
+`registry`, `scan_secs` and `scan_program` from it; a run id not found in the store answers `422 no_such_directory`, like a run
+with no `dir` (the route's own `no_such_run` check normally refuses it first); the store is read with `store.read_store`, as the
+other three reads in `ledger_routes.py` already do. **Left open, not tested:** `store.loads` checks only that `runs` is a list, so a
+non-object entry in it would raise `AttributeError` in `visible_tracker_data` and in `_pre_ledger_request` instead of answering
+cleanly; and `treko/test_ledger_accept.py:9`'s docstring still names the deleted `OP_STUB_REFUSAL` (a test file, so not edited
+in the green step).
 
 ## Decisions carried to the relations card (user, 2026-11-02)
 
@@ -1341,7 +1355,7 @@ spec §11; a card decision is written "decision D10", and a round-2 fix "fix F4"
 - [x] 25 — Check that every way a job ends restarts the idle clock and keeps its reason (B1, D11) (done, tests 18b9732, no source change and so no green commit; names D59 and its addendum; B1 grown to six rows on a made-up clock in test_ledger_lifetime.py (696 lines), which also fixes the flaky test_b1; D11 in the new treko/test_ledger_detail.py (297 lines, 8 tests), not the spec's test_ledger_jobs.py; whole treko directory: 1188 pass, the only red the 51 Chrome-pin tests of D44; open for task 26: `last_job_end` is set after the save)
 - [x] 26 — Decide, case by case, what happens when the queue file cannot be written (D10) (done; names D60 and its addendum; moves 8b9a771 (ledger_rows.py) and 723a824 (ledger_lifetime.py), red 2fb40f9 (NEW treko/test_ledger_write_failures.py, 427 lines, 15 cases), green b7e1dc3; whole treko directory: 1198 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02; D59's open item closed: `last_job_end` is set even when the save fails)
 - [x] 27 — Check the queue's order, its state changes, and two tabs racing (D1, D2, D9) (done; names D61 and its addendum; tests 1b4d690 (NEW treko/test_ledger_queue.py, 448 lines, 10 cases), all passing on arrival, so no source change and no green commit; whole treko directory: 1208 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02)
-- [ ] 28 — Hidden runs leave both pages and come back on re-analysis; old-style runs re-analyze (G2, G3, G6)
+- [x] 28 — Hidden runs leave both pages and come back on re-analysis; old-style runs re-analyze (G2, G3, G6) (done; names D62 and its addendum; old-test edit ecfb7b9 (test_ledger_post.py), red 5cce0bd (treko/test_ledger_state.py, 575 lines, 18 new cases), green be7dd6a; server.py 766 of 780; whole treko directory: 1226 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02)
 - [ ] 29 — First launch queues the launch repository, and launching opens the Ledger (D8)
 - [ ] 29a — With git older than 2.45, start no analysis and say so (A9; decision D33)
 - [ ] 30 — Prove the protected environment cannot be bypassed (C8)
