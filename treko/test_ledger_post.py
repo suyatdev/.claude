@@ -305,8 +305,10 @@ def test_a_request_that_clears_steps_1_to_7_is_not_refused_and_is_audited_with_i
     """Catches a rule that is too strict (a valid request refused with a step 1-7 code) and a stub with no audit id.
     READING: the spec does not say what the op stub answers (task 17 replaces it), so only 'not a step 1-7 refusal' is
     asserted, plus 3.6's rule that every request writes one audit line and id= is the accepted op.
-    NOTE for task 17: delete and reanalyze are real ops by then; those rows must move to a fake store."""
+    NOTE: the reanalyze row names the sample store's first run, which has no recorded request and the dir `~/dev/.claude`;
+    since task 28 (D62) that folder must exist or the answer is 422 no_such_directory, a step 7 code, so it is made here."""
     ctx = make_ctx(tmp_path)
+    Path(ctx.home, "dev", ".claude").mkdir(parents=True)
     serve(ctx, launcher(overrides={"HOME": ctx.home}))
     baseline = len(ctx.srv.audit())
     status, answer = send(ctx, "/ledger", body, {}, size)
