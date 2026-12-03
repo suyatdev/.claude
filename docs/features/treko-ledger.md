@@ -1183,6 +1183,19 @@ adding a fourth; the race tests drive `ledger_routes.handle_op` and hold both si
 with a retried item running next; D2 one item walked through every §5.2 change from states reached by real jobs, including the
 put-back as D6 drives it; D9 identical `analyze` pair, `remove` against the runner's start, `retry` against `analyze`, 50 rounds
 each, never asserting which side wins; a falsifier that patches in a check-outside-the-lock and must make the round checks fail.
+**D61 addendum (2026-12-03, after the tests).** Commit 1b4d690: `treko/test_ledger_queue.py`, 448 lines (the planner estimated
+~305), 10 cases. **All 10 passed on arrival**, so task 27 found no bug: no source change and no green commit. **Rerun by me:** the
+file green in three runs (about 0.7 s each); the whole `treko` directory 1208 passed (1198 plus these 10) in 8m25s, the only red the
+51 Chrome-pin tests of D44 and the 5 git-pin tests of `test_ledger_scan.py`; and each of the three falsifier cases, run outside
+pytest so the message shows, fails on the race check itself, not on a shape error: "2 live items for one run" for identical analyzes
+and for retry against analyze, and an item both started by `run_next` and removed with 200 for remove against start.
+**Calls the helper made that D61 did not spell out, for the user to overrule:** the inner barrier also wraps `JobRunner._claim`,
+the runner's side of the remove race (without it the remove side waits on a barrier nobody else reaches); the D9 rounds use
+registry stand-ins (`InstantScan`, `HeldThenRefused`) instead of real scan processes, so `run_scan` runs unchanged against a fake
+child; the falsifier is parametrized over all three races instead of one; and one extra D2 test removes a `failed` and an
+`interrupted` item, the two §5.2 edges the planned walk did not reach. **Not checked by me:** the helper's mutation runs of the real
+source (each lock check moved outside the lock, and a retry that restamps `queuedAt`) and its 200-round tally; the in-file
+falsifiers are the evidence I re-ran.
 
 ## Decisions carried to the relations card (user, 2026-11-02)
 
@@ -1297,7 +1310,7 @@ spec §11; a card decision is written "decision D10", and a round-2 fix "fix F4"
 - [x] 24 — Shut down as tidily on a stop request or a closed terminal as on Ctrl-C (B3) (done, guard widening be67d52, move b4b12c9, red 5a7b35b, green aaa92b4; names D58 and its addendum; tests in the new treko/test_ledger_shutdown_signals.py (18 cases), not the spec's test_ledger_lifetime.py; `read_port` and `read_timeout` moved to the new server_startup.py (46 lines), server.py 762 of 780; whole treko directory: 1172 pass, the only red the 51 Chrome-pin tests of D44; found and not fixed: test_b1 in test_ledger_lifetime.py fails at random when the clock is small, see the D58 addendum)
 - [x] 25 — Check that every way a job ends restarts the idle clock and keeps its reason (B1, D11) (done, tests 18b9732, no source change and so no green commit; names D59 and its addendum; B1 grown to six rows on a made-up clock in test_ledger_lifetime.py (696 lines), which also fixes the flaky test_b1; D11 in the new treko/test_ledger_detail.py (297 lines, 8 tests), not the spec's test_ledger_jobs.py; whole treko directory: 1188 pass, the only red the 51 Chrome-pin tests of D44; open for task 26: `last_job_end` is set after the save)
 - [x] 26 — Decide, case by case, what happens when the queue file cannot be written (D10) (done; names D60 and its addendum; moves 8b9a771 (ledger_rows.py) and 723a824 (ledger_lifetime.py), red 2fb40f9 (NEW treko/test_ledger_write_failures.py, 427 lines, 15 cases), green b7e1dc3; whole treko directory: 1198 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02; D59's open item closed: `last_job_end` is set even when the save fails)
-- [ ] 27 — Check the queue's order, its state changes, and two tabs racing (D1, D2, D9)
+- [x] 27 — Check the queue's order, its state changes, and two tabs racing (D1, D2, D9) (done; names D61 and its addendum; tests 1b4d690 (NEW treko/test_ledger_queue.py, 448 lines, 10 cases), all passing on arrival, so no source change and no green commit; whole treko directory: 1208 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02)
 - [ ] 28 — Hidden runs leave both pages and come back on re-analysis; old-style runs re-analyze (G2, G3, G6)
 - [ ] 29 — First launch queues the launch repository, and launching opens the Ledger (D8)
 - [ ] 29a — With git older than 2.45, start no analysis and say so (A9; decision D33)
