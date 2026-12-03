@@ -15,7 +15,7 @@ API ASSUMED (decision D55, quoted from the card; the three new public names are 
   server.py: startup calls recover_interrupted, starts the runner and wakes it; the idle reset moves to where the
   request line is parsed and is skipped for `/ledger/status`; the watchdog's idle test is `is_idle(...)`.
 
-NOT built, so not tested: a failing startup write exiting 2 (task 26). The put-back of a job to `waiting` and the
+A failing startup write exiting 2 is task 26's (D60, `open_ledger`), tested in `test_ledger_write_failures.py`. The put-back of a job to `waiting` and the
 shutdown interruption are built (task 23); task 25 (decision D59) drives all six of section 5.4's endings through the
 runner in B1's test, on a made-up clock, so no B1 assertion reads the real one.
 

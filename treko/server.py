@@ -35,8 +35,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import store  # noqa: E402  (sibling module; the path insert above is what makes it importable)
 import store_location  # noqa: E402  (D1, D2 and D4 live there; see D5 for why)
 import ledger_routes  # noqa: E402  (D46: what /ledger/status checks and answers)
-from ledger_state import (  # noqa: E402  (D44: the saved queue and the one-server-per-folder lock)
-    Ledger, LedgerStartupError, acquire_store_lock, load_ledger)
+from ledger_state import LedgerStartupError  # noqa: E402  (D44: a ledger that cannot be used aborts startup)
+from ledger_lifetime import open_ledger  # noqa: E402  (D60: the lock, the load and startup recovery in one call)
 import ledger_jobs  # noqa: E402  (D55: startup recovery and the idle predicate)
 from ledger_jobs import ChildRegistry, JobRunner  # noqa: E402  (D45: the job runner and its child registry)
 from store_location import StartupAbort  # noqa: E402  (moved out per D5, both modules import it)
@@ -698,12 +698,12 @@ def main(argv=None):
                              % (HOST, port, errno.errorcode.get(exc.errno, exc.strerror)))
         return 2
 
-    # After the bind, so a busy port keeps its own message. Lock first, then load: a second server
-    # reports the lock even when the file is corrupt. The lock file is held in `config` because a
-    # collected file object drops the flock.
+    # After the bind, so a busy port keeps its own message. `open_ledger` locks first, then loads: a second
+    # server reports the lock even when the file is corrupt. It also recovers the items a hard kill left
+    # `running`, before the runner exists, so they are never run again (D3). The lock file is held in `config`
+    # because a collected file object drops the flock.
     try:
-        config["store_lock"] = acquire_store_lock(store_dir)
-        config["ledger"] = Ledger(state=load_ledger(store_dir), store_dir=store_dir)
+        config["store_lock"], config["ledger"] = open_ledger(store_dir)
     except LedgerStartupError as exc:
         sys.stderr.write("server: %s\n" % exc)
         httpd.server_close()
@@ -711,7 +711,6 @@ def main(argv=None):
     # The one place the real environment is read for children (a copy).
     config["registry"], config["scan_secs"] = ChildRegistry(dict(os.environ)), scan_secs
     config["runner"] = JobRunner(config["ledger"], config["registry"], config["store_path"], analyze_secs, scan_secs)
-    ledger_jobs.recover_interrupted(config["ledger"])  # before the runner starts, so it is never run again (D3)
     stop = threading.Event()
     try:
         install_stop_handlers()

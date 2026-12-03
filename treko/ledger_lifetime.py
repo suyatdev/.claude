@@ -1,15 +1,36 @@
 """The server's lifetime (docs/features/treko-ledger.spec.md sections 5.2, 5.3, 5.5; D55).
 
-`shut_down` ends the children and the runner, `recover_interrupted` fixes the items a hard kill left `running`, and
-`is_idle` is the watchdog's test. The item state names and `SHUTDOWN_WAIT_SECS` live here; `ledger_jobs` imports them
-back, so this module never imports `ledger_jobs`.
+`open_ledger` locks, loads and recovers the ledger at startup, `shut_down` ends the children and the runner,
+`recover_interrupted` fixes the items a hard kill left `running`, and `is_idle` is the watchdog's test. The item state
+names and `SHUTDOWN_WAIT_SECS` live here; `ledger_jobs` imports them back, so this module never imports `ledger_jobs`.
 """
 
+from pathlib import Path
+
 from ledger_failures import JobFailure, detail_of
+from ledger_state import (LEDGER_FILE, Ledger, LedgerStartupError, LedgerWriteError, acquire_store_lock,
+                          load_ledger)
 
 SHUTDOWN_WAIT_SECS = 0.4  # how long shutdown waits for the runner to save how its job ended: about half of poll + 1 s
 
 INTERRUPTED, RUNNING, WAITING = "interrupted", "running", "waiting"
+
+
+def open_ledger(store_dir, write_ledger=None):
+    """Startup, section 5.6 write 4: take the store lock, load the ledger and recover it; `(lock_file, ledger)`. The lock
+    lives as long as `lock_file`, so the caller keeps it. A failed recovery save raises LedgerStartupError naming the
+    file and the errno, so the server aborts as it does for a corrupt file; any failure releases the lock first."""
+    lock_file = acquire_store_lock(store_dir)
+    try:
+        ledger = Ledger(state=load_ledger(store_dir), store_dir=store_dir, write_ledger=write_ledger)
+        recover_interrupted(ledger)
+    except LedgerWriteError as error:
+        lock_file.close()
+        raise LedgerStartupError("cannot write ledger file %s: %s" % (Path(store_dir) / LEDGER_FILE, error)) from None
+    except LedgerStartupError:
+        lock_file.close()
+        raise
+    return lock_file, ledger
 
 
 def shut_down(registry, runner):

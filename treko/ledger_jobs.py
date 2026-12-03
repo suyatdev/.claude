@@ -27,12 +27,13 @@ from pathlib import Path
 
 import ledger_state
 import store
+from ledger_state import LedgerWriteError
 from ledger_children import (REAP_WAIT_SECS, SCAN_OK, SCAN_TIMEOUT, _close_streams, _stderr_line, kill_process_group,
                              run_scan)
 from ledger_children import ChildRegistry, RegistryClosed, ScanResult, build_child_env  # noqa: F401 - re-exported: tests and routes reach these through ledger_jobs
 from ledger_failures import (FIRST_ANALYZER_STAGE, LAUNCH_FAILED, MERGE_FAILED, MERGE_STAGE, SCAN_STAGE,
                              STORE_WRITE_FAILED, WRITE_STAGE, JobFailure, analysis_failure, detail_of,
-                             failure_from_error, internal_failure, job_failure_line, stage_reached)
+                             failure_from_error, internal_failure, job_failure_line, stage_reached, start_not_recorded)
 from ledger_lifetime import INTERRUPTED, WAITING
 from ledger_lifetime import RUNNING, SHUTDOWN_WAIT_SECS, is_idle, recover_interrupted, shut_down  # noqa: F401 - re-exported: tests and the server reach these through ledger_jobs
 
@@ -102,10 +103,11 @@ class JobRunner:
         self._stage = None
         self._labels = []  # the families' labels, known once the scan has ended
         self._last_stage = None  # the last stage the running job reached; the catch-all records it (job thread only)
-        self._paused = False  # set by the loop when an exception escapes outside any item; nothing clears it yet
+        self._paused = False  # set by a failed claim (write 1) or by the loop when an exception escapes outside any item
         self._wake = threading.Event()
         self._idle = threading.Event()  # set while no job is between its claim and its ending; `shut_down` waits on it
         self._idle.set()
+        ledger.on_saved = self._resume  # a plain attribute: any later good save ends a pause (section 5.6 write 1)
 
     def wait_idle(self, secs):
         """Wait at most `secs` for the job in hand to end; True when none is (the runner may never have started)."""
@@ -149,6 +151,12 @@ class JobRunner:
     def paused(self):
         return self._paused
 
+    def _resume(self):
+        """Called by the ledger, inside its lock, after every saved change: a paused runner starts again."""
+        if self._paused:
+            self._paused = False
+            self.wake()
+
     def _loop(self):
         while self._wake.wait():
             self._wake.clear()  # before the work, so a wake that arrives during a job is not lost
@@ -167,8 +175,8 @@ class JobRunner:
 
     def run_next(self):
         """Section 5.4, steps 1 to 6, for the oldest waiting item; its id, or None when none ran. Nothing is claimed
-        once the registry is closed (the server is stopping, section 5.3)."""
-        if self._registry.closed:
+        once the registry is closed (the server is stopping, section 5.3), and none while the runner is paused."""
+        if self._registry.closed or self._paused:
             return None
         self._idle.clear()
         try:
@@ -177,10 +185,14 @@ class JobRunner:
             self._idle.set()
 
     def _run_next(self):
-        item = self._claim()
+        item, start_failure = self._claim()
         if item is None:
             return None
         item_id = item["item"]
+        if start_failure is not None:  # write 1 failed: nothing started, memory already says failed and the runner is paused
+            _stderr_line(job_failure_line(item_id, start_failure))
+            self._ended()
+            return item_id
         self._last_stage = None
         try:
             request = item["request"]
@@ -244,8 +256,10 @@ class JobRunner:
         self._settle(item_id, None)
 
     def _claim(self):
-        """Mark the oldest waiting item `running` (saved to ledger.json before this returns); a copy, or None."""
-        claimed = []
+        """Mark the oldest waiting item `running` (saved to ledger.json before this returns): (a copy, None), or
+        (None, None) when nothing was claimed. When the save fails (write 1) memory marks the item `failed`, the runner
+        pauses, and the result is (a copy, the failure) so the caller ends the job without starting it."""
+        claimed, failures = [], []
 
         def change(state):
             waiting = [item for item in state["queue"] if item["state"] == "waiting"]
@@ -255,9 +269,35 @@ class JobRunner:
                 claimed.append(dict(oldest))
             return state
 
+        def start_failed(state, error):
+            if not claimed:  # a remove took the item between the snapshot and the save: nothing to fail
+                return state
+            failures.append(start_not_recorded(error))
+            for item in state["queue"]:
+                if item["item"] == claimed[0]["item"]:
+                    item.update(state="failed", error=failures[0].code, detail=detail_of(failures[0]))
+            self._paused = True  # inside the ledger's lock, so a good save from a request cannot slip in before the pause
+            return state
+
         if any(item["state"] == "waiting" for item in self._ledger.snapshot()["queue"]):
-            self._ledger.update(change)  # the choice is made inside the change, so it cannot go stale
-        return claimed[0] if claimed else None
+            try:
+                self._ledger.update(change, on_failure=start_failed)  # the choice is made inside the change, so it cannot go stale
+            except LedgerWriteError:  # `write_ledger` has already written its stderr line
+                return (claimed[0], failures[0]) if failures else (None, None)
+        return (claimed[0], None) if claimed else (None, None)
+
+    def _ended(self, change=None):
+        """Every job end goes through here: save `change` (when there is one), then record the end. A failed save is
+        ignored on purpose: the job has already happened, so memory takes `change` anyway and the file catches up at
+        the next good save; the LedgerWriteError carries nothing the stderr line did not."""
+        if change is not None:
+            try:
+                self._ledger.update(change, on_failure=lambda state, error: state)
+            except LedgerWriteError:
+                pass
+        with self._lock:
+            self.last_job_end = time.monotonic()
+            self._stage = None
 
     def _settle(self, item_id, error, detail=None):
         """The job's last ledger write: the item leaves the queue (`error` None) or fails with `error` and `detail`."""
@@ -269,10 +309,7 @@ class JobRunner:
                     item.update(state="failed", error=error, detail=detail)
             return state
 
-        self._ledger.update(change)
-        with self._lock:
-            self.last_job_end = time.monotonic()
-            self._stage = None
+        self._ended(change)
 
     def _stop(self, item_id, stop):
         """Shutdown ended the job: back to `waiting` when its scan never launched, else `interrupted` (section 5.4)."""
@@ -286,10 +323,7 @@ class JobRunner:
                     item.update(state=INTERRUPTED, detail=detail_of(JobFailure(INTERRUPTED, stop.stage, repo=stop.repo)))
             return state
 
-        self._ledger.update(change)
-        with self._lock:
-            self.last_job_end = time.monotonic()
-            self._stage = None
+        self._ended(change)
         _stderr_line("server: job %s %s" % (item_id, "waiting at start" if stop.at_start else "interrupted at " + stop.stage))
 
     def _analyze(self, number, family, label):

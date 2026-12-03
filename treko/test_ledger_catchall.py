@@ -5,7 +5,7 @@ API ASSUMED (decision D54, quoted from the card; the three new public names are 
   ledger_failures.INTERNAL_ERROR == "internal_error"
   ledger_failures.internal_failure(error, stage) -> JobFailure(INTERNAL_ERROR, stage, cause=<class name of error>)
   ledger_jobs.JobRunner.paused() -> bool   False on a new runner; True once an exception in the runner loop outside
-                                           any item has paused it (nothing resumes it in this task: that is task 26)
+                                           any item has paused it (the next good ledger save resumes it: task 26, D60)
   run_next has an `except Exception` after `except JobFailure`, covering steps 1 to 6 (the stage-record setup too).
   Stage rule (D54 call 2): the last stage reached: "scan" once the scan is launched, the stage a `treko-progress`
   report names once one arrives, "merge" before the merge, "write" before the write, None before the scan.
@@ -14,7 +14,8 @@ API ASSUMED (decision D54, quoted from the card; the three new public names are 
   a loop exception writes `server: runner error <Class>` and pauses.
 
 NOT built, so not tested: an owner tag or a sweep on ChildRegistry (D54: each launch site already kills and reaps),
-a failing ledger writer (task 26), the idle predicate (task 22), resuming a paused runner (task 26).
+the idle predicate (task 22). A failing ledger writer and resuming a paused runner are task 26's (D60) and are tested in
+`test_ledger_write_failures.py`.
 
 The fakes, the `world` fixture and the helpers are task 19's and 20's. Every call that must not hang runs on a daemon
 thread under a hard limit (`Bounded`), so a wait that is given no limit fails its test instead of hanging the run.

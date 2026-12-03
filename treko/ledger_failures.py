@@ -8,12 +8,16 @@ a message can hold a path or a field of the request.
 
 from errno import errorcode
 
+from ledger_state import NOT_AN_OS_ERROR
+
 LAUNCH_FAILED = "launch_failed"
 ANALYSIS_FAILED = "analysis_failed"
 MERGE_FAILED = "merge_failed"
 STORE_WRITE_FAILED = "store_write_failed"
 INTERNAL_ERROR = "internal_error"
+LEDGER_WRITE_FAILED = "ledger_write_failed"  # a failed item's error after write 1 (section 5.6)
 SCAN_STAGE, MERGE_STAGE, WRITE_STAGE = "scan", "merge", "write"
+START_STAGE = "start"  # before the scan: the claim could not be saved
 ANALYZER_STAGES = ("worktrees", "branches", "cards", "order")  # section 6.1, in the order the analyzer reports them
 FIRST_ANALYZER_STAGE = ANALYZER_STAGES[0]
 
@@ -51,6 +55,13 @@ def failure_from_error(code, stage, error, repo=None):
     other exception has no errno, so its class name is the cause."""
     name = errno_name(error)
     return JobFailure(code, stage, repo=repo, errno=name, cause=name or type(error).__name__)
+
+
+def start_not_recorded(error):
+    """The failure for write 1: the claim could not be saved, so nothing started. `error` is the LedgerWriteError, whose
+    message is the errno name or `UNEXPECTED` (no errno, so none is recorded)."""
+    name = None if str(error) == NOT_AN_OS_ERROR else str(error)
+    return JobFailure(LEDGER_WRITE_FAILED, START_STAGE, errno=name, cause=name)
 
 
 def internal_failure(error, stage):
