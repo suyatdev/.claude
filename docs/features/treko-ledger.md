@@ -1143,6 +1143,23 @@ the injected writer of D57. Proof becomes `SUITE treko/test_ledger_write_failure
 two new modules are outside the spec's Files line. The green commit fixes the stale comments at `test_ledger_catchall.py:7-8`,
 `:17` and `test_ledger_lifetime.py:18`. The optional end-to-end test of write 5 is not written: an in-process test covers it.
 
+*D60 addendum (2026-12-02, recorded with the green code; none of it changes a name or a placement above).* Commits: D60
+754e705; move M1 8b9a771 (`ledger_state.py` 400 to 330, `ledger_rows.py` 77); move M2 723a824 (`ledger_jobs.py` 392 to 353,
+`ledger_lifetime.py` 48); red 2fb40f9; green b7e1dc3. I checked both moves line by line: every removed line reappears verbatim
+except each section's divider comment and the rewritten module docstrings; the only other new lines are imports. Whole suite after both moves: 1183 passed. After green: 1198 passed
+(1183 plus the 15 new cases); the 15 failed before green, rerun by me. Sizes after green: `ledger_jobs.py` 387, `ledger_state.py` 344,
+`ledger_lifetime.py` 69, `ledger_failures.py` 85, `server.py` 761.
+**New red, not ours, parked by the user (2026-12-02).** This Mac's git is now 2.54.0, and `treko/test_ledger_scan.py` pins 2.50.1
+(`PINNED_GIT`, line 28) and the settings list measured on it, so 5 of its tests fail. The user chose to park it like D44 and fix it
+later as its own job.
+**Calls the green helper made that D60 did not spell out, for the user to overrule:** `on_saved` also fires for a change kept on
+a ledger with no `store_dir`, where no file is written (harmless: such a ledger never fails a save, so it is never paused); a failed
+claim save where a `remove` had already taken the item claims nothing and does not pause; `open_ledger` also releases the lock
+when the load itself fails; `server.py` dropped its now-unused imports of `Ledger`, `acquire_store_lock` and `load_ledger`.
+**Not checked by me:** the red helper's claim that its tests pass against a throwaway prototype and that three mutations of it
+turn the right rows red; the green code passing them is the evidence I have that they can pass. One process note: the first M2 helper
+hung for about three hours with no edit and no process; I stopped it and a second helper did the move in four minutes.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
@@ -1255,7 +1272,7 @@ spec §11; a card decision is written "decision D10", and a round-2 fix "fix F4"
 - [x] 23 — Stop cleanly: no new work, every process killed, the job marked interrupted (D6) (done, red d713de4, green 9c66c36; names D57 and its addendum; tests in the new treko/test_ledger_shutdown.py (36 cases) and treko/test_ledger_shutdown_server.py (5), not the spec's test_ledger_jobs.py, which is full; ledger_jobs.py 392, server.py 774 of 780; the check before each family is unpinned by any test; whole treko directory: 1154 pass, the only red the 51 Chrome-pin tests of D44)
 - [x] 24 — Shut down as tidily on a stop request or a closed terminal as on Ctrl-C (B3) (done, guard widening be67d52, move b4b12c9, red 5a7b35b, green aaa92b4; names D58 and its addendum; tests in the new treko/test_ledger_shutdown_signals.py (18 cases), not the spec's test_ledger_lifetime.py; `read_port` and `read_timeout` moved to the new server_startup.py (46 lines), server.py 762 of 780; whole treko directory: 1172 pass, the only red the 51 Chrome-pin tests of D44; found and not fixed: test_b1 in test_ledger_lifetime.py fails at random when the clock is small, see the D58 addendum)
 - [x] 25 — Check that every way a job ends restarts the idle clock and keeps its reason (B1, D11) (done, tests 18b9732, no source change and so no green commit; names D59 and its addendum; B1 grown to six rows on a made-up clock in test_ledger_lifetime.py (696 lines), which also fixes the flaky test_b1; D11 in the new treko/test_ledger_detail.py (297 lines, 8 tests), not the spec's test_ledger_jobs.py; whole treko directory: 1188 pass, the only red the 51 Chrome-pin tests of D44; open for task 26: `last_job_end` is set after the save)
-- [ ] 26 — Decide, case by case, what happens when the queue file cannot be written (D10)
+- [x] 26 — Decide, case by case, what happens when the queue file cannot be written (D10) (done; names D60 and its addendum; moves 8b9a771 (ledger_rows.py) and 723a824 (ledger_lifetime.py), red 2fb40f9 (NEW treko/test_ledger_write_failures.py, 427 lines, 15 cases), green b7e1dc3; whole treko directory: 1198 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02; D59's open item closed: `last_job_end` is set even when the save fails)
 - [ ] 27 — Check the queue's order, its state changes, and two tabs racing (D1, D2, D9)
 - [ ] 28 — Hidden runs leave both pages and come back on re-analysis; old-style runs re-analyze (G2, G3, G6)
 - [ ] 29 — First launch queues the launch repository, and launching opens the Ledger (D8)
