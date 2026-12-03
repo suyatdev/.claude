@@ -1197,6 +1197,36 @@ child; the falsifier is parametrized over all three races instead of one; and on
 source (each lock check moved outside the lock, and a retry that restamps `queuedAt`) and its 200-round tally; the in-file
 falsifiers are the evidence I re-ran.
 
+**D62 — Task 28 filters the bytes `GET /tracker-data.js` already read, treats an old run's folder exactly like a typed one,
+edits one old test row first, and deletes `OP_STUB_REFUSAL`.** (user, 2026-12-03, asked before task 28's tests were written; he
+approved all four questions as proposed: "Use bytes already read", "Same as a typed folder", "Yes, one-line fix", "Delete it".)
+The plan came from a read-only Opus planner at max effort and is a claim (a first planner on the same brief hung for about three
+hours without reporting and was stopped; a second, time-boxed one reported in six minutes). **I re-opened these and they hold:**
+`_serve_static` reads the file (`server.py:451-460`) after the containment check (`:440-449`) and serves the bytes unchanged
+(`:465-468`), so nothing consults the hide list; `_settle` on success only drops the item and never touches `hidden`
+(`ledger_jobs.py:302-312`); `_reanalyze` answers `OP_STUB_REFUSAL` when no request is recorded (`ledger_routes.py:269-272`) and
+runs the folder check before `_submit` for a recorded one (`:273-275`); a typed folder is `realpath(expanduser(...))`
+(`ledger_routes.py:189-190`); `store.read_store` returns an empty store for a missing file and catches only `OSError`
+(`store.py:105-116`); `store.loads`/`store.dumps` exist (`store.py:83`, `:72`); `STORE_UNREADABLE` exists (`ledger_routes.py:21`;
+spec table at spec:797); the `("reanalyze", REAN, None)` row is in `PASSING` (`test_ledger_post.py:298`), and its test asserts
+only "not a step 1-7 refusal" (`:303-315`). **Not re-opened, still the planner's:** that the row's sample run has dir
+`~/dev/.claude` under a fake HOME and would answer `422 no_such_directory`, the line estimates (`server.py` about 765 of 780,
+`ledger_routes.py` about 346, `ledger_jobs.py` 389, `test_ledger_state.py` about 590), and which tests fail today.
+**Answers.** (1) §3.7 departs from the spec's `store.read_store`: the hidden runs are filtered out of the bytes already read, with
+`store.loads` and `store.dumps`, so the one read is the one the containment check approved; an empty hide list serves those bytes
+unchanged; a parse or UTF-8 failure answers `500 asset_unreadable`. (2) OQ-7's folder is handled exactly like a typed folder:
+`realpath(expanduser(dir))`, the same "folder exists" check G7 applies to a recorded request, and a run with no `dir` (allowed by
+§8.3) or a folder that is gone answers `422 no_such_directory`; the queued request carries all four keys (`directory` plus empty
+`repo`, `branch`, `worktree`), as every request in the code does; a store that does not parse answers `500 store_unreadable`.
+(3) Drill step 4: `test_ledger_post.py`'s reanalyze row gets one line creating the sample run's folder under the fake HOME, and
+its stale NOTE is fixed, in its own commit BEFORE the red tests. (4) `OP_STUB_REFUSAL`, its comment and the stub sentence in the
+`handle_op` docstring (`ledger_routes.py:305`) are deleted.
+**Names (planner's, the helper may adjust private ones).** New public: `ledger_routes.visible_tracker_data(body, hidden)`,
+returning the bytes to serve, or `None` when they do not parse. Private: `ledger_routes._pre_ledger_request(store_dir, run)`.
+Changed: `_reanalyze` reads `config["store_dir"]` only on the no-recorded-request path (two existing test configs have no
+`store_dir`); `_settle` takes the item's `run` off `hidden`, every copy, on success only (§5.4 step 6). Red tests go in the spec's
+`treko/test_ledger_state.py`; no move is needed.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
