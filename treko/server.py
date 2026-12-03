@@ -459,6 +459,11 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
             return self._fail(500, "asset_unreadable", "asset_unreadable", path=relative,
                               errno_name=errno.errorcode.get(exc.errno, "-"), outcome="failed")
 
+        if relative == FIRST_RUN_OPTIONAL:  # runs on the hide list are left out of these bytes, never off the disk (D62)
+            body = ledger_routes.visible_tracker_data(body, self.config["ledger"].snapshot()["hidden"])
+            if body is None:
+                return self._fail(500, "asset_unreadable", "asset_unreadable", path=relative, outcome="failed")
+
         # nosniff matters because criterion 13 asserts the UI *renders*: a stylesheet served
         # as the wrong type is discarded by the browser while still answering 200, and set
         # equality would pass over an unstyled page.

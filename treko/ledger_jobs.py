@@ -303,6 +303,8 @@ class JobRunner:
         """The job's last ledger write: the item leaves the queue (`error` None) or fails with `error` and `detail`."""
         def change(state):
             if error is None:
+                runs = [item["run"] for item in state["queue"] if item["item"] == item_id]
+                state["hidden"] = [run for run in state["hidden"] if run not in runs]  # a good analysis shows its run again
                 state["queue"] = [item for item in state["queue"] if item["item"] != item_id]
             for item in state["queue"]:
                 if item["item"] == item_id:

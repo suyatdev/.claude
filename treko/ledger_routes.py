@@ -25,11 +25,6 @@ ITEM_PATTERN = re.compile(r"[0-9a-f]{16}")
 # op -> (required keys, optional keys); a key set outside required..required+optional is refused, never ignored
 OP_KEYS = {"analyze": ({"directory"}, {"repo", "branch", "worktree"}), "reanalyze": ({"run"}, set()),
            "remove": ({"item"}, set()), "retry": ({"item"}, set()), "delete": ({"run"}, set())}
-# What a reanalyze of a run with no recorded request (task 28's) answers until then: not in the spec, a
-# closed-table code that cannot read as success (3.5 has no 501). It lives here, not as a literal in
-# server.py, because test_server.py derives the board's reason set from `_fail(` literals in server.py and
-# internal_error is not a board reason.
-OP_STUB_REFUSAL = (500, "internal_error", "internal_error")
 TEXT_FIELDS = ("directory", "repo", "branch", "worktree")  # a bad value is 422 invalid_input; the rest are 400
 SCAN_REFUSALS_422 = ("no_repository", "no_matching_repository", "no_such_worktree", "nothing_matched")  # 3.5
 SCAN_REFUSALS_500 = (ledger_jobs.SCAN_TIMEOUT, ledger_jobs.SCAN_FAILED)
@@ -266,13 +261,42 @@ def reanalyze_request(ledger, run):
     return ledger.snapshot()["requests"].get(run)
 
 
-def _reanalyze(ledger, registry, scan_secs, run, program):
+def _pre_ledger_request(store_dir, run):
+    """The request for a run from before the Ledger, which has none recorded (OQ-7, D62): its own folder, unnarrowed,
+    spelled as a typed folder is. Or a refusal tuple: no `dir` (8.3 allows that) or no such run, or a store that does
+    not parse."""
+    try:
+        runs = store.read_store(Path(store_dir) / STORE_FILE)["runs"]
+    except store.StoreError:
+        return (500, STORE_UNREADABLE, STORE_UNREADABLE)
+    found = next((r for r in runs if r.get("id") == run), None)
+    if not found or not found.get("dir"):
+        return (422, "no_such_directory", "no_such_directory")
+    return {"directory": os.path.realpath(os.path.expanduser(found["dir"])), "repo": "", "branch": "", "worktree": ""}
+
+
+def _reanalyze(config, run):
+    ledger = config["ledger"]
     request = reanalyze_request(ledger, run)
     if request is None:
-        return OP_STUB_REFUSAL  # a run from before the Ledger is task 28's
+        request = _pre_ledger_request(config["store_dir"], run)
+        if isinstance(request, tuple):
+            return request
     if not os.path.isdir(os.path.realpath(os.path.expanduser(request["directory"]))):
         return (422, "no_such_directory", "no_such_directory")  # the field rules run again (3.4), before the scan
-    return _submit("reanalyze", ledger, registry, scan_secs, request, program)
+    return _submit("reanalyze", ledger, config["registry"], config["scan_secs"], request, config.get("scan_program"))
+
+
+def visible_tracker_data(body, hidden):
+    """The `tracker-data.js` bytes to serve: `body` itself when nothing is hidden, else the same store without the hidden
+    runs, or None when it does not parse (D62). The file on disk is never changed."""
+    if not hidden:
+        return body
+    try:
+        data = store.loads(body.decode("utf-8"))
+    except (store.StoreError, UnicodeDecodeError):
+        return None
+    return store.dumps({**data, "runs": [run for run in data["runs"] if run.get("id") not in hidden]}).encode("utf-8")
 
 
 def _edit(op, fields, config):
@@ -302,7 +326,7 @@ def handle_op(op, fields, config):
 
     `analyze` and `reanalyze` answer the queued item; `remove`, `retry` and `delete` answer `{"ok": True, "op": op}`
     or their refusal (404 no_such_item; 409 item_running, not_retryable, already_queued, last_run; 500
-    store_unreadable, ledger_write_failed). A `reanalyze` of a run with no recorded request still answers the stub.
+    store_unreadable, ledger_write_failed).
     The runner is woken once, after an item is waiting that was not before (WAKING_OPS), and never after a refusal.
     """
     ledger, registry, scan_secs = config["ledger"], config["registry"], config["scan_secs"]
@@ -311,7 +335,7 @@ def handle_op(op, fields, config):
         request = {name: fields.get(name, "") for name in TEXT_FIELDS}
         answer = accept_analysis(ledger, registry, scan_secs, request, program=program)
     elif op == "reanalyze":
-        answer = _reanalyze(ledger, registry, scan_secs, fields["run"], program)
+        answer = _reanalyze(config, fields["run"])
     else:
         answer = _edit(op, fields, config)
     if answer is None:
