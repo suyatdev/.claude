@@ -1160,6 +1160,30 @@ when the load itself fails; `server.py` dropped its now-unused imports of `Ledge
 turn the right rows red; the green code passing them is the evidence I have that they can pass. One process note: the first M2 helper
 hung for about three hours with no edit and no process; I stopped it and a second helper did the move in four minutes.
 
+**D61 — Task 27's tests go in a NEW `treko/test_ledger_queue.py`; no source change is planned, no guard is added to `_claim`,
+"oldest" stays by `queuedAt`.** (user, 2026-12-03, asked before task 27's tests were written; he approved all four questions as
+proposed: "Yes, new file", "No guard, test it", "Keep timestamp", "Accept both".)
+The plan came from a read-only Opus planner at max effort and is a claim. **I re-opened these and they hold:** `_claim` picks
+`min(waiting, key=queuedAt)` inside the change and checks nothing about a `running` item (`ledger_jobs.py:258-270`); `main()`
+starts one runner thread (`server.py:717`); §5.2 says "'Oldest' means queue order, which is enqueue order" (spec:1230-1231);
+`enqueue` stamps `queuedAt` to the second (`ledger_state.py:270`, `store.TIMESTAMP_FORMAT`); `test_ledger_runner.py:364`
+pins `queuedAt` over list order; the plain-`retry`-with-a-live-twin row is already tested at `test_ledger_edits.py:146`,
+`:264-265` and `:356`; `test_ledger_accept.py:234` races identical submits through `enqueue` for 40 rounds. **Not re-opened,
+still the planner's:** its coverage table of the other §5.2 edges, its line estimates, and its prediction that every proposed test
+passes on arrival (the locking holds), so red may be empty apart from a falsifier that proves the race checks can fail.
+**Answers.** (1) File: NEW `treko/test_ledger_queue.py` (~305 lines), not the spec's `treko/test_ledger_jobs.py` (589 of 800, room
+for ~210); Proof becomes `SUITE treko/test_ledger_queue.py`, then `SUITE treko`. (2) No "nothing running" check in `_claim`: one
+thread is the guarantee, and a check would let a leftover `running` row stop the queue for good; a D1 test proves one job at a
+time with the real runner thread instead. (3) "Oldest" stays `queuedAt`: it equals enqueue order unless the wall clock steps
+backwards between two submits (equal stamps fall back to list order, since `min` returns the first); switching would mean editing
+`test_ledger_runner.py:364`, which task 27 does not allow. (4) D9's plain `retry` cites the three existing tests above instead of
+adding a fourth; the race tests drive `ledger_routes.handle_op` and hold both sides at an inner barrier wrapped around
+`ledger_routes.enqueue`, `retry_item` and `remove_item`, so every one of the 50 rounds is a real collision.
+**Planned tests (planner's names, the helper may adjust):** D1 start-or-queue with the real runner thread; D1 first in, first out
+with a retried item running next; D2 one item walked through every §5.2 change from states reached by real jobs, including the
+put-back as D6 drives it; D9 identical `analyze` pair, `remove` against the runner's start, `retry` against `analyze`, 50 rounds
+each, never asserting which side wins; a falsifier that patches in a check-outside-the-lock and must make the round checks fail.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
