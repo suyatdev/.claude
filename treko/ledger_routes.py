@@ -13,7 +13,8 @@ from pathlib import Path
 
 import ledger_jobs
 import store
-from ledger_state import LedgerWriteError, enqueue, hide_run, queue_label, remove_item, retry_item, run_rows
+from ledger_state import (LIVE_STATES, LedgerWriteError, enqueue, hide_run, queue_label, remove_item, retry_item,
+                          run_id, run_rows)
 
 STORE_FILE = "tracker-data.js"  # where runs live; server.py's FIRST_RUN_OPTIONAL names the same file
 TOKEN_HEADER = "X-Tracker-Token"
@@ -343,6 +344,22 @@ def handle_op(op, fields, config):
     if answer[0] == 200 and op in WAKING_OPS:
         config["runner"].wake()
     return answer
+
+
+def queue_first_launch(directory, config):
+    """Queue an analysis of the launch repo, as the page's own `analyze` would (D63). None when it was queued, was
+    already waiting or running (skipped, nothing said), or shutdown cut the scan short; else the refusal's error code."""
+    fields = {"directory": str(directory)}
+    if refusal := _field_refusal(fields, config["store_dir"]):
+        return refusal[1]
+    directory = os.path.realpath(os.path.expanduser(fields["directory"]))
+    run = run_id(directory, "", "", "")
+    if any(item["run"] == run and item["state"] in LIVE_STATES for item in config["ledger"].snapshot()["queue"]):
+        return None
+    answer = handle_op("analyze", {"directory": directory, "repo": "", "branch": "", "worktree": ""}, config)
+    if answer is None or answer[0] == 200:
+        return None
+    return answer[1]
 
 
 def is_status_poll(path):

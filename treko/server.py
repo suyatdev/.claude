@@ -726,18 +726,17 @@ def main(argv=None):
         # gain a side effect it never had -- other tests start the server against a deliberately
         # emptied or symlinked tracker-data.js and expect it to stay exactly as they left it.
         if args.open_browser:
-            # First-run only: a repo with no run would otherwise open to an empty page, which
-            # reads as "nothing is in flight" rather than "nothing has been measured". A repo
-            # that already has one is never re-analyzed here -- that is what the `reanalyze`
-            # button is for, and re-running on every launch would silently overwrite a survey
-            # the user is reading.
+            # First-run only: a repo with no run is queued like a typed folder (D63), so the
+            # Ledger opens showing it waiting rather than an empty page. A repo that already has
+            # a run is never queued here -- that is what the `reanalyze` button is for.
             if not store.read_store(config["store_path"])["runs"]:
-                run_reanalyze(repo_root, config["store_path"], analyze_secs)
+                if code := ledger_routes.queue_first_launch(repo_root, config):
+                    sys.stderr.write("server: first launch not queued: %s\n" % code)
 
             # Inside the already-running server process, after the bind above and before
             # serve_forever below -- never a forked child, which would become the server's new
             # parent and silently disable the watchdog's os.getppid() check.
-            webbrowser.open(config["origin"])
+            webbrowser.open(config["origin"] + "/ledger")
 
         watcher = threading.Thread(
             target=watchdog, args=(httpd, idle_secs, poll_secs, os.getppid(), stop), daemon=True)
