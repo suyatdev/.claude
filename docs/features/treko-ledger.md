@@ -1264,6 +1264,19 @@ returning `None` when queued, skipped, or cut short by shutdown, else the refusa
 its `FAKE_BROWSER` fixture also copies `$TREKO_STORE_DIR/ledger.json` to a side file so a test can see the queue at the moment the
 browser opens, and its `launch()` helper gains a `repo=None` keyword. Neither changes an existing test's assertion, so neither is a
 §12 edit.
+**D63 addendum (2026-12-06, after green).** Commits: red cc718ec (five cases failed for the intended reasons and the nine untouched
+tests passed, rerun by me), green bdf8258. A first green helper hung for about an hour on a file edit made through a shell command,
+before any file changed; it was stopped and a second one, told to edit only with the editor tool, finished in about 95 seconds.
+**Rerun by me:** the whole `treko` directory, 1230 passed (1226 plus the 4 new cases) in 8m27s; the only red is the 51 Chrome-pin
+tests of D44 and the 5 git-pin tests of `test_ledger_scan.py`. Sizes: `server.py` 765 of 780, `ledger_routes.py` 368 of 400,
+`test_autolaunch.py` 568 of 800. Checked by me in the diff: `_field_refusal` answers `(status, error, reason)` (`ledger_routes.py:137-153`),
+so `queue_first_launch` returns the error code; the queue is read with `config["ledger"].snapshot()["queue"]`; `run_reanalyze`'s
+one remaining caller is `_run_local` (`server.py:540`).
+**Calls the helpers made that D63 did not spell out, for the user to overrule:** a closed registry (the server stopping) answers
+`internal_error`, so a launch that races shutdown prints `server: first launch not queued: internal_error`; the red helper asserts
+"no run has the folder's name as its id" rather than "no run is named after the folder", because D12 names a plain-directory run
+after its folder. **Not tested:** an `interrupted` or `failed` item for the launch repo does not block the first launch (by
+design, D63 answer 2).
 
 ## Decisions carried to the relations card (user, 2026-11-02)
 
@@ -1380,7 +1393,7 @@ spec §11; a card decision is written "decision D10", and a round-2 fix "fix F4"
 - [x] 26 — Decide, case by case, what happens when the queue file cannot be written (D10) (done; names D60 and its addendum; moves 8b9a771 (ledger_rows.py) and 723a824 (ledger_lifetime.py), red 2fb40f9 (NEW treko/test_ledger_write_failures.py, 427 lines, 15 cases), green b7e1dc3; whole treko directory: 1198 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02; D59's open item closed: `last_job_end` is set even when the save fails)
 - [x] 27 — Check the queue's order, its state changes, and two tabs racing (D1, D2, D9) (done; names D61 and its addendum; tests 1b4d690 (NEW treko/test_ledger_queue.py, 448 lines, 10 cases), all passing on arrival, so no source change and no green commit; whole treko directory: 1208 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02)
 - [x] 28 — Hidden runs leave both pages and come back on re-analysis; old-style runs re-analyze (G2, G3, G6) (done; names D62 and its addendum; old-test edit ecfb7b9 (test_ledger_post.py), red 5cce0bd (treko/test_ledger_state.py, 575 lines, 18 new cases), green be7dd6a; server.py 766 of 780; whole treko directory: 1226 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02)
-- [ ] 29 — First launch queues the launch repository, and launching opens the Ledger (D8)
+- [x] 29 — First launch queues the launch repository, and launching opens the Ledger (D8) (done; names D63 and its addendum; red cc718ec (treko/test_autolaunch.py, 568 lines, 4 new cases and the §12 edit), green bdf8258; server.py 765 of 780, ledger_routes.py 368 of 400; whole treko directory: 1230 pass, the only red the 51 Chrome-pin tests of D44 and the 5 git-pin tests of test_ledger_scan.py, parked by the user 2026-12-02)
 - [ ] 29a — With git older than 2.45, start no analysis and say so (A9; decision D33)
 - [ ] 30 — Prove the protected environment cannot be bypassed (C8)
 - [ ] 31 — Prove the token never leaks, and that everything runs on Python 3.9.6 (A6, Z1)
