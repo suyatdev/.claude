@@ -1241,6 +1241,30 @@ non-object entry in it would raise `AttributeError` in `visible_tracker_data` an
 cleanly; and `treko/test_ledger_accept.py:9`'s docstring still names the deleted `OP_STUB_REFUSAL` (a test file, so not edited
 in the green step).
 
+**D63 — Task 29 queues the launch repo through a new `ledger_routes.queue_first_launch`, skips it quietly when it is already
+waiting or running, and prints one line only on a refusal.** (user, 2026-12-06, asked before task 29's tests were written; he
+approved all three questions as proposed: "ledger_routes.py", "Skip it quietly", "Note on failure only".) The plan came from a
+read-only Opus planner at xhigh effort, time-boxed, and is a claim. **I re-opened these and they hold:** `if args.open_browser:`
+is `server.py:728`, after `runner.start()`/`wake()` (`:722-723`); the empty-store check is `:734` and `run_reanalyze(...)` `:735`;
+`webbrowser.open(config["origin"])` is `:740`; `ledger_routes.py` imports from `ledger_state` at `:16`, and `_field_refusal`
+(`:137`) and `handle_op` (`:323`) are in that file; `LIVE_STATES = ("waiting", "running")` is `ledger_state.py:33` and `run_id`
+`:51`. **Not re-opened, still the planner's:** the line estimates (`ledger_routes.py` about 366 of 400, `server.py` about 765-767
+of 780, `test_autolaunch.py` about 540 of 800), the cited lines in `ledger_merge.py`, `ledger_scan.py` and
+`test_ledger_lifetime.py`, and that no old test outside §12's three names breaks.
+**Answers.** (1) The submit lives in `treko/ledger_routes.py`, outside task 29's Files line (user-approved): it reuses that file's
+`_field_refusal` and `handle_op("analyze", ...)`, so the scan, `enqueue`, decision D12's id and `runner.wake()` are the page's own.
+(2) Before any scan, the launch repo is skipped, with no output, when any queue item in `LIVE_STATES` carries
+`run_id(<realpath of the launch repo>, "", "", "")`; an `interrupted` or `failed` item does not block (spec: only waiting or running).
+(3) A refusal prints `server: first launch not queued: <error code>` to stderr and the server keeps serving; a successful submit
+prints nothing; the banner is unchanged.
+**Names (planner's, the helper may adjust private ones).** New public: `ledger_routes.queue_first_launch(directory, config)`,
+returning `None` when queued, skipped, or cut short by shutdown, else the refusal's error code. `server.py` replaces
+`run_reanalyze(...)` at `:735` with a call to it and opens `config["origin"] + "/ledger"`; `run_reanalyze` then has one caller,
+`_run_local`. **My calls, not asked, for the user to overrule:** D8's tests go in `treko/test_autolaunch.py` as the spec says;
+its `FAKE_BROWSER` fixture also copies `$TREKO_STORE_DIR/ledger.json` to a side file so a test can see the queue at the moment the
+browser opens, and its `launch()` helper gains a `repo=None` keyword. Neither changes an existing test's assertion, so neither is a
+§12 edit.
+
 ## Decisions carried to the relations card (user, 2026-11-02)
 
 Recorded here so the relations card inherits them. **Not in this card's scope.**
