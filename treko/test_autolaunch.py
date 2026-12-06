@@ -46,6 +46,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import ledger_state  # noqa: E402
 import server  # noqa: E402  (path shim above must run first)
 import server_harness as harness  # noqa: E402
 import store  # noqa: E402
@@ -55,8 +56,13 @@ EXIT_ABORT = 2
 LAUNCH_TIMEOUT_SECS = 30
 
 # Recorded per invocation so a test can prove a browser was opened, and with what.
+# It also copies the Ledger file the server holds at the moment it is opened (if there is
+# one) beside the log, so a test can see the queue as the browser saw it, not as it ended up.
 FAKE_BROWSER = '''#!/usr/bin/env python3
-import json, os, sys
+import json, os, shutil, sys
+ledger = os.path.join(os.environ["TREKO_STORE_DIR"], "ledger.json")
+if os.path.isfile(ledger):
+    shutil.copyfile(ledger, os.environ["FAKE_BROWSER_LOG"] + ".ledger-at-open")
 with open(os.environ["FAKE_BROWSER_LOG"], "a") as fh:
     fh.write(json.dumps(sys.argv[1:]) + "\\n")
     fh.flush()
@@ -91,6 +97,12 @@ class _BrowserRecorder:
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines() if line.strip()]
 
+    @property
+    def ledger_at_open(self):
+        """The ledger.json the server held when the browser was last opened, or None if it held none."""
+        path = self.log.with_name(self.log.name + ".ledger-at-open")
+        return json.loads(path.read_text()) if path.exists() else None
+
     def env(self):
         return {"BROWSER": str(self.script), "FAKE_BROWSER_LOG": str(self.log)}
 
@@ -122,8 +134,9 @@ class _Repo:
 
 
 def launch(tmp_path, browser, *, cwd, surface=harness.FAKE_SURFACE, port=None,
-           overrides=None, open_browser=True):
-    """Start `server.py` WITHOUT `--repo`, which is what auto-launch has to resolve.
+           overrides=None, open_browser=True, repo=None):
+    """Start `server.py` WITHOUT `--repo` (unless `repo` is given), which is what auto-launch has
+    to resolve.
 
     Returns the Popen and the path its stderr was captured to. Nothing here waits for the
     server to serve: half these cases are aborts, and `await_ready` would turn an expected
@@ -142,6 +155,8 @@ def launch(tmp_path, browser, *, cwd, surface=harness.FAKE_SURFACE, port=None,
     argv = [sys.executable, str(tree / "server.py")]
     if open_browser:
         argv.append("--open")
+    if repo is not None:
+        argv += ["--repo", str(repo)]
 
     stderr_path = tmp_path / "server-stderr.log"
     handle = open(stderr_path, "ab", buffering=0)
@@ -201,6 +216,38 @@ class _Launch:
                 self.proc.wait(timeout=10)
 
 
+def _launch_run_id(git_repo):
+    """Decision D12's id for the launch repository: its real path, no narrowing."""
+    return ledger_state.run_id(os.path.realpath(git_repo.root), "", "", "")
+
+
+def assert_one_open_of_ledger(run, browser_log):
+    """Exactly one browser open, of `<origin>/ledger` (spec 5.3, decision D8)."""
+    assert browser_log.opens == [["http://127.0.0.1:%d/ledger" % run.port]], browser_log.opens
+
+
+def ledger_file(run):
+    path = run.tree / ledger_state.LEDGER_FILE
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def wait_for_first_job(run, timeout=LAUNCH_TIMEOUT_SECS):
+    """Wait until the store holds a run and no queue item is waiting or running.
+
+    Today's code analyzes before it serves, so this returns at once; after task 29 the job
+    is queued and this is what waits for it. A timeout fails with what the server said.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        doc = ledger_file(run)
+        live = [i for i in (doc or {}).get("queue", []) if i["state"] in ledger_state.LIVE_STATES]
+        if not live and run.read_store()["runs"]:
+            return
+        time.sleep(0.1)
+    raise AssertionError("the queued first-launch job did not finish within %ds\nstderr:\n%s\n"
+                         "ledger.json:\n%s" % (timeout, run.stderr, json.dumps(ledger_file(run), indent=1)))
+
+
 def seed_store(tmp_path, runs=()):
     """Write the store BEFORE the server starts.
 
@@ -254,13 +301,21 @@ def test_outside_a_git_repository_no_browser_opens(tmp_path, browser_log):
 
 
 def test_no_path_launch_analyzes_the_repo_root_once(tmp_path, browser_log, git_repo):
-    """Launched from a subdirectory: the survey is of the repo, not of the subdirectory."""
+    """Launched from a subdirectory: the survey is of the repo, not of the subdirectory.
+
+    Since task 29 the survey is a queued job, so this waits for it, then expects the one run
+    to carry decision D12's id for the repo root (and not the analyzer's own folder name),
+    and the browser to have been sent to the Ledger.
+    """
     seed_store(tmp_path)
     run = launch(tmp_path, browser_log, cwd=git_repo.nested)
     try:
         run.await_serving()
+        wait_for_first_job(run)
         runs = run.read_store()["runs"]
         assert len(runs) == 1
+        assert [r["id"] for r in runs] == [_launch_run_id(git_repo)]
+        assert_one_open_of_ledger(run, browser_log)
     finally:
         run.stop()
 
@@ -272,6 +327,101 @@ def test_no_path_launch_opens_the_browser_at_the_bound_url(tmp_path, browser_log
         opens = browser_log.opens
         assert len(opens) == 1, opens
         assert "127.0.0.1:%d" % run.port in opens[0][0]
+    finally:
+        run.stop()
+
+
+# --------------------------------------------------------------------------
+# task 29 (decision D8, spec 5.3) — first launch queues the launch repository, and the
+# browser opens the Ledger. Decision D63 fixes who does the queueing.
+# --------------------------------------------------------------------------
+
+NOT_QUEUED = "first launch not queued"
+SLEEPING_ANALYZER = "import time\ntime.sleep(20)\n"  # outlives the test; the server kills it on stop
+
+
+def test_first_launch_queues_the_launch_repo_before_the_ledger_opens(tmp_path, browser_log, git_repo):
+    """The queue seen AT the moment the browser opens holds the one request, so the Ledger
+    page has the job to show; the analyzer's folder-named run is not what lands in the store."""
+    seed_store(tmp_path)
+    run = launch(tmp_path, browser_log, cwd=git_repo.nested)
+    try:
+        run.await_serving()
+        seen = browser_log.ledger_at_open
+        assert seen is not None, "the server held no ledger.json when the browser opened"
+        (item,) = seen["queue"]
+        assert item["run"] == _launch_run_id(git_repo)
+        assert item["request"] == {"directory": os.path.realpath(git_repo.root),
+                                   "repo": "", "branch": "", "worktree": ""}
+        wait_for_first_job(run)
+        ids = [r["id"] for r in run.read_store()["runs"]]
+        assert "worktree-under-test" not in ids, ids
+        assert_one_open_of_ledger(run, browser_log)
+    finally:
+        run.stop()
+
+
+def test_launch_with_runs_queues_nothing_and_opens_the_ledger(tmp_path, browser_log, git_repo):
+    path = seed_store(tmp_path, [{"id": "seeded", "name": "seeded"}])
+    before = store.read_store(path)["generatedAt"]
+    run = launch(tmp_path, browser_log, cwd=git_repo.nested)
+    try:
+        run.await_serving()
+        seen = browser_log.ledger_at_open
+        assert (seen or {}).get("queue", []) == []
+        after = run.read_store()
+        assert after["generatedAt"] == before
+        assert [r["id"] for r in after["runs"]] == ["seeded"]
+        assert NOT_QUEUED not in run.stderr
+        assert_one_open_of_ledger(run, browser_log)
+    finally:
+        run.stop()
+
+
+def test_first_launch_of_a_folder_that_is_not_a_repository_says_so_and_still_serves(
+        tmp_path, browser_log):
+    seed_store(tmp_path)
+    plain = tmp_path / "plain-folder"
+    plain.mkdir()
+    run = launch(tmp_path, browser_log, cwd=plain, repo=plain)
+    try:
+        run.await_serving()
+        assert "%s: no_repository" % NOT_QUEUED in run.stderr, run.stderr
+        assert (browser_log.ledger_at_open or {}).get("queue", []) == []
+        assert (ledger_file(run) or {}).get("queue", []) == []
+        assert_one_open_of_ledger(run, browser_log)
+    finally:
+        run.stop()
+
+
+def test_first_launch_skips_a_request_already_waiting(tmp_path, browser_log, git_repo):
+    """An item for the launch repo left over from the last launch is not queued a second time.
+
+    Seeded `waiting` rather than `running`, because recovery turns a `running` item into
+    `interrupted`, which does not block. The analyzer is replaced by one that sleeps, so the
+    item stays live; `TREKO_ANALYZE_SECS=5` makes today's synchronous analysis fail fast
+    instead of hanging for its 60 s default.
+    """
+    seed_store(tmp_path)
+    tree = harness.build_tree(tmp_path)
+    (tree / "analyze.py").write_text(SLEEPING_ANALYZER)
+    root = os.path.realpath(git_repo.root)
+    request = {"directory": root, "repo": "", "branch": "", "worktree": ""}
+    run_id = ledger_state.run_id(root, "", "", "")
+    seeded = {"item": "feedfacefeedface", "state": "waiting", "queuedAt": "2026-01-01T00:00:00Z",
+              "request": request, "run": run_id, "error": None, "detail": None}
+    ledger_state.write_ledger(tree, {"version": ledger_state.LEDGER_VERSION, "queue": [seeded],
+                                     "hidden": [], "requests": {run_id: request}})
+    run = launch(tmp_path, browser_log, cwd=git_repo.nested,
+                 overrides={"TREKO_ANALYZE_SECS": "5"})
+    try:
+        run.await_serving()
+        seen = browser_log.ledger_at_open
+        assert seen is not None
+        assert [i["item"] for i in seen["queue"]] == [seeded["item"]]
+        assert [i["item"] for i in ledger_file(run)["queue"]] == [seeded["item"]]
+        assert NOT_QUEUED not in run.stderr, run.stderr
+        assert_one_open_of_ledger(run, browser_log)
     finally:
         run.stop()
 
