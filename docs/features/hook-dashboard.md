@@ -71,8 +71,9 @@ flowchart LR
 5. `hooks/dashboard/server.py`, `hooks/dashboard/block_counts.py`, `hooks/dashboard/index.html`.
 6. `commands/hook-dashboard.md` — `/hook-dashboard` starts the copy in `~/.claude` and opens it.
 
-Toolchain: `/bin/bash` 3.2.57 and `/usr/bin/python3` 3.9.6, both already on this machine, always named
-by full path because Homebrew's 3.14.6 is also installed. Standard library only: no packages, no build
+Toolchain: `/bin/bash` 3.2.57 and `/usr/bin/python3` 3.9.6, both already on this machine. New scripts
+name them by full path because Homebrew's 3.14.6 is also installed. The existing `verify-hook-wiring.sh`
+keeps its plain `python3`, which is why `hook_switches.py` must work on both versions. Standard library only: no packages, no build
 step, no CDN, no web fonts.
 
 ### Contract 1 — the switch
@@ -112,7 +113,8 @@ run through the launcher or be switchable.
 - No switch file → `exec` the hook with its arguments; stdin, stdout, stderr and exit code are the
   hook's own. This path starts no extra process.
 - Off, meaning the hook is listed and either its own note or the `all` note is valid → read and discard
-  stdin, print nothing, exit 0.
+  stdin, print nothing, exit 0. Each note is judged on its own: a doubtful note simply does not count, so
+  a broken own note plus a valid `all` note is off, and a valid own note plus a broken `all` note is off.
 - **Anything doubtful runs the hook:** rules file missing, ID not listed, switch not a regular file,
   unreadable or malformed, expiry in the past, expiry more than 8 hours and 60 seconds ahead,
   non-digits, a number over 11 digits, or a current time that is empty or not digits. Measured on bash
@@ -135,7 +137,7 @@ Scenario: A switched-off hook is skipped, then comes back by itself
 Scenario: The all-off switch skips every switchable hook and nothing else
   Given the "all" note says "until" a time 1 hour ahead and no hook has its own note
   Then the launcher skips git-guard and doc-guard
-  And verify-hook-wiring, which is not behind the launcher, still runs
+  And the launcher still runs launcher-check.sh, which is not in the rules file, and gets 47
   When that time has passed
   Then git-guard and doc-guard run again
 
@@ -161,7 +163,9 @@ A valid switch file is exactly `keep`, or `until ` and 1 to 11 ASCII digits, wit
 newline. Anything else is doubtful, including a second line, a Windows line ending, extra spaces and
 non-Latin digits.
 
-`switch-cases.tsv` lists rule, file content and expected answer, with a row for each of those. The
+`switch-cases.tsv` lists rule, own-note content, `all`-note content and expected answer, with a row for
+each of those and for every pairing of a missing, valid and doubtful own note with a missing, valid and
+doubtful `all` note. The
 launcher's suite and the `hook_switches.py` suite both run every row, and both also test what a table
 cannot hold: no rules file, a switch that is a folder or a link, an unreadable switch, and a bad clock.
 The server and `verify-hook-wiring.sh` use `hook_switches.py` and have no rules of their own.
@@ -202,7 +206,7 @@ Scenario Outline: The launcher is present but does not work
   Given run-hook.sh <fault>
   When a session starts
   Then Mark sees a message on his screen saying the switchable hooks are not protecting him
-  Examples: has a syntax error | skips every hook | is missing | is not executable
+  Examples: has a syntax error | is empty | skips every hook | is missing | is not executable | hangs
 
 Scenario: A routed guard is dropped from the live settings
   Given HEAD registers git-guard.sh through the launcher and the live file does not
@@ -218,17 +222,24 @@ Scenario: A hook behind the launcher is stored non-executable
 **Testing the launcher.** Checking that the file exists is not enough: a launcher with a syntax error, or
 one that skips everything, passes that test (measured by the second design review). So at session start
 `verify-hook-wiring.sh` runs the launcher on `hooks/lib/launcher-check.sh`, a tracked `100755` script that
-only exits 47, with a 2-second limit. Any other result means the launcher is broken. `launcher-check` is
+only exits 47, with a 2-second limit. Any other result means the launcher is broken, and so does a failure
+to start it at all (an empty launcher fails that way when started from Python). The message names the
+file that failed, the launcher or `launcher-check.sh`, and the hook-mode suite also checks that
+`launcher-check.sh` is stored `100755`. `launcher-check` is
 not in the rules file, so no switch can skip it.
 
 **Who sees it.** Plain `SessionStart` output reaches Claude but not the screen; the `systemMessage` field
 is shown to the user (code.claude.com/docs/en/hooks.md). So when the launcher is broken, and only then,
-the script prints one JSON object: `systemMessage`, one sentence saying how many hooks are not running and
-how to repair it, plus `hookSpecificOutput.additionalContext` with the usual finding lines. In every other
-case its output stays plain text as today.
+the script prints one JSON object: `{"systemMessage": "…", "hookSpecificOutput": {"hookEventName":
+"SessionStart", "additionalContext": "<the usual finding lines>"}}`. The docs say `hookSpecificOutput`
+requires `hookEventName` (code.claude.com/docs/en/hooks.md), and output that fails the check is dropped. The probe's exit code picks the message: 2 means the switchable hooks are blocking
+every command (repair from Terminal); 0, 126, 127 or a timeout means they are not running (Claude can
+repair it). The same JSON form is used when the all-off note is valid, so Mark sees on screen that the
+switchable hooks are off and until when. In every other case its output stays plain text as today.
 
-`verify-hook-wiring.sh` also prints one line per hook currently switched off, with when it returns, and
-one line when the all-off switch is on, so a hook kept off is mentioned at every session start. If `hook_switches.py` cannot be loaded it prints one
+`verify-hook-wiring.sh` also prints one line per hook currently switched off, going through the IDs in
+the rules file (never by listing the folder, which can hold temp files), with when it returns, and one
+line when the all-off switch is on, so a hook kept off is mentioned at every session start. If `hook_switches.py` cannot be loaded it prints one
 line saying the switches could not be read, and still does its other checks. That script runs under plain
 `python3`, so `hook_switches.py` must work on both 3.9.6 and 3.14.
 
@@ -277,10 +288,11 @@ port and naming `--port`. It never picks another port by itself.
 | `GET /` | The page, with the session token in a `<meta>` tag |
 | `GET /api/hooks` | `{now, live, all_off_until, categories, hooks, counts, unlisted}`; `all_off_until` is epoch seconds or null |
 | `POST /api/switch-all` `{"action"}` | `off` writes the all-off note for 8 hours. `on` deletes it and every hook's own note. 200 with the same body as `GET /api/hooks` |
-| `POST /api/switch` `{"id","action"}` | 200 `{"hook": {…}}`, the same object `GET /api/hooks` gives for that hook, re-read after the write. `action` is `on` (deletes the switch file), `off` (8 h) or `keep` |
+| `POST /api/switch` `{"id","action"}` | While the all-off note is valid: 409 `all_off_active`, writes nothing. Otherwise 200 `{"hook": {…}}`, the same object `GET /api/hooks` gives for that hook, re-read after the write. `action` is `on` (deletes the switch file), `off` (8 h) or `keep` |
 
-Every error is `{"error": "<code>", "message": "<plain sentence the page can show>"}`, writes nothing, and
-the checks run in this order:
+Every error is `{"error": "<code>", "message": "<plain sentence the page can show>"}` and writes nothing,
+except a `write_failed` part-way through "everything back on": the notes already deleted stay deleted,
+which leaves those hooks on, the safe direction. The checks run in this order:
 
 | Status | `error` | When |
 |---|---|---|
@@ -292,6 +304,7 @@ the checks run in this order:
 | 400 | `bad_request` | Not a JSON object with exactly the fields that route takes, as strings; unknown `action`; `id` not in the catalog |
 | 409 | `not_switchable` | `kind` is not `switchable` (for example `create-worktree`), or `off`/`keep` while `can_switch` is false. `on` always works for a `switchable` hook |
 | 409 | `keep_not_allowed` | `keep` on a `timer` hook |
+| 409 | `all_off_active` | `POST /api/switch` while the all-off note is valid |
 | 500 | `write_failed` | The switch file cannot be written; the old state stays |
 
 A failed write to `switches.log` does not undo a flip: the reply is still 200, with `"log_failed": true`.
@@ -299,9 +312,10 @@ A failed write to `switches.log` does not undo a flip: the reply is still 200, w
 Each hook is its catalog entry plus `state` (`on`, `off`, `kept-off`, `not-working`, `not-connected`,
 `outside`), `state_reason`, `logging_only`, `off_until` (epoch seconds or null), `can_switch`,
 `can_keep_off`, `cannot_switch_reason`. `now` is epoch seconds too. When several states apply, the first
-of these wins: `outside`, `not-connected`, `not-working`, `kept-off` or `off`, `on`. A switchable hook
-skipped only by the all-off note is `off`, with `state_reason` saying so and `off_until` the later of the
-two notes.
+of these wins: `outside`, `not-connected`, `not-working`, `kept-off`, `off`, `on`. A hook whose own note
+is a valid `keep` is `kept-off` whether or not all-off is on. Otherwise a hook skipped by a valid note is
+`off`, with `off_until` the later expiry among its valid notes and `state_reason` naming the note or notes
+that apply.
 
 - `not-connected`: the live `settings.json` registers it nowhere. That is normal for the four catalog
   entries of that kind. For a `switchable` or `always-on` hook it is a fault, and `state_reason` says it
@@ -380,7 +394,8 @@ respecting reduced motion. Catalog and API text goes in with `textContent`, neve
 
 - Top: how many hooks are on, off, not working and not connected; a "Turn all off for 8 hours" button; a
   "Turn everything back on" button when any is off; a line saying a switch affects every Claude session
-  on this Mac. While all-off is on, a banner says until when.
+  on this Mac. While all-off is on, a banner says until when, and every single switch is greyed out with
+  "Turn everything back on first", because turning one hook on would not beat the all-off note.
 - Search, plus filters by category and "only hooks that block".
 - Each hook: name, summary, effect, refusal count, switch. Opening it shows the details, a worked
   example as a short exchange, what you lose while it is off, and the one-time way past it.
@@ -404,7 +419,8 @@ behaviour, including `git-guard`'s "cannot be lexed" refusal.
 A switch file is an ordinary file, so Claude could write one without Mark. This is a convenience, not a
 security boundary. It reaches further than `git-guard quiet` (ADR 0051): a switch covers every session
 and agent on this machine and removes refusals, including the environment-dump block that otherwise has
-no way past it. Claude must not flip a switch unless Mark asks for that hook by name.
+no way past it. Claude must not flip a switch unless Mark asks for that hook by name, and must not turn
+all-off on unless Mark asks for all-off in so many words.
 
 If the launcher breaks in the middle of a session, routed hooks do not run. The warning above comes at the
 next session start; Claude Code's docs also describe a `hook failed` notice in the terminal, and Task 8
@@ -421,6 +437,6 @@ Hooks load from `~/.claude`, so nothing here is live until the branch is merged 
 - [ ] Task 5 — refusal counter and server, with suites
 - [ ] Task 6 — the page and `/hook-dashboard`
 - [ ] Task 7 — ADR 0057, `rules/gates.md` bullet, `hooks/README.md` correction
-- [ ] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken four ways on purpose
+- [ ] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken six ways on purpose, what actually appears on screen recorded
 
 ## Verification
