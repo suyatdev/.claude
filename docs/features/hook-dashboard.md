@@ -64,8 +64,9 @@ flowchart LR
 5. `hooks/dashboard/server.py`, `hooks/dashboard/block_counts.py`, `hooks/dashboard/index.html`.
 6. `commands/hook-dashboard.md` — `/hook-dashboard` starts the copy in `~/.claude` and opens it.
 
-Toolchain: `/bin/bash` 3.2.57 and Python 3.9.6, both already on this machine; standard library only,
-no packages, no build step, no CDN, no web fonts.
+Toolchain: `/bin/bash` 3.2.57 and `/usr/bin/python3` 3.9.6, both already on this machine, always named
+by full path because Homebrew's 3.14.6 is also installed. Standard library only: no packages, no build
+step, no CDN, no web fonts.
 
 ### Contract 1 — the switch
 
@@ -73,7 +74,9 @@ no packages, no build step, no CDN, no web fonts.
 IDs are unique; a test asserts it.
 
 **Switch file:** `<hooks dir>/state/switches/<ID>`, one line, either `until <epoch seconds>` or
-`keep`. `hooks/state/` is already gitignored. No file means on.
+`keep`. `hooks/state/` is already gitignored. No file means on. The `switches` folder is created `0700`;
+switch files, their temp files and `switches.log` are created `0600`, whatever the umask, matching
+`git-quiet-toggle.sh` and `vetting_record.py`.
 
 **Rules file:** `hooks/switch-rules.conf`, lines of `<ID> <rule>`, `#` comments.
 
@@ -211,7 +214,7 @@ through the launcher are the same set.
 
 ### Contract 4 — the server
 
-`python3 hooks/dashboard/server.py [--port N] [--no-open]`. Port 8423; its row was added to the primary
+`/usr/bin/python3 hooks/dashboard/server.py [--port N] [--no-open]`. Port 8423; its row was added to the primary
 checkout's `PORTS.md` on 2026-12-17 and is uncommitted there, like its neighbours. Stops after 30
 minutes with no request. Folder paths come from its own location; when that is not `~/.claude/hooks`
 the API says `live: false` and the page shows a "test copy, switches here change nothing" banner.
@@ -223,8 +226,24 @@ page and exit 0; otherwise exit 1 naming the port and `--port`. It never picks a
 |---|---|
 | `GET /` | The page, with the session token in a `<meta>` tag |
 | `GET /api/hooks` | `{now, live, categories, hooks, counts, unlisted}` |
-| `POST /api/switch` `{"id","action"}` | `action` is `on`, `off` (8 h) or `keep`; replies with the hook's new state |
-| anything else | 404, or 405 for a wrong method |
+| `POST /api/switch` `{"id","action"}` | 200 `{"hook": {…}}`, the same object `GET /api/hooks` gives for that hook, re-read after the write. `action` is `on`, `off` (8 h) or `keep` |
+
+Every error is `{"error": "<code>", "message": "<plain sentence the page can show>"}`, writes nothing, and
+the checks run in this order:
+
+| Status | `error` | When |
+|---|---|---|
+| 403 | `forbidden` | Wrong `Host` (any request); wrong or missing `Origin` or token (`POST`) |
+| 404 / 405 | `not_found` / `method_not_allowed` | Unknown path / known path, wrong method |
+| 415 | `bad_content_type` | `Content-Type` is not `application/json` |
+| 413 | `too_large` | Body over 1 KiB, or no valid `Content-Length` |
+| 400 | `bad_request` | Not a JSON object with exactly `id` and `action` as strings; unknown `action`; `id` not in the catalog |
+| 409 | `not_switchable` | A catalog ID with `can_switch` false, for example `create-worktree` |
+| 409 | `keep_not_allowed` | `keep` on a `timer` hook |
+| 500 | `read_failed` | `settings.json`, the catalog or the rules file cannot be read |
+| 500 | `write_failed` | The switch file cannot be written; the old state stays |
+
+A failed write to `switches.log` does not undo a flip: the reply is still 200, with `"log_failed": true`.
 
 Each hook is its catalog entry plus `state` (`on`, `off`, `kept-off`, `not-working`, `not-connected`,
 `outside`), `state_reason`, `logging_only`, `off_until` (epoch or null), `can_switch`, `can_keep_off`,
@@ -246,17 +265,22 @@ message: a script path other than `run-hook.sh`, else a leading `<ID>:`, else a 
 `scan-secrets` needs its own, since its message starts with a file name. Patterns are tested against the
 text the scripts print. Refusals that match nothing are reported as `unattributed`, never guessed.
 
-Counting runs in the background. Only numbers leave the scanner, never log text. The page says what the
-number is and since when, and shows nothing instead of 0 until it is ready. It also says that permission
+Counting runs once per server start, in the background. While `status` is `counting` the page asks again
+every 5 seconds, for at most 2 minutes, then offers a "Check again" button; that is the only repeated
+request. Only numbers leave the scanner, never log text. The page says what the number is and since when,
+and shows nothing instead of 0 until it is ready. It also says that permission
 prompts are not counted and that only one hook is named per refusal.
 
-Safety: binds `127.0.0.1` only; `Host` must be `127.0.0.1:<port>`; `POST` also needs a matching
-`Origin`, `Content-Type: application/json` and the token in `X-Hooks-Token` (compared with
-`hmac.compare_digest`); body at most 1 KiB; `id` must be a switchable catalog ID, never used as a path
-before that check; switch files written to a temp file then renamed; `Cache-Control: no-store`, a CSP
-allowing only itself, `X-Frame-Options: DENY`. Every flip is appended to `hooks/state/switches.log`
-(time, ID, action). If `settings.json` or the catalog cannot be read, `/api/hooks` returns 500 with a
-plain message.
+Safety: binds `127.0.0.1` only; `Host` must be `127.0.0.1:<port>`; `POST` also needs
+`Origin: http://127.0.0.1:<port>` and the token in `X-Hooks-Token` (compared with
+`hmac.compare_digest`); `id` is never used as a path before it is found in the catalog; switch files are
+written to a temp file then renamed; `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`. Every flip is appended to `hooks/state/switches.log` (time, ID, action).
+
+The page's script and style are inline, so each `GET /` makes a fresh nonce, puts it on the one
+`<script>` and the one `<style>`, and sends `Content-Security-Policy: default-src 'none'; script-src
+'nonce-…'; style-src 'nonce-…'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none';
+frame-ancestors 'none'`. No `unsafe-inline`, so the page uses no `style=` attributes or `on…=` handlers.
 
 ```gherkin
 Scenario: Switching a hook off from the page
@@ -297,7 +321,7 @@ respecting reduced motion. Catalog and API text goes in with `textContent`, neve
 - Off hooks show when they return ("Back on at 6:40 PM"). `keep` hooks get a "Keep off" choice.
 - A hook that cannot be switched shows why instead of a switch.
 - Refresh: it re-reads the state when the window regains focus, after every flip, and when the nearest
-  timer runs out. No polling, which would also defeat the 30-minute stop.
+  timer runs out. No polling beyond the 2-minute count check above, so the 30-minute stop still works.
 - If a flip fails, the switch goes back and the page says why. If the server has stopped, it says how
   to start it again.
 
