@@ -34,9 +34,11 @@ Measured the same day, before any design (repo at `eeaa451`):
   stricter choice, `"onFailure": "block"` on the protective hooks, was offered and not taken.
 - **Mark:** both individual switches and one all-off switch (2026-12-17). How the all-off switch works
   (a note beside the others, 8 hours at most, the alarm and `create-worktree` unaffected) is Claude's pick.
-- **Open, put to Mark 2026-12-17 after the second rules check:** that choice cannot hold for one kind of
-  break. A missing, empty or non-executable launcher lets commands through; a syntax error in it blocks
-  them, because bash itself exits 2. Claude's pick is to accept that, with the repair steps below.
+- **Mark, 2026-12-17, after the second rules check raised it twice running:** accepted that the choice
+  above cannot hold for one kind of break. A missing, empty or non-executable launcher lets commands
+  through; a syntax error in it blocks them, because bash itself exits 2. The repair steps below cover it.
+  The alternative, a second script in front of the launcher so a syntax error also lets commands through,
+  was offered and not taken.
 - Everything else below is Claude's pick.
 
 ### Approaches considered
