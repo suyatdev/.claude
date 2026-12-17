@@ -20,22 +20,26 @@ Measured the same day, before any design (repo at `eeaa451`):
 - Running time is small. Started side by side, the 10 Bash guards take a median 177 ms and the 4
   edit guards 114 ms (9 runs each, Orca left out). Claude Code runs matching hooks in parallel
   (code.claude.com/docs/en/hooks.md), so removing one that is not the slowest saves almost nothing.
-- Refusals are the bigger cost: 1,033 tool calls refused by a hook in chat logs modified in the last
-  60 days, about half by `git-guard`. So the dashboard shows refusal counts, not run times.
+- Refusals are the bigger cost: 1,033 refused tool calls in the chat logs then on disk, about half by
+  `git-guard`. So the dashboard shows refusal counts, not run times.
 
 ### Who decided what
 
 - **Mark:** a switched-off hook comes back by itself after 8 hours. "Keep off" exists only for hooks
   that do not protect secrets or git history. (Option 2, 2026-12-17.)
 - **Mark:** `gate confirmed` was typed before this card existed, in reply to "skip the questions and
-  I'll write the plan using my picks". Everything below not listed above is Claude's pick.
+  I'll write the plan using my picks". It was typed again the same day to accept the fixes from the
+  first design review, which is why the spec was edited after the card opened at `implementation`.
+- **Mark:** if the launcher itself breaks, commands go through and the next session start warns. The
+  stricter choice, `"onFailure": "block"` on the protective hooks, was offered and not taken.
+- Everything else below is Claude's pick.
 
 ### Approaches considered
 
 | Approach | For | Against |
 |---|---|---|
 | **A launcher in front of each hook (picked)** | One place to check the switch. The hook scripts are untouched, so their own suites still test the real hook. A timer needs nothing running. | Every switchable command in `settings.json` changes once; two checkers must learn the new shape. |
-| A check inside each hook script | No `settings.json` change | 24 scripts to edit; a hook switched off would make its own test suite pass or fail for the wrong reason. |
+| A check inside each hook script | No `settings.json` change | 23 scripts to edit; a hook switched off would make its own test suite pass or fail for the wrong reason. |
 | The dashboard adds and removes `settings.json` entries | No launcher cost | The file is tracked, so every flip is git drift that `verify-hook-wiring.sh` reports; `/model` rewrites the same file; a timer needs a process alive to undo it. |
 
 ```mermaid
@@ -43,6 +47,8 @@ flowchart LR
   CC[Claude Code event] --> L[run-hook.sh]
   L -->|no switch file, or not valid| H[the real hook]
   L -->|switched off and still in time| S[exit 0, hook skipped]
+  CC --> V[verify-hook-wiring.sh, no launcher]
+  V -->|warns if broken| L
   UI[Dashboard page] -->|POST /api/switch| SV[server.py on 127.0.0.1:8423]
   SV --> F[(hooks/state/switches/ID)]
   F --> L
@@ -51,11 +57,12 @@ flowchart LR
 ### Parts
 
 1. `hooks/run-hook.sh` — the launcher.
-2. `hooks/switch-rules.conf` — which hooks may be switched, and how.
+2. `hooks/switch-rules.conf` — which hooks may be switched, and how. `hooks/lib/hook_switches.py` reads
+   switches for the Python side; `hooks/lib/switch-cases.tsv` is the shared test table.
 3. `hooks/catalog.json` — the plain-English text, one entry per hook. The only place it is written.
 4. `docs/hooks-guide.md` — the guide, generated from the catalog by `hooks/dashboard/build_guide.py`.
 5. `hooks/dashboard/server.py`, `hooks/dashboard/block_counts.py`, `hooks/dashboard/index.html`.
-6. `commands/hook-dashboard.md` — `/hook-dashboard` opens it.
+6. `commands/hook-dashboard.md` — `/hook-dashboard` starts the copy in `~/.claude` and opens it.
 
 Toolchain: `/bin/bash` 3.2.57 and Python 3.9.6, both already on this machine; standard library only,
 no packages, no build step, no CDN, no web fonts.
@@ -74,12 +81,16 @@ IDs are unique; a test asserts it.
 - `keep` — may be off on the timer or kept off.
 - Not listed — can never be switched off.
 
-`timer`: `secret-command-guard`, `scan-secrets`, `git-guard`, `merge-guard`, `worktree-guard`,
-`dependency-guard` (a bad package is a way to steal secrets, so it is grouped with them).
-`keep`: `doc-guard`, `judge-guard`, `feature-sync-guard`, `test-marker-guard`, `hook-exec-pr-guard`,
-`pane-dispatch-guard`, `phase-guard`, `verify-hook-wiring`, `memsearch-nudge`, `slim-session-start`,
-`pre-compact`, `proactive-handoff`, `pre-compact-handoff`, `live-handoff`, `git-quiet-toggle`,
-`handoff-keep-guard`, `post-edit-hook`, `context-handoff-watch`.
+`timer` (7): `secret-command-guard`, `scan-secrets`, `git-guard`, `merge-guard`, `worktree-guard`,
+`dependency-guard` (a bad package is a way to steal secrets), `git-quiet-toggle` (it is what turns the
+`git-guard` prompt back on).
+`keep` (16): `doc-guard`, `judge-guard`, `feature-sync-guard`, `test-marker-guard`,
+`hook-exec-pr-guard`, `pane-dispatch-guard`, `phase-guard`, `memsearch-nudge`, `slim-session-start`,
+`pre-compact`, `proactive-handoff`, `pre-compact-handoff`, `live-handoff`, `handoff-keep-guard`,
+`post-edit-hook`, `context-handoff-watch`.
+
+`verify-hook-wiring` is deliberately not listed: it is the alarm for a broken launcher, so it must not
+run through the launcher or be switchable.
 
 **Launcher:** `run-hook.sh <absolute path to hook> [args…]`, stored `100755`.
 
@@ -87,9 +98,11 @@ IDs are unique; a test asserts it.
 - No switch file → `exec` the hook with its arguments; stdin, stdout, stderr and exit code are the
   hook's own. This path starts no extra process.
 - Off → read and discard stdin, print nothing, exit 0.
-- **Anything doubtful runs the hook:** rules file missing, ID not listed, unreadable or malformed
-  switch file, expiry in the past, expiry more than 8 hours and 60 seconds ahead, non-digits, a
-  number over 11 digits.
+- **Anything doubtful runs the hook:** rules file missing, ID not listed, switch not a regular file,
+  unreadable or malformed, expiry in the past, expiry more than 8 hours and 60 seconds ahead,
+  non-digits, a number over 11 digits, or a current time that is empty or not digits. Measured on bash
+  3.2.57: comparing against an empty time errors and falls through, so the skip is reached only by an
+  explicit success and running the hook is the script's last line. No `set -e`.
 - No argument → one line on stderr, exit 1 (Claude Code treats 1 as a non-blocking error).
 
 ```gherkin
@@ -112,25 +125,50 @@ Scenario Outline: A doubtful switch runs the hook
   Given the switch file for a "keep" hook contains <content>
   Then the launcher runs the hook
   Examples: empty | "off" | "until" | "until soon" | "until 99999999999999999999" | "until" 9 hours ahead
+
+Scenario: The clock cannot be read
+  Given a valid "until" switch and a `date` that prints nothing
+  Then the launcher runs the hook
 ```
+
+`switch-cases.tsv` lists rule, file content and expected answer. The launcher's suite and the
+`hook_switches.py` suite both run every row, so the two readers cannot disagree. The server and
+`verify-hook-wiring.sh` use `hook_switches.py` and have no rules of their own.
+
+**Recovery.** A syntax error in the launcher makes bash exit 2, which Claude Code reads as "block", so
+every command, edit and prompt is refused. Mark fixes it in his own terminal:
+`cd ~/.claude && git checkout -- hooks/run-hook.sh`. The guide, the page and `/hook-dashboard` say so.
 
 ### Contract 2 — registration
 
 In `settings.json`, every command whose ID is in `switch-rules.conf` becomes
 `$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/<script> [args]`, in the same event, matcher and
-order. The second path stays written in full, so tests and messages that look for
-`hooks/<script>.sh` still match. Unchanged: `create-worktree.sh` (Claude Code fails worktree creation
-if this hook prints no path, so it can never be skipped) and the Orca command (owned by the Orca app).
+order: 26 registrations, 23 hooks. Removing the launcher prefix must give back the old file exactly.
+The second path stays written in full, so tests and messages that look for `hooks/<script>.sh` still
+match. Unchanged: `verify-hook-wiring.sh`; `create-worktree.sh` (Claude Code fails worktree creation if
+this hook prints no path, so it can never be skipped); and the Orca command (owned by the Orca app).
 
 `verify-hook-wiring.sh` and `hooks/lib/registered_hook_modes.py` must each check **both** paths of a
-launcher command. Without that, a missing or non-executable hook behind the launcher goes unreported,
-which is the exact failure they were written for.
+launcher command, and report a launcher command that names no hook. Without that, a missing or
+non-executable hook behind the launcher goes unreported, which is the exact failure they were written
+for. The drift report in `verify-hook-wiring.sh` must name the hook behind the launcher, not
+`run-hook.sh`.
 
 ```gherkin
 Scenario: A hook behind the launcher goes missing
   Given settings.json registers "run-hook.sh <path>" and <path> does not exist
   When a session starts
   Then verify-hook-wiring names <path>
+
+Scenario: The launcher is missing or not executable
+  Given settings.json routes hooks through run-hook.sh and it cannot run
+  When a session starts
+  Then verify-hook-wiring says so, because it does not depend on the launcher
+
+Scenario: A routed guard is dropped from the live settings
+  Given HEAD registers git-guard.sh through the launcher and the live file does not
+  When a session starts
+  Then the drift line names git-guard.sh
 
 Scenario: A hook behind the launcher is stored non-executable
   Given the same registration and <path> stored as 100644
@@ -139,7 +177,8 @@ Scenario: A hook behind the launcher is stored non-executable
 ```
 
 `verify-hook-wiring.sh` also prints one line per hook currently switched off, with when it returns, so
-a hook kept off is mentioned at every session start. It uses the launcher's own validity rules.
+a hook kept off is mentioned at every session start. If `hook_switches.py` cannot be loaded it says
+nothing about switches and still does its other checks.
 
 ### Contract 3 — the catalog
 
@@ -151,7 +190,7 @@ A hook entry has exactly these fields:
 | `id`, `script` | ID, and path under `hooks/` (or a description for the outside ones) |
 | `name` | Short plain name, e.g. "Main-branch guard" |
 | `category` | One of the category IDs |
-| `kind` | `switchable`, `always-on`, `outside` (Orca, superpowers, the git-level hook) or `not-connected` |
+| `kind` | `switchable` (23); `always-on` (`create-worktree`, `verify-hook-wiring`); `outside` (Orca, superpowers, the git-level hook); `not-connected` (`checkpoint-before-modify`, `require-project-standards`, `scan-invisible-unicode`, `session-start`) |
 | `kind_reason` | Why it has no switch. Empty for `switchable` |
 | `events` | Claude Code event names; must match `settings.json`. Empty for `outside` and `not-connected` |
 | `when` | When it runs, in plain words |
@@ -166,30 +205,50 @@ Text rules: plain English a non-programmer follows; first use of a technical ter
 invented numbers; every `examples[].hook` message is what the real script does, checked by running it
 or against a case in its own test suite, never from memory.
 
-`build_guide.py` writes the guide; `build_guide.py --check` exits 1 if the file on disk differs.
+`build_guide.py` writes the guide; `build_guide.py --check` exits 1 if the file on disk differs. A test
+asserts that the rules file, the catalog's `switchable` entries and the hooks `settings.json` routes
+through the launcher are the same set.
 
 ### Contract 4 — the server
 
-`python3 hooks/dashboard/server.py [--port N] [--no-open]`. Port 8423 (registered in `PORTS.md`).
-Stops after 30 minutes with no request. Folder paths come from its own location.
+`python3 hooks/dashboard/server.py [--port N] [--no-open]`. Port 8423; its row was added to the primary
+checkout's `PORTS.md` on 2026-12-17 and is uncommitted there, like its neighbours. Stops after 30
+minutes with no request. Folder paths come from its own location; when that is not `~/.claude/hooks`
+the API says `live: false` and the page shows a "test copy, switches here change nothing" banner.
+
+Port already in use: if the listener answers with this server's `X-Hook-Dashboard: 1` header, open that
+page and exit 0; otherwise exit 1 naming the port and `--port`. It never picks another port by itself.
 
 | Request | Answer |
 |---|---|
 | `GET /` | The page, with the session token in a `<meta>` tag |
-| `GET /api/hooks` | `{now, categories, hooks, counts, unlisted}` |
+| `GET /api/hooks` | `{now, live, categories, hooks, counts, unlisted}` |
 | `POST /api/switch` `{"id","action"}` | `action` is `on`, `off` (8 h) or `keep`; replies with the hook's new state |
 | anything else | 404, or 405 for a wrong method |
 
-Each hook is its catalog entry plus `state` (`on`, `off`, `kept-off`, `not-connected`, `outside`),
-`off_until` (epoch or null), `can_switch`, `can_keep_off`, `cannot_switch_reason`. `can_switch` is true
-only when the live `settings.json` really routes that hook through the launcher **everywhere** it is
-registered; otherwise the switch would do nothing and the page must say so. `unlisted` names any
-registered script with no catalog entry.
+Each hook is its catalog entry plus `state` (`on`, `off`, `kept-off`, `not-working`, `not-connected`,
+`outside`), `state_reason`, `logging_only`, `off_until` (epoch or null), `can_switch`, `can_keep_off`,
+`cannot_switch_reason`.
 
-`counts` is `{status: "counting"|"ready"|"failed", days: 60, files, by_id, unattributed}`: refused tool
-calls in `~/.claude/projects/**/*.jsonl`, dated by the log entry, each call counted once. It runs in
-the background. Only numbers leave the scanner, never log text. The page says what the number is, and
-shows nothing instead of 0 until it is ready. Permission prompts are not in it, and the page says so.
+- `not-working`: registered but cannot run, because its script or the launcher is missing or not
+  executable, or `disableAllHooks` is true.
+- `logging_only`: true for `worktree-guard` while `WORKTREE_GUARD_MODE` is absent or `log`. It records
+  what it would block and blocks nothing.
+- `can_switch`: true only when the live `settings.json` really routes that hook through the launcher
+  **everywhere** it is registered; otherwise the switch would do nothing and the page must say so.
+- `unlisted` names any registered script with no catalog entry.
+
+`counts` is `{status: "counting"|"ready"|"failed", since, total, by_id, undated, unattributed}`: refused
+tool calls in every `~/.claude/projects/**/*.jsonl` still on disk, each call counted once. `since` is the
+oldest dated refusal found, because Claude Code deletes old logs (after 30 days by default). Claude Code
+often names the hook only by position (`[command hook 8]`), so a refusal is matched to a hook by its
+message: a script path other than `run-hook.sh`, else a leading `<ID>:`, else a pattern for that hook.
+`scan-secrets` needs its own, since its message starts with a file name. Patterns are tested against the
+text the scripts print. Refusals that match nothing are reported as `unattributed`, never guessed.
+
+Counting runs in the background. Only numbers leave the scanner, never log text. The page says what the
+number is and since when, and shows nothing instead of 0 until it is ready. It also says that permission
+prompts are not counted and that only one hook is named per refusal.
 
 Safety: binds `127.0.0.1` only; `Host` must be `127.0.0.1:<port>`; `POST` also needs a matching
 `Origin`, `Content-Type: application/json` and the token in `X-Hooks-Token` (compared with
@@ -212,9 +271,17 @@ Scenario: Another website tries to flip a switch
   When the Origin, Host or token is wrong
   Then the answer is 403 and no file is written
 
-Scenario: A made-up id
-  When the id is "../../settings" or "create-worktree"
-  Then the answer is 400 or 409 and no file is written
+Scenario: A made-up or unswitchable id
+  When the id is "../../settings" the answer is 400, and for "create-worktree" it is 409
+  Then no file is written
+
+Scenario: A hook that only takes notes is not shown as protecting
+  Given WORKTREE_GUARD_MODE is "log"
+  Then worktree-guard has logging_only true and the page says it blocks nothing
+
+Scenario: A hook whose script cannot run is not shown as on
+  Given doc-guard.sh is registered but not executable
+  Then its state is "not-working" and state_reason says why
 ```
 
 ### Contract 5 — the page
@@ -222,38 +289,45 @@ Scenario: A made-up id
 One self-contained `index.html`, readable on a phone-width window, light and dark, keyboard usable,
 respecting reduced motion. Catalog and API text goes in with `textContent`, never `innerHTML`.
 
-- Top: how many hooks are on, off, and not connected; a "Turn everything back on" button when any is off.
+- Top: how many hooks are on, off, not working and not connected; a "Turn everything back on" button
+  when any is off; a line saying a switch affects every Claude session on this Mac.
 - Search, plus filters by category and "only hooks that block".
 - Each hook: name, summary, effect, refusal count, switch. Opening it shows the details, a worked
   example as a short exchange, what you lose while it is off, and the one-time way past it.
 - Off hooks show when they return ("Back on at 6:40 PM"). `keep` hooks get a "Keep off" choice.
 - A hook that cannot be switched shows why instead of a switch.
+- Refresh: it re-reads the state when the window regains focus, after every flip, and when the nearest
+  timer runs out. No polling, which would also defeat the 30-minute stop.
 - If a flip fails, the switch goes back and the page says why. If the server has stopped, it says how
   to start it again.
 
 ### Not doing
 
-A master off switch; run-time numbers on the page; editing hook text in the page; connecting the three
-scripts that are not registered; changing any guard's behaviour, including `git-guard`'s "cannot be
-read" refusal.
+`"onFailure": "block"` (Mark's choice above); a master off switch; run-time numbers on the page; editing
+hook text in the page; connecting the four scripts that are not registered; changing any guard's
+behaviour, including `git-guard`'s "cannot be lexed" refusal.
 
 ### Known limits
 
 A switch file is an ordinary file, so Claude could write one without Mark. This is a convenience, not a
-security boundary, the same as `git-guard quiet` (ADR 0051). Claude must not flip a switch unless Mark
-asks for that hook by name.
+security boundary. It reaches further than `git-guard quiet` (ADR 0051): a switch covers every session
+and agent on this machine and removes refusals, including the environment-dump block that otherwise has
+no way past it. Claude must not flip a switch unless Mark asks for that hook by name.
+
+If the launcher breaks in the middle of a session, routed hooks do not run and nothing says so until the
+next session starts.
 
 Hooks load from `~/.claude`, so nothing here is live until the branch is merged and pulled there.
 
 ## Tasks
 
-- [ ] Task 1 — launcher, rules file and their suite
-- [ ] Task 2 — both checkers follow the launcher; `verify-hook-wiring.sh` names switched-off hooks
-- [ ] Task 3 — route the switchable hooks through the launcher in `settings.json`
+- [ ] Task 1 — launcher, rules file, `hook_switches.py`, shared case table, suites
+- [ ] Task 2 — both checkers and the drift report follow the launcher; `verify-hook-wiring.sh` names switched-off hooks
+- [ ] Task 3 — route the 23 switchable hooks through the launcher in `settings.json`
 - [ ] Task 4 — catalog, guide generator, `docs/hooks-guide.md`
 - [ ] Task 5 — refusal counter and server, with suites
 - [ ] Task 6 — the page and `/hook-dashboard`
 - [ ] Task 7 — ADR 0057, `rules/gates.md` bullet, `hooks/README.md` correction
-- [ ] Task 8 — full check in a real browser, every hook suite, launcher cost measured
+- [ ] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken on purpose
 
 ## Verification
