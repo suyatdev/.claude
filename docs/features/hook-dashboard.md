@@ -32,6 +32,9 @@ Measured the same day, before any design (repo at `eeaa451`):
   first design review, which is why the spec was edited after the card opened at `implementation`.
 - **Mark:** if the launcher itself breaks, commands go through and the next session start warns. The
   stricter choice, `"onFailure": "block"` on the protective hooks, was offered and not taken.
+- **Open, put to Mark 2026-12-17 after the second rules check:** that choice cannot hold for one kind of
+  break. A missing, empty or non-executable launcher lets commands through; a syntax error in it blocks
+  them, because bash itself exits 2. Claude's pick is to accept that, with the repair steps below.
 - Everything else below is Claude's pick.
 
 ### Approaches considered
@@ -134,13 +137,20 @@ Scenario: The clock cannot be read
   Then the launcher runs the hook
 ```
 
-`switch-cases.tsv` lists rule, file content and expected answer. The launcher's suite and the
-`hook_switches.py` suite both run every row, so the two readers cannot disagree. The server and
-`verify-hook-wiring.sh` use `hook_switches.py` and have no rules of their own.
+A valid switch file is exactly `keep`, or `until ` and 1 to 11 ASCII digits, with at most one trailing
+newline. Anything else is doubtful, including a second line, a Windows line ending, extra spaces and
+non-Latin digits.
+
+`switch-cases.tsv` lists rule, file content and expected answer, with a row for each of those. The
+launcher's suite and the `hook_switches.py` suite both run every row, and both also test what a table
+cannot hold: no rules file, a switch that is a folder or a link, an unreadable switch, and a bad clock.
+The server and `verify-hook-wiring.sh` use `hook_switches.py` and have no rules of their own.
 
 **Recovery.** A syntax error in the launcher makes bash exit 2, which Claude Code reads as "block", so
-every command, edit and prompt is refused. Mark fixes it in his own terminal:
-`cd ~/.claude && git checkout -- hooks/run-hook.sh`. The guide, the page and `/hook-dashboard` say so.
+every command, edit and prompt is refused, slash commands included. Mark fixes it in his own terminal:
+`cd ~/.claude && git checkout -- hooks/run-hook.sh`. If the broken version is the committed one, he starts
+`claude --settings '{"disableAllHooks": true}'`, which runs one session with no hooks, and has it repaired
+there. The guide and the page carry both steps, and so does the alarm's message.
 
 ### Contract 2 — registration
 
@@ -168,6 +178,12 @@ Scenario: The launcher is missing or not executable
   When a session starts
   Then verify-hook-wiring says so, because it does not depend on the launcher
 
+Scenario Outline: The launcher is present but does not work
+  Given run-hook.sh <fault>
+  When a session starts
+  Then Mark sees a message on his screen saying the switchable hooks are not protecting him
+  Examples: has a syntax error | skips every hook | is missing | is not executable
+
 Scenario: A routed guard is dropped from the live settings
   Given HEAD registers git-guard.sh through the launcher and the live file does not
   When a session starts
@@ -179,9 +195,22 @@ Scenario: A hook behind the launcher is stored non-executable
   Then it fails and names <path>
 ```
 
+**Testing the launcher.** Checking that the file exists is not enough: a launcher with a syntax error, or
+one that skips everything, passes that test (measured by the second design review). So at session start
+`verify-hook-wiring.sh` runs the launcher on `hooks/lib/launcher-check.sh`, a tracked `100755` script that
+only exits 47, with a 2-second limit. Any other result means the launcher is broken. `launcher-check` is
+not in the rules file, so no switch can skip it.
+
+**Who sees it.** Plain `SessionStart` output reaches Claude but not the screen; the `systemMessage` field
+is shown to the user (code.claude.com/docs/en/hooks.md). So when the launcher is broken, and only then,
+the script prints one JSON object: `systemMessage`, one sentence saying how many hooks are not running and
+how to repair it, plus `hookSpecificOutput.additionalContext` with the usual finding lines. In every other
+case its output stays plain text as today.
+
 `verify-hook-wiring.sh` also prints one line per hook currently switched off, with when it returns, so
-a hook kept off is mentioned at every session start. If `hook_switches.py` cannot be loaded it says
-nothing about switches and still does its other checks.
+a hook kept off is mentioned at every session start. If `hook_switches.py` cannot be loaded it prints one
+line saying the switches could not be read, and still does its other checks. That script runs under plain
+`python3`, so `hook_switches.py` must work on both 3.9.6 and 3.14.
 
 ### Contract 3 — the catalog
 
@@ -219,14 +248,15 @@ checkout's `PORTS.md` on 2026-12-17 and is uncommitted there, like its neighbour
 minutes with no request. Folder paths come from its own location; when that is not `~/.claude/hooks`
 the API says `live: false` and the page shows a "test copy, switches here change nothing" banner.
 
-Port already in use: if the listener answers with this server's `X-Hook-Dashboard: 1` header, open that
-page and exit 0; otherwise exit 1 naming the port and `--port`. It never picks another port by itself.
+Port already in use: every reply carries `X-Hook-Dashboard: live` or `test`. If the listener sends the
+same value as the copy being started, open that page and exit 0; otherwise exit 1 saying what holds the
+port and naming `--port`. It never picks another port by itself.
 
 | Request | Answer |
 |---|---|
 | `GET /` | The page, with the session token in a `<meta>` tag |
 | `GET /api/hooks` | `{now, live, categories, hooks, counts, unlisted}` |
-| `POST /api/switch` `{"id","action"}` | 200 `{"hook": {…}}`, the same object `GET /api/hooks` gives for that hook, re-read after the write. `action` is `on`, `off` (8 h) or `keep` |
+| `POST /api/switch` `{"id","action"}` | 200 `{"hook": {…}}`, the same object `GET /api/hooks` gives for that hook, re-read after the write. `action` is `on` (deletes the switch file), `off` (8 h) or `keep` |
 
 Every error is `{"error": "<code>", "message": "<plain sentence the page can show>"}`, writes nothing, and
 the checks run in this order:
@@ -237,37 +267,45 @@ the checks run in this order:
 | 404 / 405 | `not_found` / `method_not_allowed` | Unknown path / known path, wrong method |
 | 415 | `bad_content_type` | `Content-Type` is not `application/json` |
 | 413 | `too_large` | Body over 1 KiB, or no valid `Content-Length` |
-| 400 | `bad_request` | Not a JSON object with exactly `id` and `action` as strings; unknown `action`; `id` not in the catalog |
-| 409 | `not_switchable` | A catalog ID with `can_switch` false, for example `create-worktree` |
-| 409 | `keep_not_allowed` | `keep` on a `timer` hook |
 | 500 | `read_failed` | `settings.json`, the catalog or the rules file cannot be read |
+| 400 | `bad_request` | Not a JSON object with exactly `id` and `action` as strings; unknown `action`; `id` not in the catalog |
+| 409 | `not_switchable` | `kind` is not `switchable` (for example `create-worktree`), or `off`/`keep` while `can_switch` is false. `on` always works for a `switchable` hook |
+| 409 | `keep_not_allowed` | `keep` on a `timer` hook |
 | 500 | `write_failed` | The switch file cannot be written; the old state stays |
 
 A failed write to `switches.log` does not undo a flip: the reply is still 200, with `"log_failed": true`.
 
 Each hook is its catalog entry plus `state` (`on`, `off`, `kept-off`, `not-working`, `not-connected`,
-`outside`), `state_reason`, `logging_only`, `off_until` (epoch or null), `can_switch`, `can_keep_off`,
-`cannot_switch_reason`.
+`outside`), `state_reason`, `logging_only`, `off_until` (epoch seconds or null), `can_switch`,
+`can_keep_off`, `cannot_switch_reason`. `now` is epoch seconds too. When several states apply, the first
+of these wins: `outside`, `not-connected`, `not-working`, `kept-off` or `off`, `on`.
 
-- `not-working`: registered but cannot run, because its script or the launcher is missing or not
-  executable, or `disableAllHooks` is true.
+- `not-connected`: the live `settings.json` registers it nowhere. That is normal for the four catalog
+  entries of that kind. For a `switchable` or `always-on` hook it is a fault, and `state_reason` says it
+  should be connected and is not.
+
+- `not-working`: registered but cannot run, because its script is missing or not executable, the launcher
+  fails the check above, or `disableAllHooks` is true. It wins over `off` and `kept-off`.
 - `logging_only`: true for `worktree-guard` while `WORKTREE_GUARD_MODE` is absent or `log`. It records
   what it would block and blocks nothing.
-- `can_switch`: true only when the live `settings.json` really routes that hook through the launcher
-  **everywhere** it is registered; otherwise the switch would do nothing and the page must say so.
+- `can_switch`: true only when the live `settings.json` registers that hook at least once and routes it
+  through the launcher **everywhere** it is registered; otherwise the switch would do nothing and the page
+  must say so.
 - `unlisted` names any registered script with no catalog entry.
 
-`counts` is `{status: "counting"|"ready"|"failed", since, total, by_id, undated, unattributed}`: refused
-tool calls in every `~/.claude/projects/**/*.jsonl` still on disk, each call counted once. `since` is the
-oldest dated refusal found, because Claude Code deletes old logs (after 30 days by default). Claude Code
+`counts` is `{status: "counting"|"ready"|"failed", days: 30, total, by_id, undated, unattributed}`:
+refused tool calls in `~/.claude/projects/**/*.jsonl` dated within the last 30 days, each call counted
+once. The window is 30 days because Claude Code deletes older logs by default; a few older ones survive
+and are left out. Refusals with no date are reported as `undated` and are in no other number. Claude Code
 often names the hook only by position (`[command hook 8]`), so a refusal is matched to a hook by its
-message: a script path other than `run-hook.sh`, else a leading `<ID>:`, else a pattern for that hook.
+message: a script path other than `run-hook.sh` inside the bracketed label that Claude Code puts first,
+else a leading `<ID>:` after that label, else a pattern for that hook.
 `scan-secrets` needs its own, since its message starts with a file name. Patterns are tested against the
 text the scripts print. Refusals that match nothing are reported as `unattributed`, never guessed.
 
 Counting runs once per server start, in the background. While `status` is `counting` the page asks again
 every 5 seconds, for at most 2 minutes, then offers a "Check again" button; that is the only repeated
-request. Only numbers leave the scanner, never log text. The page says what the number is and since when,
+request. Only numbers leave the scanner, never log text. The page says "in the last 30 days"
 and shows nothing instead of 0 until it is ready. It also says that permission
 prompts are not counted and that only one hook is named per refusal.
 
@@ -302,6 +340,10 @@ Scenario: A made-up or unswitchable id
 Scenario: A hook that only takes notes is not shown as protecting
   Given WORKTREE_GUARD_MODE is "log"
   Then worktree-guard has logging_only true and the page says it blocks nothing
+
+Scenario: A guard that has dropped out of the live settings is not shown as on
+  Given the live settings.json does not register git-guard.sh at all
+  Then its state is "not-connected", can_switch is false and state_reason says it should be connected
 
 Scenario: A hook whose script cannot run is not shown as on
   Given doc-guard.sh is registered but not executable
@@ -338,8 +380,9 @@ security boundary. It reaches further than `git-guard quiet` (ADR 0051): a switc
 and agent on this machine and removes refusals, including the environment-dump block that otherwise has
 no way past it. Claude must not flip a switch unless Mark asks for that hook by name.
 
-If the launcher breaks in the middle of a session, routed hooks do not run and nothing says so until the
-next session starts.
+If the launcher breaks in the middle of a session, routed hooks do not run. The warning above comes at the
+next session start; Claude Code's docs also describe a `hook failed` notice in the terminal, and Task 8
+records what actually appears.
 
 Hooks load from `~/.claude`, so nothing here is live until the branch is merged and pulled there.
 
@@ -352,6 +395,6 @@ Hooks load from `~/.claude`, so nothing here is live until the branch is merged 
 - [ ] Task 5 — refusal counter and server, with suites
 - [ ] Task 6 — the page and `/hook-dashboard`
 - [ ] Task 7 — ADR 0057, `rules/gates.md` bullet, `hooks/README.md` correction
-- [ ] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken on purpose
+- [ ] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken four ways on purpose
 
 ## Verification
