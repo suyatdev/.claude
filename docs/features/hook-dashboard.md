@@ -32,6 +32,8 @@ Measured the same day, before any design (repo at `eeaa451`):
   first design review, which is why the spec was edited after the card opened at `implementation`.
 - **Mark:** if the launcher itself breaks, commands go through and the next session start warns. The
   stricter choice, `"onFailure": "block"` on the protective hooks, was offered and not taken.
+- **Mark:** both individual switches and one all-off switch (2026-12-17). How the all-off switch works
+  (a note beside the others, 8 hours at most, the alarm and `create-worktree` unaffected) is Claude's pick.
 - **Open, put to Mark 2026-12-17 after the second rules check:** that choice cannot hold for one kind of
   break. A missing, empty or non-executable launcher lets commands through; a syntax error in it blocks
   them, because bash itself exits 2. Claude's pick is to accept that, with the repair steps below.
@@ -81,6 +83,10 @@ IDs are unique; a test asserts it.
 switch files, their temp files and `switches.log` are created `0600`, whatever the umask, matching
 `git-quiet-toggle.sh` and `vetting_record.py`.
 
+**All-off note:** `<hooks dir>/state/switches/all`, holding only `until <epoch seconds>` (never `keep`), at
+most 8 hours and 60 seconds ahead like any timer. While it is valid, every hook listed in the rules file
+is skipped. Hooks not in the rules file are untouched by it. A test asserts no hook has the ID `all`.
+
 **Rules file:** `hooks/switch-rules.conf`, lines of `<ID> <rule>`, `#` comments.
 
 - `timer` — may be off for at most 8 hours; a `keep` file is ignored.
@@ -103,7 +109,8 @@ run through the launcher or be switchable.
 - Resolves the switches folder and the rules file beside itself, never from the environment.
 - No switch file → `exec` the hook with its arguments; stdin, stdout, stderr and exit code are the
   hook's own. This path starts no extra process.
-- Off → read and discard stdin, print nothing, exit 0.
+- Off, meaning the hook is listed and either its own note or the `all` note is valid → read and discard
+  stdin, print nothing, exit 0.
 - **Anything doubtful runs the hook:** rules file missing, ID not listed, switch not a regular file,
   unreadable or malformed, expiry in the past, expiry more than 8 hours and 60 seconds ahead,
   non-digits, a number over 11 digits, or a current time that is empty or not digits. Measured on bash
@@ -122,6 +129,17 @@ Scenario: A switched-off hook is skipped, then comes back by itself
   Then the launcher exits 0 and prints nothing
   When that time has passed
   Then the launcher runs the hook again, with nothing having edited the file
+
+Scenario: The all-off switch skips every switchable hook and nothing else
+  Given the "all" note says "until" a time 1 hour ahead and no hook has its own note
+  Then the launcher skips git-guard and doc-guard
+  And verify-hook-wiring, which is not behind the launcher, still runs
+  When that time has passed
+  Then git-guard and doc-guard run again
+
+Scenario: An all-off note cannot keep hooks off
+  Given the "all" note says "keep"
+  Then the launcher runs every hook
 
 Scenario: A protected hook cannot be kept off
   Given "git-guard" is a timer hook and its switch file says "keep"
@@ -207,8 +225,8 @@ the script prints one JSON object: `systemMessage`, one sentence saying how many
 how to repair it, plus `hookSpecificOutput.additionalContext` with the usual finding lines. In every other
 case its output stays plain text as today.
 
-`verify-hook-wiring.sh` also prints one line per hook currently switched off, with when it returns, so
-a hook kept off is mentioned at every session start. If `hook_switches.py` cannot be loaded it prints one
+`verify-hook-wiring.sh` also prints one line per hook currently switched off, with when it returns, and
+one line when the all-off switch is on, so a hook kept off is mentioned at every session start. If `hook_switches.py` cannot be loaded it prints one
 line saying the switches could not be read, and still does its other checks. That script runs under plain
 `python3`, so `hook_switches.py` must work on both 3.9.6 and 3.14.
 
@@ -255,7 +273,8 @@ port and naming `--port`. It never picks another port by itself.
 | Request | Answer |
 |---|---|
 | `GET /` | The page, with the session token in a `<meta>` tag |
-| `GET /api/hooks` | `{now, live, categories, hooks, counts, unlisted}` |
+| `GET /api/hooks` | `{now, live, all_off_until, categories, hooks, counts, unlisted}`; `all_off_until` is epoch seconds or null |
+| `POST /api/switch-all` `{"action"}` | `off` writes the all-off note for 8 hours. `on` deletes it and every hook's own note. 200 with the same body as `GET /api/hooks` |
 | `POST /api/switch` `{"id","action"}` | 200 `{"hook": {…}}`, the same object `GET /api/hooks` gives for that hook, re-read after the write. `action` is `on` (deletes the switch file), `off` (8 h) or `keep` |
 
 Every error is `{"error": "<code>", "message": "<plain sentence the page can show>"}`, writes nothing, and
@@ -268,7 +287,7 @@ the checks run in this order:
 | 415 | `bad_content_type` | `Content-Type` is not `application/json` |
 | 413 | `too_large` | Body over 1 KiB, or no valid `Content-Length` |
 | 500 | `read_failed` | `settings.json`, the catalog or the rules file cannot be read |
-| 400 | `bad_request` | Not a JSON object with exactly `id` and `action` as strings; unknown `action`; `id` not in the catalog |
+| 400 | `bad_request` | Not a JSON object with exactly the fields that route takes, as strings; unknown `action`; `id` not in the catalog |
 | 409 | `not_switchable` | `kind` is not `switchable` (for example `create-worktree`), or `off`/`keep` while `can_switch` is false. `on` always works for a `switchable` hook |
 | 409 | `keep_not_allowed` | `keep` on a `timer` hook |
 | 500 | `write_failed` | The switch file cannot be written; the old state stays |
@@ -278,7 +297,9 @@ A failed write to `switches.log` does not undo a flip: the reply is still 200, w
 Each hook is its catalog entry plus `state` (`on`, `off`, `kept-off`, `not-working`, `not-connected`,
 `outside`), `state_reason`, `logging_only`, `off_until` (epoch seconds or null), `can_switch`,
 `can_keep_off`, `cannot_switch_reason`. `now` is epoch seconds too. When several states apply, the first
-of these wins: `outside`, `not-connected`, `not-working`, `kept-off` or `off`, `on`.
+of these wins: `outside`, `not-connected`, `not-working`, `kept-off` or `off`, `on`. A switchable hook
+skipped only by the all-off note is `off`, with `state_reason` saying so and `off_until` the later of the
+two notes.
 
 - `not-connected`: the live `settings.json` registers it nowhere. That is normal for the four catalog
   entries of that kind. For a `switchable` or `always-on` hook it is a fault, and `state_reason` says it
@@ -355,8 +376,9 @@ Scenario: A hook whose script cannot run is not shown as on
 One self-contained `index.html`, readable on a phone-width window, light and dark, keyboard usable,
 respecting reduced motion. Catalog and API text goes in with `textContent`, never `innerHTML`.
 
-- Top: how many hooks are on, off, not working and not connected; a "Turn everything back on" button
-  when any is off; a line saying a switch affects every Claude session on this Mac.
+- Top: how many hooks are on, off, not working and not connected; a "Turn all off for 8 hours" button; a
+  "Turn everything back on" button when any is off; a line saying a switch affects every Claude session
+  on this Mac. While all-off is on, a banner says until when.
 - Search, plus filters by category and "only hooks that block".
 - Each hook: name, summary, effect, refusal count, switch. Opening it shows the details, a worked
   example as a short exchange, what you lose while it is off, and the one-time way past it.
@@ -369,7 +391,9 @@ respecting reduced motion. Catalog and API text goes in with `textContent`, neve
 
 ### Not doing
 
-`"onFailure": "block"` (Mark's choice above); a master off switch; run-time numbers on the page; editing
+`"onFailure": "block"` (Mark's choice above); an all-off that lasts past 8 hours; using
+`disableAllHooks` for the all-off switch (it would mean editing the tracked `settings.json` and would also
+stop the alarm); run-time numbers on the page; editing
 hook text in the page; connecting the four scripts that are not registered; changing any guard's
 behaviour, including `git-guard`'s "cannot be lexed" refusal.
 
@@ -388,7 +412,7 @@ Hooks load from `~/.claude`, so nothing here is live until the branch is merged 
 
 ## Tasks
 
-- [ ] Task 1 — launcher, rules file, `hook_switches.py`, shared case table, suites
+- [ ] Task 1 — launcher with the all-off note, rules file, `hook_switches.py`, shared case table, suites
 - [ ] Task 2 — both checkers and the drift report follow the launcher; `verify-hook-wiring.sh` names switched-off hooks
 - [ ] Task 3 — route the 23 switchable hooks through the launcher in `settings.json`
 - [ ] Task 4 — catalog, guide generator, `docs/hooks-guide.md`
