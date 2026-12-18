@@ -430,7 +430,7 @@ Hooks load from `~/.claude`, so nothing here is live until the branch is merged 
 
 ## Tasks
 
-- [ ] Task 1 — launcher with the all-off note, rules file, `hook_switches.py`, shared case table, suites
+- [x] Task 1 — launcher with the all-off note, rules file, `hook_switches.py`, shared case table, suites
 - [ ] Task 2 — both checkers and the drift report follow the launcher; `verify-hook-wiring.sh` names switched-off hooks
 - [ ] Task 3 — route the 23 switchable hooks through the launcher in `settings.json`
 - [ ] Task 4 — catalog, guide generator, `docs/hooks-guide.md`
