@@ -434,7 +434,8 @@ Hooks load from `~/.claude`, so nothing here is live until the branch is merged 
 - [x] Task 2 — both checkers and the drift report follow the launcher; `verify-hook-wiring.sh` names switched-off hooks
 - [x] Task 3 — route the 23 switchable hooks through the launcher in `settings.json`
 - [x] Task 4 — catalog, guide generator, `docs/hooks-guide.md`
-- [ ] Task 5 — refusal counter and server, with suites
+- [x] Task 5 — refusal counter and server, with suites
+  - `hook_state.py` added beside `server.py` (pure state, no HTTP). An unexpected exception answers 500 `internal_error`, a code the table does not list. `server.py` is 523 lines: the test kit copies four named files, so splitting it needs a kit edit.
 - [ ] Task 6 — the page and `/hook-dashboard`
 - [ ] Task 7 — ADR 0057, `rules/gates.md` bullet, `hooks/README.md` correction
 - [ ] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken six ways on purpose, what actually appears on screen recorded
