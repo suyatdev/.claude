@@ -512,6 +512,34 @@ else
   bad "registration" "  verify-hook-wiring.sh is not registered once on SessionStart"
 fi
 
+# ===========================================================================
+# Launcher cases — a second file, folded into this tally
+# ===========================================================================
+# Routed hooks (hooks/run-hook.sh) have their own suite so this one stays readable. It runs as a
+# child and its pass/fail counts are added here BEFORE the marker below is written, so the one test
+# marker for this file is only ever written when the launcher cases passed too.
+CHILD="$(cd "$(dirname "$0")" && pwd)/verify-hook-wiring.launcher.test.sh"
+if [ -f "$CHILD" ]; then
+  printf '\n== launcher cases (verify-hook-wiring.launcher.test.sh) ==\n'
+  child_out="$(bash "$CHILD" 2>&1)"; child_rc=$?
+  printf '%s\n' "$child_out"
+  child_tally="$(printf '%s\n' "$child_out" | /usr/bin/grep '^LAUNCHER_TALLY ' | tail -1)"
+  child_pass="${child_tally#*pass=}"; child_pass="${child_pass%% *}"
+  child_fail="${child_tally##*fail=}"
+  # An absent or mangled tally leaves a field empty or non-numeric, and is reported as a failure.
+  case "${child_pass}${child_fail}" in
+    ''|*[!0123456789]*)
+      bad "launcher cases: read the child's tally" "  no usable LAUNCHER_TALLY line (child rc=$child_rc)" ;;
+    *)
+      pass=$((pass + child_pass)); fail=$((fail + child_fail))
+      if [ "$child_rc" -ne 0 ] && [ "$child_fail" -eq 0 ]; then
+        bad "launcher cases: the child exited $child_rc with no failing case" "  see its output above"
+      fi ;;
+  esac
+else
+  bad "launcher cases: the child suite exists" "  missing: $CHILD"
+fi
+
 printf '\n%d/%d passed\n' "$pass" "$((pass+fail))"
 [ "$fail" -eq 0 ] && { ( cd "$MARKER_ROOT" && python3 -I hooks/lib/write-test-marker.py \
   "$MARKER_SELF" ) || { printf 'marker write FAILED\n' >&2; exit 1; }; }
