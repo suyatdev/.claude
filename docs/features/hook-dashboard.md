@@ -171,7 +171,8 @@ cannot hold: no rules file, a switch that is a folder or a link, an unreadable s
 The server and `verify-hook-wiring.sh` use `hook_switches.py` and have no rules of their own.
 
 **Recovery.** A syntax error in the launcher makes bash exit 2, which Claude Code reads as "block", so
-every command, edit and prompt is refused, slash commands included. Mark fixes it in his own terminal:
+every command, edit and prompt is refused, and so are custom slash commands; built-in ones such as `/help`
+still work (Task 8 measured both). Mark fixes it in his own terminal:
 `cd ~/.claude && git checkout -- hooks/run-hook.sh`. If the broken version is the committed one, he starts
 `claude --settings '{"disableAllHooks": true}'`, which runs one session with no hooks, and has it repaired
 there. The guide and the page carry both steps, and so does the alarm's message.
@@ -426,6 +427,12 @@ If the launcher breaks in the middle of a session, routed hooks do not run. The 
 next session start; Claude Code's docs also describe a `hook failed` notice in the terminal, and Task 8
 records what actually appears.
 
+If the launcher hangs, the warning is held back for about 10 minutes: Claude Code shows no start-up
+message, the alarm included, until the hung hook reaches its 600-second limit, and the first prompt waits
+about as long (measured in Task 8). A hang is unlikely, since the launcher only reads a few small files (and,
+when it skips a hook, the input Claude Code sends it) and runs `date`. Preventing it would mean a time limit on every routed registration, which Contract 2 rules
+out; Mark chose on 2026-12-19 to record it here instead.
+
 Hooks load from `~/.claude`, so nothing here is live until the branch is merged and pulled there.
 
 ## Tasks
@@ -442,6 +449,7 @@ Hooks load from `~/.claude`, so nothing here is live until the branch is merged 
   - README fixes, each checked against `settings.json`: `scan-secrets.sh` is registered, so three hooks are not installed, not four; the list of registered hooks was missing six hooks (`worktree-guard`, `secret-command-guard`, `hook-exec-pr-guard`, `scan-secrets`, `git-quiet-toggle`, `create-worktree`) and the `Stop` event; no `rtk` entry is in `settings.json`. Still open and not touched here: no `<name>.test.sh` exists beside the three hooks that are still not installed, so "exist and pass their suites" (README line 3, and the "Dormant hooks" bullet in `rules/gates.md`) may be wrong; README lines 81 and 367 still mention an `rtk` hook.
 - [x] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken six ways on purpose, what actually appears on screen recorded
   - Run 2026-12-19 against HEAD `b93aa42`, every check on a `git archive` copy with a fake `HOME`, so nothing under `~/.claude` changed (file hashes before and after match). Results and open issues are under Verification.
+  - Mark's decisions on the open issues (2026-12-19): fix the marker-inventory failure in the three dashboard suites; fix all four page rough edges; correct the empty-launcher alarm's stated reason and the Recovery paragraph (done above); record the hang as a known limit (done above) rather than add time limits.
 
 ## Verification
 
