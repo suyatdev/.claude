@@ -1,8 +1,8 @@
 # Hooks
 
-**Four of these hooks are NOT installed.** `checkpoint-before-modify.sh`, `require-project-standards.sh`, `scan-invisible-unicode.sh` and `scan-secrets.sh` exist and pass their suites, and are registered nowhere — they never run. The two scanners in particular are advertised protection that is not currently protecting anything. Nothing inert here starts running until you deliberately wire it up by pasting one of the JSON blocks below into a `settings.json`.
+**Three of these hooks are NOT installed.** `checkpoint-before-modify.sh`, `require-project-standards.sh` and `scan-invisible-unicode.sh` exist and pass their suites, and are registered nowhere — they never run. `scan-invisible-unicode.sh` in particular is advertised protection that is not currently protecting anything. Nothing inert here starts running until you deliberately wire it up by pasting one of the JSON blocks below into a `settings.json`. (`scan-secrets.sh` used to be on this list; it is now registered on file writes. `hooks/catalog.json` also marks `handoff/session-start.sh` as not connected; this file does not describe it.)
 
-**Everything else here is registered in this repo's own `settings.json` today** — the list below is derived from that file, not recalled: `git-guard.sh`, `doc-guard.sh`, `judge-guard.sh`, `merge-guard.sh`, `feature-sync-guard.sh`, `test-marker-guard.sh`, `phase-guard.sh`, `pane-dispatch-guard.sh` and `dependency-guard.sh` on `PreToolUse`; `verify-hook-wiring.sh`, `doc-guard.sh`, `memsearch-nudge.sh` and `handoff/slim-session-start.sh` on `SessionStart`; `context-handoff-watch.sh` on `PostToolUse`; and the remaining `handoff/` scripts on `PreCompact`, `UserPromptSubmit` and `PostToolUse`. See the `git-guard.sh` and `judge-guard.sh` sections below for why those two are global. `verify-hook-wiring.sh` is the one that speaks up when that list stops matching reality.
+**Everything else here is registered in this repo's own `settings.json` today** — the list below is derived from that file, not recalled: `git-guard.sh`, `doc-guard.sh`, `judge-guard.sh`, `merge-guard.sh`, `feature-sync-guard.sh`, `test-marker-guard.sh`, `worktree-guard.sh`, `secret-command-guard.sh`, `dependency-guard.sh`, `hook-exec-pr-guard.sh`, `phase-guard.sh`, `scan-secrets.sh` and `pane-dispatch-guard.sh` on `PreToolUse`; `verify-hook-wiring.sh`, `doc-guard.sh`, `memsearch-nudge.sh` and `handoff/slim-session-start.sh` on `SessionStart`; `context-handoff-watch.sh` on `PostToolUse`; the remaining `handoff/` scripts on `PreCompact`, `UserPromptSubmit`, `Stop` and `PostToolUse`; `git-quiet-toggle.sh` on `UserPromptSubmit`; and `create-worktree.sh` on `WorktreeCreate` and `WorktreeRemove`. Orca's own commands are also in that file and are not described here. Except for `verify-hook-wiring.sh` and `create-worktree.sh`, each is registered through a launcher, `run-hook.sh`, which is what lets a hook be switched off: see "The launcher and the switches" below. See the `git-guard.sh` and `judge-guard.sh` sections below for why those two are global. `verify-hook-wiring.sh` is the one that speaks up when that list stops matching reality.
 
 ---
 
@@ -82,7 +82,7 @@ It also unwraps an `rtk ` prefix before matching: the RTK hook is registered ahe
 
 *Why an instruction cannot do this job:* "never commit to main" and "never force-push" are two of the most-repeated rules in `rules/gates.md`, and both fail the same way — under momentum, mid-session, with a confident model that has just finished a brainstorm and wants to save the result. The brainstorm-then-branch exception makes the naive version of this guard wrong (a flat "no commits on main" would also block the one commit the workflow requires), so the allowlist has to be as precise as the rule it enforces: `docs/*.md` and the two judge ledgers by exact path, nothing else. (It was `CODING_MEMORY.md` and `coding-memory/*` until ADR 0031 retired that tree. The principle is the point, not the specific paths — when the workflow's one legal commit changes, this allowlist changes with it, or the guard starts enforcing a rule nobody follows.) That same precision is why the ledgers are two literals and not `coding-memory/*/verdicts.jsonl`: the glob would admit a third judge that does not exist, and `*` spans `/` in a `case` pattern, so it would match at any depth. The allowlist is exactly as wide as the rule, and no wider. ADR 0031 is also why the entry is needed at all — it kept those two files tracked while narrowing the allowlist past them, and a tracked file that cannot be committed on `main` can only accumulate drift.
 
-Unlike the other four hooks in this file, `git-guard.sh` **is installed** — it runs in this repo's own `settings.json` today, alongside `doc-guard.sh` and `judge-guard.sh` (see below), because this repo is the global config every other repo inherits, and the two guards it enforces (`rules/gates.md`) apply here first.
+Unlike the three hooks in this file that are not installed, `git-guard.sh` **is installed** — it runs in this repo's own `settings.json` today, alongside `doc-guard.sh` and `judge-guard.sh` (see below), because this repo is the global config every other repo inherits, and the two guards it enforces (`rules/gates.md`) apply here first.
 
 ### `judge-guard.sh`
 
@@ -257,8 +257,8 @@ Two checks, both cheap:
    **What still gets through:** a single-case, digit-free string of 20+ letters —
    `abcdefghijklmnopqrst` — matches the safe shape and prints. Real credentials essentially always
    carry a digit or mixed case, which is why that pair is the test. Not zero, though. This is a
-   diagnostic line, not a secret scanner; `hooks/scan-secrets.sh` is that tool, and is currently
-   dormant (see the top of this file).
+   diagnostic line, not a secret scanner; `hooks/scan-secrets.sh` is that tool, and it is registered on
+   file writes (`PreToolUse`, `Edit|Write|NotebookEdit`).
 
    **Undisclosed until now, and a real cost:** `permissions.allow` and `permissions.deny` are lists,
    so they always print `<changed>`. Those sit right beside the motivating `defaultMode` case and a
@@ -294,7 +294,7 @@ reader to ignore the output, which is strictly worse than the gap it was meant t
 `python3`, `~/.claude` not a git checkout, detached HEAD, mid-rebase — every one is a silent no-op.
 `symbolic-ref HEAD` failing is the single condition covering both detached HEAD and a rebase in
 progress: neither has a branch whose HEAD means "what was reviewed", so check 2 skips while check 1
-still runs. Findings go to **stdout**, one line each, prefixed `verify-hook-wiring:`; SessionStart
+still runs. Findings go to **stdout**, one line each, prefixed `verify-hook-wiring:` (one exception, added with the launcher: see "The launcher and the switches"); SessionStart
 stdout is surfaced to the session as context, which is the delivery path `memsearch-nudge.sh`
 already uses. This runs at the start of every session in every repo, so a false block would cost a
 whole session somewhere else — hence a smoke alarm, not a lock. It is **not** one of the fail-loud
@@ -342,6 +342,24 @@ The same principle is why every script is tested against both a positive and a n
 
 ---
 
+## The launcher and the switches
+
+Added with ADR 0057 (`docs/decisions/0057-hooks-are-switched-off-through-a-launcher-and-a-note-that-expires-by-itself.md`); full design in `docs/features/hook-dashboard.md`. A plain-English page per hook, with an example of each, is `docs/hooks-guide.md` (generated from `hooks/catalog.json` by `hooks/dashboard/build_guide.py`; do not edit it by hand). `/hook-dashboard` opens a local page that lists the same hooks and flips their switches.
+
+**What a switch is.** `hooks/run-hook.sh <path to a hook> [arguments]` is a small launcher. It looks for a one-line note at `hooks/state/switches/<hook id>`, where the hook id is the script's file name without `.sh` (`handoff/live-handoff.sh` is `live-handoff`). No note: it hands straight over to the hook, which behaves exactly as before (same input, output and exit code). A valid note and a hook listed in `hooks/switch-rules.conf`: it reads and throws away the input, prints nothing and exits 0, so the hook is skipped. A note is either `until <epoch seconds>`, at most 8 hours (and 60 seconds) ahead, after which the hook runs again with nothing having to edit the note, or `keep`. A note at `hooks/state/switches/all` skips every listed hook at once, for at most 8 hours, and is never `keep`. `hooks/state/` is gitignored.
+
+**Who may be switched.** `hooks/switch-rules.conf` gives each switchable hook a rule: `timer` (off for at most 8 hours; a `keep` note is ignored) or `keep` (may also be kept off). A hook not listed there can never be switched off. Counted from that file and from `hooks/catalog.json`: 7 `timer` hooks (the ones that guard secrets, git history and installs, plus `git-quiet-toggle`), 16 `keep` hooks, and the catalog's `kind` field gives 23 switchable, 2 always-on (`create-worktree`, `verify-hook-wiring`: neither can be switched off), 3 outside our control (Orca's command, the superpowers plugin's hooks, and git's own `reference-transaction` hook) and 4 not connected.
+
+**Anything doubtful runs the hook.** A missing rules file, an unlisted hook, a note that is unreadable, malformed, expired, too far ahead or not a plain file, or a clock that cannot be read: the hook runs. A guard switched off by mistake is recoverable; a guard that cannot run because its own switch was misread is not.
+
+**What `verify-hook-wiring.sh` does about it.** It checks both ends of a launcher command, the launcher and the hook it names, and names the hook (never `run-hook.sh`) in a drift line. At session start it also runs the launcher once on `hooks/lib/launcher-check.sh`, a script that only exits 47, with a 2-second limit; any other result means the launcher is broken. It prints one line per hook currently switched off, and one line when the all-off note is valid. When the launcher is broken or untested, or the all-off note is valid, its output is one JSON object with a `systemMessage`, because plain SessionStart output reaches Claude but not the screen. Every other finding is still a plain line.
+
+**If the launcher breaks.** A missing, empty or non-executable launcher lets commands through, and the alarm above says so at the next session start. A **syntax error** in the launcher is the exception: bash exits 2, Claude Code reads that as "block", and every command, edit and prompt is refused, slash commands included. In your own terminal: `cd ~/.claude && git checkout -- hooks/run-hook.sh`. If the committed copy is the broken one, start one session with no hooks, `claude --settings '{"disableAllHooks": true}'`, and repair it there.
+
+**Limits.** A switch is an ordinary file, so Claude could write one without Mark: it is a convenience, not a security boundary, and it reaches every session and agent on the machine. Claude flips a switch only when Mark names that hook, and turns all-off on only when he asks for all-off in so many words (`rules/gates.md`). Hooks load from `~/.claude`, so none of this is live until the branch is merged and pulled there.
+
+---
+
 ## Installing them
 
 **Step 1 — put the scripts where the config points.** This is the step that is easy to skip, and skipping it is worse than a broken install — it is an *invisible* one. A `command` pointing at a script that is not there produces **nothing**: no stdout, no stderr, nothing under `--debug`, and the session continues exactly as if the guard had run and approved. Measured on claude 2.1.238, 2026-08-21; the probe and its control table are in `docs/features/hook-wiring-health-check.md`. Only exit `2` is loud, and a runner that never started the script has no exit code to report. `verify-hook-wiring.sh` exists to close precisely this gap — but it can only report on the config it is itself registered in. Pick one:
@@ -365,6 +383,8 @@ Then reference them as `$CLAUDE_PROJECT_DIR/.claude/hooks/<script>.sh`. `$CLAUDE
 Each script is committed executable (`chmod +x`); re-apply it after copying if your tooling drops the mode bit.
 
 **Step 2 — paste the matching JSON block below** into the `settings.json` you chose. If it already has a `PreToolUse` entry (the global one has a `Bash` → `rtk hook claude` entry), **append to the existing `PreToolUse` array** rather than replacing it.
+
+**The blocks below show the bare script path, and a bare path still runs the hook.** This repo's own `settings.json` registers each switchable hook through the launcher instead, as `$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/<script>` (the script path stays written in full as the second word, and a hook's arguments follow it). Use that form if you want the hook to have an on/off switch; the bare form works but cannot be switched. See "The launcher and the switches".
 
 **Requirements:** `bash`, `git`, and `python3` on `PATH`. `python3` parses the JSON payload — see the scanner note above for why a `sed` extractor is not an acceptable substitute.
 
@@ -452,7 +472,7 @@ Takes the repo directory as `$1` and reads `tool_input.command` from the payload
 
 Reads `tool_input.command` from the payload directly — no argument, unlike the checkpoint guard above. Blocks a `git commit` on `main`/`master` unless every staged file is a markdown file under `docs/` (`docs/*.md`) or one of the two judge-ledger literals, `coding-memory/observability-judge/verdicts.jsonl` and `coding-memory/compliance-judge/verdicts.jsonl` (see ADR 0031, which retired the broader `CODING_MEMORY.md` and `coding-memory/*` entries but kept these two files tracked), and blocks a bare `git push --force`/`-f` everywhere (`--force-with-lease` is also blocked on `main`/`master`). It unwraps a leading `rtk ` prefix first, so it still matches after the RTK hook above it has rewritten the command.
 
-This is the one hook in this file that **is** installed — appended to this repo's own `settings.json`, after the existing `rtk hook claude` entry, because this repo is the global config every other repo inherits:
+This is one of the hooks in this file that **is** installed — registered in this repo's own `settings.json`, first in the `PreToolUse` `Bash` group, because this repo is the global config every other repo inherits:
 
 ```json
 {
@@ -471,6 +491,8 @@ This is the one hook in this file that **is** installed — appended to this rep
   }
 }
 ```
+
+In this repo's own `settings.json` the same entry reads `"command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/git-guard.sh"`, so that it can be switched off (`git-guard` is a `timer` hook: 8 hours at most, never kept off).
 
 ---
 

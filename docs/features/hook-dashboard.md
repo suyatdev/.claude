@@ -438,7 +438,8 @@ Hooks load from `~/.claude`, so nothing here is live until the branch is merged 
   - `hook_state.py` added beside `server.py` (pure state, no HTTP). An unexpected exception answers 500 `internal_error`, a code the table does not list. `server.py` is 523 lines: the test kit copies four named files, so splitting it needs a kit edit.
 - [x] Task 6 — the page and `/hook-dashboard`
   - Tests run the page in headless Chrome (`page_browser.test.py`, over `--remote-debugging-pipe`) and skip by name when Chrome is absent. Beyond the spec they also require 4.5:1 text contrast, a distinct name for every switch, and an error message that survives the refresh after a failed flip. A hook with no switch shows its state reason and the server's "This hook has no switch. …" sentence, which repeat each other; left as is for task 8 to judge on screen.
-- [ ] Task 7 — ADR 0057, `rules/gates.md` bullet, `hooks/README.md` correction
+- [x] Task 7 — ADR 0057, `rules/gates.md` bullet, `hooks/README.md` correction
+  - README fixes, each checked against `settings.json`: `scan-secrets.sh` is registered, so three hooks are not installed, not four; the list of registered hooks was missing six hooks (`worktree-guard`, `secret-command-guard`, `hook-exec-pr-guard`, `scan-secrets`, `git-quiet-toggle`, `create-worktree`) and the `Stop` event; no `rtk` entry is in `settings.json`. Still open and not touched here: no `<name>.test.sh` exists beside the three hooks that are still not installed, so "exist and pass their suites" (README line 3, and the "Dormant hooks" bullet in `rules/gates.md`) may be wrong; README lines 81 and 367 still mention an `rtk` hook.
 - [ ] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken six ways on purpose, what actually appears on screen recorded
 
 ## Verification
