@@ -477,3 +477,8 @@ Measured 2026-12-19 at `b93aa42`: bash 3.2.57, Python 3.9.6 and 3.14.6, Claude C
   - The empty-file alarm says "could not start", but Claude Code ran the empty file and got exit 0; "not running" is right, the stated reason is not. Fixed after Task 8: the reason now reads "could not be started in a test run", for an empty, missing or non-executable launcher alike.
   - The Recovery paragraph's "slash commands included" held for the one custom command tried, not for built-in `/help`. Corrected in the Recovery paragraph.
 - **After the fixes (staged tree on top of `d3eaba7`):** every dashboard suite, both `verify-hook-wiring` suites and `write-test-marker.test.py` were run on 3.9.6 and 3.14.6. All pass except `write-test-marker.test.py`'s two `panes/` "wired" checks, which also fail on `main`. No stray Chrome or server processes were left behind.
+- **Observability judge at `80f0104` (2026-12-19): risk medium, confidence high, no dimension failed.** It re-ran the suites on both Pythons, Chrome ones included, and matched the counts above. Its concerns, with Mark's decisions:
+  - Pulling the merge into `~/.claude` can lose 7 deny rules that exist only in the live `settings.json`; `git checkout -- settings.json` would delete them. They go to git in their own PR, merged before this one.
+  - Four places still said "slash commands included" (launcher comment, page, hooks README, ADR 0057). Fixed in `eac0c82` on PR #132.
+  - A single switched-off hook is told to Claude only, not shown on Mark's screen; nothing records what got through while a hook was off. Both go to a follow-up card.
+  - The "pass their suites" sentence about the three uninstalled hooks (`hooks/README.md`, `rules/gates.md`) is false and predates this branch. It gets a separate fix.
