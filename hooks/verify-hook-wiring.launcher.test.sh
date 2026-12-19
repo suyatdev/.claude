@@ -240,8 +240,9 @@ check_json() { # $1 desc, $2 HOME, $3 systemMessage wants, $4 systemMessage nots
 }
 
 # One launcher-fault case. $3 kind: "blocking" or "not running"; $4 the reason the finding states;
-# $5 extra additionalContext wants. The caller has already broken the launcher in $2.
-fault_case() { # $1 desc, $2 home, $3 kind, $4 reason, $5 extra context wants
+# $5 extra additionalContext wants; $6 (optional) text that must appear in NEITHER field (the old wording a
+# case has just been moved off). The caller has already broken the launcher in $2.
+fault_case() { # $1 desc, $2 home, $3 kind, $4 reason, $5 extra context wants, $6 optional text that must be absent
   local desc="$1" h="$2" L="$2/.claude/hooks/run-hook.sh" smw smn acw acn
   if [ "$3" = blocking ]; then
     smw="run-hook.sh|blocking every command|cd ~/.claude && git checkout -- hooks/run-hook.sh|claude --settings '{\"disableAllHooks\": true}'"
@@ -254,6 +255,7 @@ fault_case() { # $1 desc, $2 home, $3 kind, $4 reason, $5 extra context wants
     acw="$PFX the hook launcher is broken — $L $4, so the switchable hooks are not running|$5"
     acn="blocking every command"
   fi
+  if [ -n "${6:-}" ]; then smn="${smn:+$smn|}$6"; acn="${acn:+$acn|}$6"; fi
   check_json "$desc" "$h" "$smw" "$smn" "$acw" "$acn"
 }
 
@@ -321,19 +323,20 @@ run_cases() {
   fault_case "launcher with a syntax error: blocking, with the recovery steps" "$H" blocking "exited 2" ""
 
   H="$(new_fixture l-empty routed)"; : > "$H/.claude/hooks/run-hook.sh"; chmod 755 "$H/.claude/hooks/run-hook.sh"
-  fault_case "empty launcher file: not running, could not start" "$H" "not running" "could not start" ""
+  fault_case "empty launcher file: not running, could not be started in a test run" "$H" "not running" \
+    "could not be started in a test run" "" "could not start"
 
   H="$(new_fixture l-skipall routed)"
   printf '#!/bin/bash\ncat >/dev/null; exit 0\n' > "$H/.claude/hooks/run-hook.sh"
   fault_case "launcher that skips every hook: not running, exited 0" "$H" "not running" "exited 0" ""
 
   H="$(new_fixture l-missing routed)"; rm -f "$H/.claude/hooks/run-hook.sh"
-  fault_case "launcher missing: not running, and check 1 says no such file for it" "$H" "not running" "could not start" \
-    "$PFX PreToolUse hook cannot run — no such file: $H/.claude/hooks/run-hook.sh"
+  fault_case "launcher missing: not running, and check 1 says no such file for it" "$H" "not running" \
+    "could not be started in a test run" "$PFX PreToolUse hook cannot run — no such file: $H/.claude/hooks/run-hook.sh" "could not start"
 
   H="$(new_fixture l-notexec routed)"; chmod 644 "$H/.claude/hooks/run-hook.sh"
-  fault_case "launcher not executable: not running, and check 1 says not executable for it" "$H" "not running" "could not start" \
-    "$PFX PreToolUse hook cannot run — not executable: $H/.claude/hooks/run-hook.sh"
+  fault_case "launcher not executable: not running, and check 1 says not executable for it" "$H" "not running" \
+    "could not be started in a test run" "$PFX PreToolUse hook cannot run — not executable: $H/.claude/hooks/run-hook.sh" "could not start"
 
   H="$(new_fixture l-exit3 routed)"
   printf '#!/bin/bash\nexit 3\n' > "$H/.claude/hooks/run-hook.sh"

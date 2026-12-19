@@ -224,9 +224,15 @@ def _():
     with pk.with_page(prepare=state_variety) as s, open_page(s) as tab:
         api = s.hooks()
         expect(any(not h["can_switch"] for h in api.values()) and any(h["can_keep_off"] for h in api.values()), "weak fixture")
+        expect(any(h["can_switch"] and h["state"] == "not-working" for h in api.values()), "weak fixture: no not-working hook with a live switch")
         for hid, rec in snap(tab).items():
             hook = api[hid]
-            if hook["can_switch"]:
+            # A not-working hook is never offered a switch: "not working" outranks "off", so a flip would spring back unseen.
+            offered = hook["can_switch"] and hook["state"] != "not-working"
+            if hook["can_switch"] and not offered:
+                expect(rec["sw"] is None and rec["keep"] is None, hid, "a not-working hook offers no switch and no Keep off", rec["sw"], rec["keep"])
+                expect(shown(rec, "cannot-switch") == SWITCH_HIDDEN, hid, "cannot-switch shows", shown(rec, "cannot-switch"))
+            elif hook["can_switch"]:
                 sw = rec["sw"]
                 expect(sw and sw["tag"] == "INPUT" and sw["type"] == "checkbox" and sw["roleAttr"] == "switch" and sw["visible"],
                        hid, "needs a visible <input type=checkbox role=switch data-role=switch>", sw)
@@ -235,7 +241,7 @@ def _():
             else:
                 expect(rec["sw"] is None and rec["keep"] is None, hid, "no switch and no keep button when it cannot be switched")
                 expect(shown(rec, "cannot-switch") == hook["cannot_switch_reason"], hid, "cannot-switch shows", shown(rec, "cannot-switch"))
-            wants_keep = hook["can_keep_off"] and hook["state"] != "kept-off"
+            wants_keep = offered and hook["can_keep_off"] and hook["state"] != "kept-off"
             expect((rec["keep"] is not None and rec["keep"]["visible"]) == wants_keep, hid, "keep button", rec["keep"], "can_keep_off", hook["can_keep_off"], hook["state"])
             if wants_keep:
                 expect(rec["keep"]["text"] == "Keep off" and not rec["keep"]["disabled"], hid, rec["keep"])

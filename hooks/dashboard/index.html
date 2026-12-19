@@ -59,6 +59,7 @@ button.primary { background: var(--ink); color: var(--bg); border-color: var(--i
 
 .toolbar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem;
   background: var(--bg); padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.toolbar #message { flex: 1 1 100%; margin: 0; }
 .toolbar label { display: flex; align-items: center; gap: .45rem; font-size: .92rem; max-width: 100%; }
 .toolbar select { flex: 1; min-width: 0; max-width: 100%; }
 .toolbar input[type=search], .toolbar select { font: .95rem var(--sans); color: var(--ink); background: var(--surface);
@@ -135,8 +136,6 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
   <div id="test-copy-banner" class="banner" hidden>You are looking at a test copy of the hooks, not the ones Claude Code runs, so switches here change nothing.</div>
   <div id="all-off-banner" class="banner" hidden></div>
   <div id="unlisted" class="banner" hidden></div>
-  <div id="message" class="banner" role="alert" hidden></div>
-
   <dl class="ledger" aria-label="How many hooks are in each state">
     <div class="t-on"><dt><span id="count-on"></span><span>On</span></dt><dd>Running and doing their job.</dd></div>
     <div class="t-off"><dt><span id="count-off"></span><span>Off</span></dt><dd>Switched off, for a while or until you say.</dd></div>
@@ -152,6 +151,7 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
   </div>
 
   <div class="toolbar">
+    <div id="message" class="banner" role="alert" hidden></div>
     <label class="find">Search <input type="search" id="search" placeholder="A name, or a word like secrets"></label>
     <label>Group <select id="category-filter"><option value="">All</option></select></label>
     <label><input type="checkbox" id="blocks-only"> Only hooks that block</label>
@@ -181,6 +181,7 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
   const COUNT_WINDOW_MS = 120000;
   const LOADED_AT = Date.now();
   const STOPPED = 'The dashboard has stopped. It stops by itself after 30 minutes with no use. To start it again, type /hook-dashboard in Claude Code, or run /usr/bin/python3 ~/.claude/hooks/dashboard/server.py in a terminal, then reload this page.';
+  const SWITCH_HIDDEN = 'The switch for this hook is hidden until the problem above is fixed.';
   const EFFECT_WORDS = { 'blocks': 'Blocks', 'asks': 'Asks first', 'reminds': 'Reminds', 'works-quietly': 'Works quietly' };
   const STATE_WORDS = { 'on': 'On', 'off': 'Off', 'kept-off': 'Kept off', 'not-working': 'Not working',
     'not-connected': 'Not connected', 'outside': 'Other app' };
@@ -476,13 +477,17 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
     } else if (hook.state === 'kept-off') {
       note(rec, 'back-on', 'back-on', 'Stays off until you turn it back on.');
     }
+    // "Not working" outranks "off", so a flip on a broken hook would spring back with no message.
+    const hideSwitch = hook.can_switch && hook.state === 'not-working';
     if (!hook.can_switch) {
       rec.notes.appendChild(role(rich('p', 'cannot', hook.cannot_switch_reason || hook.kind_reason), 'cannot-switch'));
+    } else if (hideSwitch) {
+      note(rec, 'cannot-switch', 'cannot', SWITCH_HIDDEN);
     } else if (allOff) {
       note(rec, 'all-off-lock', '', 'Turn everything back on first');
     }
 
-    const wanted = hook.can_switch;
+    const wanted = hook.can_switch && !hideSwitch;
     if (wanted && !rec.switchLabel) { makeSwitch(rec); }
     if (!wanted && rec.switchLabel) { rec.switchLabel.remove(); rec.switchLabel = null; rec.switchInput = null; }
     const wantKeep = wanted && hook.can_keep_off && hook.state !== 'kept-off';
@@ -543,7 +548,19 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
   }
 
   // ---- changing things -------------------------------------------------------------------------------------------
+  // A control is disabled while its request is in flight and may then be removed or hidden, which drops keyboard
+  // focus to the page body. Put it back on the control that was used, or its closest surviving stand-in.
+  function restoreFocus(before, key) {
+    const active = document.activeElement;
+    if (!before || before === document.body || (active && active !== document.body)) { return; }
+    const rec = key === null ? null : records.get(key);
+    const candidates = key === null ? [before, $('all-on-button'), $('all-off-button')] : [before, rec && rec.switchInput];
+    const target = candidates.find((el) => el && el.isConnected && !el.disabled && !el.closest('[hidden]'));
+    if (target) { target.focus(); }
+  }
+
   async function send(path, payload, key) {
+    const before = document.activeElement;
     clearMessage();
     if (key === null) { busyAll = true; } else { busy.add(key); }
     render();
@@ -561,6 +578,7 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
     }
     await load();
     render();
+    restoreFocus(before, key);
   }
 
   function flip(id, action) { return send('/api/switch', { id: id, action: action }, id); }

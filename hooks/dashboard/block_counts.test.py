@@ -488,4 +488,8 @@ def _(mod, tmp):
             and "leak" not in repr(got) + repr(got2), "{!r} {!r}".format(got, got2))
 
 
-SUITE.run_and_exit()  # the shared kit's runner
+_rc = SUITE.main()
+if _rc == 0 and kit.MODULE_PATH == kit.DEFAULT_MODULE:
+    # A green run against the real module records the receipt; an override run never does.
+    subprocess.run([sys.executable, "-I", "hooks/lib/write-test-marker.py", SUITE.self_path], cwd=kit.ROOT, check=True)
+sys.exit(_rc)

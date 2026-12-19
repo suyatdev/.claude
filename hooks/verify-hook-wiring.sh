@@ -476,7 +476,8 @@ def run_probe(launcher, checker):
             start_new_session=True,
         )
     except OSError:  # missing, not executable, or no interpreter line (empty file)
-        return KIND_NOT_RUNNING, "could not start"
+        # Worded as what this test run could do, not as a claim about how Claude Code would start it.
+        return KIND_NOT_RUNNING, "could not be started in a test run"
     try:
         code = process.wait(timeout=PROBE_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:

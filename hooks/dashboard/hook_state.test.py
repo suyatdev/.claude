@@ -15,6 +15,7 @@ import importlib.util
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 
@@ -440,6 +441,32 @@ def _():
         expect(unlisted == ["extra/aa-stray.sh", "handoff/other.sh", "zz-stray.sh"], unlisted)
 
 
+@test("no-switch reason: outside and not-connected-kind hooks give their reason only in state_reason")
+def _():
+    # The page shows state_reason and cannot_switch_reason one under the other, so a hook whose state_reason IS its own
+    # kind_reason must not carry that same sentence again inside cannot_switch_reason.
+    no_switch = "This hook has no switch."
+    reasons = {"gamma-app": "GAMMA-REASON.", "delta-idle": "DELTA-REASON.", "create-worktree": "CREATE-REASON.",
+               "verify-hook-wiring": "VERIFY-REASON."}
+    catalog = make_catalog()
+    for entry in catalog["hooks"]:
+        if entry["id"] in reasons:
+            entry["kind_reason"] = reasons[entry["id"]]
+    with env(catalog=catalog) as s:
+        hooks = s.hooks()
+        expect(hooks["gamma-app"]["state_reason"] == "GAMMA-REASON." and hooks["delta-idle"]["state_reason"] == "DELTA-REASON.",
+               "fixture check: these two show their own reason as state_reason",
+               hooks["gamma-app"]["state_reason"], hooks["delta-idle"]["state_reason"])
+        for hook_id in ("gamma-app", "delta-idle"):
+            expect(hooks[hook_id]["cannot_switch_reason"] == no_switch, hook_id, "cannot_switch_reason", hooks[hook_id]["cannot_switch_reason"])
+        for hook_id in ("create-worktree", "verify-hook-wiring"):
+            want = no_switch + " " + reasons[hook_id]
+            expect(hooks[hook_id]["cannot_switch_reason"] == want, hook_id, "cannot_switch_reason", hooks[hook_id]["cannot_switch_reason"])
+        for hook_id, h in hooks.items():
+            expect(not h["state_reason"] or h["state_reason"] not in h["cannot_switch_reason"],
+                   hook_id, "the same sentence is in both:", h["state_reason"], "|", h["cannot_switch_reason"])
+
+
 @test("settings re-read: a change to settings.json shows in the next reply (nothing is cached)")
 def _():
     with env() as s:
@@ -451,4 +478,9 @@ def _():
 
 
 if __name__ == "__main__":
-    kit.finish(kit.main("hook_state"), os.path.abspath(__file__))
+    _rc = kit.main("hook_state")
+    if _rc == 0 and kit.SERVER_PATH == kit.DEFAULT_SERVER:
+        # A green run against the real server records the receipt; an override run never does.
+        subprocess.run([sys.executable, "-I", "hooks/lib/write-test-marker.py", os.path.abspath(__file__)],
+                       cwd=kit.MARKER_ROOT, check=True)
+    sys.exit(_rc)

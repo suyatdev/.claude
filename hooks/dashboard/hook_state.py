@@ -50,6 +50,7 @@ STATE_OFF = "off"
 STATE_ON = "on"
 KIND_SWITCHABLE = "switchable"
 KIND_NOT_CONNECTED = "not-connected"
+NO_SWITCH = "This hook has no switch."
 
 
 class Registration(NamedTuple):
@@ -207,7 +208,7 @@ def _launcher_problem(hooks_dir: str) -> Optional[str]:
 
 def _cannot_switch_reason(entry: Dict[str, Any], registered: bool, all_routed: bool, rule: Optional[str]) -> str:
     if entry["kind"] != KIND_SWITCHABLE:
-        return "This hook has no switch. {}".format(entry["kind_reason"])
+        return "{} {}".format(NO_SWITCH, entry["kind_reason"])
     if not registered:
         return "It is not connected in settings.json, so a switch would do nothing."
     if not all_routed:
@@ -237,12 +238,15 @@ def _hook_object(entry: Dict[str, Any], regs: List[Registration], settings: Dict
                  "can_switch": can_switch, "can_keep_off": can_switch and rule == hook_switches.RULE_KEEP,
                  "cannot_switch_reason": "" if can_switch else _cannot_switch_reason(entry, registered, all_routed, rule)})
     if entry["kind"] == "outside":
-        hook.update(state=STATE_OUTSIDE, state_reason=entry["kind_reason"])
+        # state_reason already carries the hook's own reason, so the page must not show it a second time.
+        hook.update(state=STATE_OUTSIDE, state_reason=entry["kind_reason"], cannot_switch_reason=NO_SWITCH)
         return hook
     if not registered:
-        reason = entry["kind_reason"] if entry["kind"] == KIND_NOT_CONNECTED else (
-            "This hook should be connected in settings.json and is not, so it is not running.")
-        hook.update(state=STATE_NOT_CONNECTED, state_reason=reason)
+        if entry["kind"] == KIND_NOT_CONNECTED:
+            hook.update(state=STATE_NOT_CONNECTED, state_reason=entry["kind_reason"], cannot_switch_reason=NO_SWITCH)
+        else:
+            hook.update(state=STATE_NOT_CONNECTED,
+                        state_reason="This hook should be connected in settings.json and is not, so it is not running.")
         return hook
     problem = _working_problem(regs, settings, hooks_dir, launcher_problem, probe)
     if problem:

@@ -751,4 +751,9 @@ def _():
     raise Skip("no way to make block_counts raise from outside; covered by reading hook_state/server only")
 
 if __name__ == "__main__":
-    kit.finish(kit.main("server"), os.path.abspath(__file__))
+    _rc = kit.main("server")
+    if _rc == 0 and kit.SERVER_PATH == kit.DEFAULT_SERVER:
+        # A green run against the real server records the receipt; an override run never does.
+        subprocess.run([sys.executable, "-I", "hooks/lib/write-test-marker.py", os.path.abspath(__file__)],
+                       cwd=kit.MARKER_ROOT, check=True)
+    sys.exit(_rc)

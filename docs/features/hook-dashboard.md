@@ -402,6 +402,9 @@ respecting reduced motion. Catalog and API text goes in with `textContent`, neve
   example as a short exchange, what you lose while it is off, and the one-time way past it.
 - Off hooks show when they return ("Back on at 6:40 PM"). `keep` hooks get a "Keep off" choice.
 - A hook that cannot be switched shows why instead of a switch.
+- A hook that is not working shows why, and no switch, even when it could otherwise be switched: a flip
+  would write a note, but "not working" outranks "off", so the switch would spring back with no message
+  (added 2026-12-19 after Task 8, Mark's decision).
 - Refresh: it re-reads the state when the window regains focus, after every flip, and when the nearest
   timer runs out. No polling beyond the 2-minute count check above, so the 30-minute stop still works.
 - If a flip fails, the switch goes back and the page says why. If the server has stopped, it says how
@@ -444,7 +447,7 @@ Hooks load from `~/.claude`, so nothing here is live until the branch is merged 
 - [x] Task 5 — refusal counter and server, with suites
   - `hook_state.py` added beside `server.py` (pure state, no HTTP). An unexpected exception answers 500 `internal_error`, a code the table does not list. `server.py` is 523 lines: the test kit copies four named files, so splitting it needs a kit edit.
 - [x] Task 6 — the page and `/hook-dashboard`
-  - Tests run the page in headless Chrome (`page_browser.test.py`, over `--remote-debugging-pipe`) and skip by name when Chrome is absent. Beyond the spec they also require 4.5:1 text contrast, a distinct name for every switch, and an error message that survives the refresh after a failed flip. A hook with no switch shows its state reason and the server's "This hook has no switch. …" sentence, which repeat each other; left as is for task 8 to judge on screen.
+  - Tests run the page in headless Chrome (`page_browser.test.py`, over `--remote-debugging-pipe`) and skip by name when Chrome is absent. Beyond the spec they also require 4.5:1 text contrast, a distinct name for every switch, and an error message that survives the refresh after a failed flip. A hook with no switch shows its state reason and the server's "This hook has no switch. …" sentence, which repeat each other; left as is for task 8 to judge on screen. Judged and fixed after Task 8: a hook run by another app, or a script nothing registers, now gets just "This hook has no switch.", since its state reason already says why.
 - [x] Task 7 — ADR 0057, `rules/gates.md` bullet, `hooks/README.md` correction
   - README fixes, each checked against `settings.json`: `scan-secrets.sh` is registered, so three hooks are not installed, not four; the list of registered hooks was missing six hooks (`worktree-guard`, `secret-command-guard`, `hook-exec-pr-guard`, `scan-secrets`, `git-quiet-toggle`, `create-worktree`) and the `Stop` event; no `rtk` entry is in `settings.json`. Still open and not touched here: no `<name>.test.sh` exists beside the three hooks that are still not installed, so "exist and pass their suites" (README line 3, and the "Dormant hooks" bullet in `rules/gates.md`) may be wrong; README lines 81 and 367 still mention an `rtk` hook.
 - [x] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken six ways on purpose, what actually appears on screen recorded
@@ -465,10 +468,12 @@ Measured 2026-12-19 at `b93aa42`: bash 3.2.57, Python 3.9.6 and 3.14.6, Claude C
   - A hook marked "not working" still shows a checked, usable switch.
   - After a keyboard flip, focus drops to the page body.
   - The "could not be written" message sits at the top of the page, off screen when scrolled down.
+  - All four fixed after Task 8 (Mark's decision): each reason shows once; a not-working hook shows no switch and says it is hidden until the problem is fixed; focus returns to the control used, or to that hook's switch; the message lives in the sticky toolbar. Each has a test that the test worker ran red against a `d3eaba7` snapshot on both Pythons, and that passes now (`hook_state.test.py`, `page_browser.test.py`, new `page_browser_controls.test.py`).
 - **Launcher broken six ways — the alarm reaches the screen every time.** Real `claude` sessions in a private tmux, with a canary message and three control runs to prove the capture works. The screen shows "SessionStart:startup says: …", naming whether the switchable hooks are blocking or not running, with `cd ~/.claude && git checkout -- hooks/run-hook.sh` in full. Only `systemMessage` appears; `additionalContext` never does. What else appears:
   - Syntax error: Claude Code's own "SessionStart:startup hook failed" notice; the test prompt and the one custom slash command tried were both refused ("UserPromptSubmit operation blocked by hook"); built-in `/help` still worked. Starting with `--settings '{"disableAllHooks": true}'` gives a working session.
   - Missing or not executable: Claude Code adds its own "hook failed" notice; prompts are answered.
   - Empty, or skipping everything: no notice from Claude Code; prompts are answered.
   - **Hangs: no warning at all for about 10 minutes.** Claude Code holds back every start-up message, the alarm included, until the hung hook reaches its 600 s limit; the first prompt was answered about 631 s after start.
-  - The empty-file alarm says "could not start", but Claude Code ran the empty file and got exit 0; "not running" is right, the stated reason is not.
-  - The Recovery paragraph's "slash commands included" held for the one custom command tried, not for built-in `/help`.
+  - The empty-file alarm says "could not start", but Claude Code ran the empty file and got exit 0; "not running" is right, the stated reason is not. Fixed after Task 8: the reason now reads "could not be started in a test run", for an empty, missing or non-executable launcher alike.
+  - The Recovery paragraph's "slash commands included" held for the one custom command tried, not for built-in `/help`. Corrected in the Recovery paragraph.
+- **After the fixes (staged tree on top of `d3eaba7`):** every dashboard suite, both `verify-hook-wiring` suites and `write-test-marker.test.py` were run on 3.9.6 and 3.14.6. All pass except `write-test-marker.test.py`'s two `panes/` "wired" checks, which also fail on `main`. No stray Chrome or server processes were left behind.

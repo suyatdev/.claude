@@ -540,6 +540,8 @@ REPAIR_STEPS = ("cd ~/.claude && git checkout -- hooks/run-hook.sh", "claude --s
 EFFECT_WORDS = {"blocks": "Blocks", "asks": "Asks first", "reminds": "Reminds", "works-quietly": "Works quietly"}
 OFF_STATES = ("off", "kept-off")
 FRESH_MESSAGE = "MESSAGE-FROM-THE-SERVER-1234"
+NO_SWITCH = "This hook has no switch."  # what the API says for a hook with no switch; its own reason is shown once, elsewhere
+SWITCH_HIDDEN = "The switch for this hook is hidden until the problem above is fixed."  # a not-working hook with a live switch
 ARTICLES = "#hook-list article[data-hook-id]"
 
 
