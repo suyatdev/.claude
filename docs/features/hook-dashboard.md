@@ -440,6 +440,27 @@ Hooks load from `~/.claude`, so nothing here is live until the branch is merged 
   - Tests run the page in headless Chrome (`page_browser.test.py`, over `--remote-debugging-pipe`) and skip by name when Chrome is absent. Beyond the spec they also require 4.5:1 text contrast, a distinct name for every switch, and an error message that survives the refresh after a failed flip. A hook with no switch shows its state reason and the server's "This hook has no switch. …" sentence, which repeat each other; left as is for task 8 to judge on screen.
 - [x] Task 7 — ADR 0057, `rules/gates.md` bullet, `hooks/README.md` correction
   - README fixes, each checked against `settings.json`: `scan-secrets.sh` is registered, so three hooks are not installed, not four; the list of registered hooks was missing six hooks (`worktree-guard`, `secret-command-guard`, `hook-exec-pr-guard`, `scan-secrets`, `git-quiet-toggle`, `create-worktree`) and the `Stop` event; no `rtk` entry is in `settings.json`. Still open and not touched here: no `<name>.test.sh` exists beside the three hooks that are still not installed, so "exist and pass their suites" (README line 3, and the "Dormant hooks" bullet in `rules/gates.md`) may be wrong; README lines 81 and 367 still mention an `rtk` hook.
-- [ ] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken six ways on purpose, what actually appears on screen recorded
+- [x] Task 8 — real browser check, every hook suite, launcher cost measured, launcher broken six ways on purpose, what actually appears on screen recorded
+  - Run 2026-12-19 against HEAD `b93aa42`, every check on a `git archive` copy with a fake `HOME`, so nothing under `~/.claude` changed (file hashes before and after match). Results and open issues are under Verification.
 
 ## Verification
+
+Measured 2026-12-19 at `b93aa42`: bash 3.2.57, Python 3.9.6 and 3.14.6, Claude Code 2.1.353, Chrome 159.0.8154.110.
+
+- **Launcher cost — measured.** 1,200 interleaved rounds × 2 seeds, every run's exit code checked, load average 3–5 (not an idle machine, so trust the differences more than the absolute times). Median extra time from routing: 2.29 ms on a script that only exits (95% CI 2.24–2.34), 2.19 ms on `git-guard` (1.90–2.47), about 3.6% of its 60 ms. A switched-off guard takes about 8.4 ms in total, 44 ms less than a refused one. An expired note that nobody cleared costs about 3 ms on every call.
+- **Every hook suite — 53 of 56 pass on both Pythons**, the same three fail in both passes:
+  - `hooks/lib/write-test-marker.test.py` — **new on this branch**: its "wired" check wants the literal `hooks/lib/write-test-marker.py` in each suite file, and `block_counts.test.py`, `hook_state.test.py` and `server.test.py` make that call from their test kits instead. Its two `panes/` failures also fail on `main`.
+  - `hooks/install-layer2.test.sh` (2 failed) and `hooks/reference-transaction.test.sh` (55 failed) — not touched by this branch, and they fail the same way on a copy of `main` (`git init` aborted by the reference-transaction hook).
+  - `page_browser.test.py` ran in real headless Chrome in both passes: 39 passed.
+- **Real browser — steps pass; four rough edges.** Timer, keep, all-off, turning back on, refused write, 409 behind the page's back, stopped server, and a not-working launcher all show and write what the contracts say. A 390 px window could not be made in the real browser (the headless suite covers it). Open:
+  - The reason shows twice for a hook run by another app and for a script that is not installed: `hook_state.py:210` adds "This hook has no switch." in front of the reason the page already shows. That is the question left from Task 6.
+  - A hook marked "not working" still shows a checked, usable switch.
+  - After a keyboard flip, focus drops to the page body.
+  - The "could not be written" message sits at the top of the page, off screen when scrolled down.
+- **Launcher broken six ways — the alarm reaches the screen every time.** Real `claude` sessions in a private tmux, with a canary message and three control runs to prove the capture works. The screen shows "SessionStart:startup says: …", naming whether the switchable hooks are blocking or not running, with `cd ~/.claude && git checkout -- hooks/run-hook.sh` in full. Only `systemMessage` appears; `additionalContext` never does. What else appears:
+  - Syntax error: Claude Code's own "SessionStart:startup hook failed" notice; the test prompt and the one custom slash command tried were both refused ("UserPromptSubmit operation blocked by hook"); built-in `/help` still worked. Starting with `--settings '{"disableAllHooks": true}'` gives a working session.
+  - Missing or not executable: Claude Code adds its own "hook failed" notice; prompts are answered.
+  - Empty, or skipping everything: no notice from Claude Code; prompts are answered.
+  - **Hangs: no warning at all for about 10 minutes.** Claude Code holds back every start-up message, the alarm included, until the hung hook reaches its 600 s limit; the first prompt was answered about 631 s after start.
+  - The empty-file alarm says "could not start", but Claude Code ran the empty file and got exit 0; "not running" is right, the stated reason is not.
+  - The Recovery paragraph's "slash commands included" held for the one custom command tried, not for built-in `/help`.
