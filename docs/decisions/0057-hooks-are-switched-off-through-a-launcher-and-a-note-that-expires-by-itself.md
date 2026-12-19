@@ -102,9 +102,9 @@ Also rejected, and recorded on the card under "Not doing":
   warns Mark on screen when the answer is wrong, so a broken launcher is reported at the next session
   start, not at the moment it breaks.
 - **A syntax error in the launcher blocks everything.** Bash exits 2 on a syntax error, and Claude
-  Code reads exit 2 as "block", so every command, edit and prompt is refused, slash commands
-  included. Measured 2026-12-18: a two-line script containing `if then` run with `/bin/bash` 3.2.57
-  exited 2. Repair, in Mark's own terminal: `cd ~/.claude && git checkout -- hooks/run-hook.sh`. If
+  Code reads exit 2 as "block", so every command, edit and prompt is refused, and so are custom
+  slash commands; built-in ones such as `/help` still work. Measured 2026-12-18: a two-line script
+  containing `if then` run with `/bin/bash` 3.2.57 exited 2. Repair, in Mark's own terminal: `cd ~/.claude && git checkout -- hooks/run-hook.sh`. If
   the committed copy is the broken one, start one session with no hooks,
   `claude --settings '{"disableAllHooks": true}'`, and repair it there. The page and the alarm's
   message give both commands; the guide describes them in words. (The `disableAllHooks` step is the

@@ -166,7 +166,7 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
 
   <details id="repair">
     <summary>If every command, edit and prompt in Claude Code is suddenly refused</summary>
-    <p>The program that starts the hooks (<code>run-hook.sh</code>) may have a typo in it. Claude Code reads that as &ldquo;refuse everything&rdquo;, including slash commands. Fix it in your own terminal, in this order.</p>
+    <p>The program that starts the hooks (<code>run-hook.sh</code>) may have a typo in it. Claude Code reads that as &ldquo;refuse everything&rdquo;, including custom slash commands (built-in ones such as <code>/help</code> still work). Fix it in your own terminal, in this order.</p>
     <p><strong>Step 1.</strong> Put the saved copy back. Use this first:</p>
     <code>cd ~/.claude &amp;&amp; git checkout -- hooks/run-hook.sh</code>
     <p><strong>Step 2.</strong> If the broken copy is the saved one, start one session with every hook turned off, and have Claude repair the file there:</p>

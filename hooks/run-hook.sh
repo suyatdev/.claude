@@ -15,7 +15,8 @@
 # The run path (no note at all) uses builtins only and starts no extra process.
 #
 # RECOVERY. A syntax error in this file makes bash exit 2, which Claude Code reads as "block", so every
-# command, edit and prompt is refused, slash commands included. In your own terminal:
+# command, edit and prompt is refused, and so are custom slash commands (built-in ones such as /help
+# still work). In your own terminal:
 #   1. cd ~/.claude && git checkout -- hooks/run-hook.sh
 #   2. If the committed copy is the broken one, start one session with no hooks and repair it there:
 #        claude --settings '{"disableAllHooks": true}'
