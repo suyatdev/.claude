@@ -5,7 +5,8 @@
   broken. Neither half holds any more. Every other decision in 0057 stands. **Not live and not merged:** hooks
   load from `~/.claude`, so nothing described here runs until `feat/hook-switch-visibility` is merged and pulled
   there. The real-session checks (start message, status line, one look-up, an idle chat, a cancelled redraw) are
-  Task 6 of the card and have not been done.
+  Task 6 of the card. They passed on 2026-12-20, on copies of the branch; the card's Verification section has the
+  results.
 - **Context:** `hooks/run-hook.sh` (the skip record), `hooks/lib/skip_log.py` (new), `hooks/dashboard/server.py`
   and `index.html` (the `skips` field, the page, the clean-up), `hooks/dashboard/switch_status.py` (new),
   `hooks/dashboard/hook_state.py` (an optional time limit), `statusline-command.sh` and `settings.json`
@@ -105,11 +106,12 @@ The full table, with its timings and what each was measured on, is on the card u
 - **With `disableAllHooks` true, Claude Code turns the status line off too.** Mark then sees no bar, not a
   warning (per the card, from the Claude Code docs and one run through `--settings`).
 - **Each redraw takes longer.** The card measured 105 ms before and 144 ms with a trial helper (medians of 30
-  alternating runs, 2026-12-19, load average 2 to 4). The built helper's cost is a Task 6 check, not yet done.
+  alternating runs, 2026-12-19, load average 2 to 4). The built helper adds 42.0 ms with no note and 41.4 ms with
+  one (Task 6, medians of 30 pairs, 2026-12-20, load average 6).
 - **A hung launcher is stopped by the helper after 1 second.** If Claude Code killed the helper outright with no
   warning, the launcher it started would stay behind (the card tried it on the trial helper, 3 of 3). Claude Code 2.1.353 sends
   SIGTERM about 1.5 seconds first. Its docs do not promise that, so a later version could bring the problem back.
-  The real-chat check of this is Task 6.
+  In the real-chat check (Task 6), 13 cancelled redraws left nothing running.
 - **The start message reads notes only.** If a hook is not routed through the launcher, its note does nothing,
   yet the message would say it is off. The dashboard and the status line check the routing.
 - **Old skip files stay until the dashboard starts.** A line is deleted at the first start after it is 30 to 60

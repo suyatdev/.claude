@@ -125,6 +125,9 @@ should_skip() {
 # the result and discards stderr, so nothing here can change the exit code or print.
 record_skip() {
   local ids tabs skips log
+  # A closed stdin leaves descriptor 0 free, so the pipe of the $(...) below takes it and jq then waits on its
+  # own output forever. Pointing 0 at /dev/null keeps it occupied; any open stdin is left as it is.
+  [ -e /dev/fd/0 ] || exec </dev/null
   ids=$("$JQ_BIN" -rs "$JQ_PROGRAM") || ids=""
   cat >/dev/null # jq stops reading at an early error; this reads what it left, so the sender gets no broken pipe
   # Belt and braces: whatever jq printed, only a line of three safe fields may reach the file.

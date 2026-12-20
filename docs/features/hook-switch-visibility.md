@@ -557,3 +557,10 @@ Task 6, 2026-12-20, on commit 0d8a141. "Before" is `origin/main`. Everything pas
   helper does not depend on it: it stopped its launcher before Claude Code's kill came.
 - A helper whose chat has gone ends with `unexpected error` in place of its answer, because nobody is reading
   any more. Nothing shows on the bar.
+- **Review, 2026-12-20:** the observability judge gave risk low, confidence high, no dimension failed, on 001ba10.
+  Two findings were fixed after it: the launcher hung when a switched-off hook was started with its input closed
+  (`origin/main` exits at once), and ADR 0058 still said Task 6 had not been done.
+- Open, left for later. Each affects only the skip counts; no check is blocked or wrongly skipped:
+  - If a line was cut off halfway, the next good line joins it. Both are lost and count as one `unreadable` line.
+  - A line for a hook that has since left `switch-rules.conf` counts as `unreadable`, so the page calls it damaged.
+  - On a full disk the line is lost with no message (the judge's trial, with a file size limit of 0).

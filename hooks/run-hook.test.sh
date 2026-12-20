@@ -738,6 +738,37 @@ nowrite_case "the log path is a link to nothing" nw_log_dangling nw_log_dangling
 nowrite_case "the log path is a named pipe" nw_log_fifo nw_log_fifo_ok
 nowrite_case "the log path is a folder" nw_log_dir nw_log_dir_ok
 
+# --- a switched-off hook started with no readable input: stdin closed, or /dev/null
+# A closed stdin once hung the launcher for good: the command substitution's pipe took descriptor 0, so
+# jq read its own output. The launcher runs in its own process group (job control) so a hang is killed
+# whole -- the launcher and its jq -- and a red run can never block the suite or leave a process behind.
+# Sets RC (124 when the launcher has not finished in 5 seconds).
+run_stdin_case() { # closed|devnull, hook script
+  local mode=$1 hook=$2 gp n=0
+  set -m
+  if [ "$mode" = closed ]; then
+    LC_ALL=C PATH="$TMP/bin:$ORIG_PATH" "$L" "$hook" <&- >"$TMP/out" 2>"$TMP/err" &
+  else
+    LC_ALL=C PATH="$TMP/bin:$ORIG_PATH" "$L" "$hook" </dev/null >"$TMP/out" 2>"$TMP/err" &
+  fi
+  gp=$!
+  set +m
+  while kill -0 "$gp" 2>/dev/null; do
+    n=$((n+1))
+    if [ "$n" -gt "$SKIP_DEADLINE_TENTHS" ]; then kill -9 -- "-$gp" 2>/dev/null; kill -9 "$gp" 2>/dev/null; wait "$gp" 2>/dev/null; RC=124; return; fi
+    sleep 0.1
+  done
+  wait "$gp"; RC=$?
+}
+mk_skip_env sk-nostdin
+for mode in closed devnull; do
+  rm -rf "$SK"; run_stdin_case "$mode" "$FIX/t-hook.sh"
+  one_line_is "stdin $mode: a switched-off hook exits 0 in 5 seconds, silent, one line with - IDs" "$FAKE_NOW${TAB}t-hook${TAB}own${TAB}$NO_IDS"
+done
+# the same launcher, input that does exist, so the two cases above cannot pass for an unrelated reason
+rm -rf "$SK"; RL_STDIN="$TMP/good.json" run_launcher "$L" "$FIX/t-hook.sh"
+one_line_is "stdin closed control: the same hook with a real input file records its IDs" "$FAKE_NOW${TAB}t-hook${TAB}own${TAB}$GOOD_IDS"
+
 # --- the log number, and the clock reading used for the decision
 mk_skip_env sk-num
 for pair in "1765000000 680" "1814399999 699" "1814400000 700" "0 0"; do
