@@ -29,10 +29,11 @@ returned true and `statusline-command.sh` printed `git-guard: on`. It knows abou
 - **Mark, 2026-10-29** (`docs/features/statusline-quiet-indicator.md`): the status line shows both
   `git-guard: on` and `git-guard: quiet`, so that quiet being off does not look like a missing segment. Neither
   text is dropped or renamed here.
-- Everything else below is Claude's pick. Four that Mark will notice and may overrule: the bar says
-  `git-guard: not running` when git-guard is broken rather than switched off; each redraw of the bar takes
-  about 40 ms longer; the all-off text adds "then 1 stays off" when a hook will stay off after it; old skip
-  files are deleted only when the dashboard is started.
+- Everything else below is Claude's pick. Five that Mark will notice and may overrule: the bar says
+  `git-guard: may not be running` when git-guard is broken rather than switched off; it says
+  `all switchable hooks: may not be running` when the launcher is broken; each redraw of the bar takes about
+  40 ms longer; the all-off text adds "then 1 stays off" when a hook will stay off after it; old skip files are
+  deleted only when the dashboard is started.
 
 ### Approaches considered
 
@@ -245,6 +246,7 @@ every chat on the Mac. The first row that applies wins:
 | State | Text |
 |---|---|
 | The helper below fails | `hook switches: unknown` |
+| The dashboard shows every hook it can switch as not working, as when the launcher is broken | `all switchable hooks: may not be running` |
 | No hook is off | No segment |
 | The all-off note is valid, and some hooks will stay off after it ends | `all switchable hooks off until 4:10 PM, then 1 stays off` (or `then 2 stay off`) |
 | The all-off note is valid | `all switchable hooks off until 4:10 PM` |
@@ -257,11 +259,13 @@ every chat on the Mac. The first row that applies wins:
 - The hooks that "stay off" are those kept off, and those whose own timer ends later than all-off does.
 - **`git-guard: on` and `git-guard: quiet` are shown only when the dashboard's own check finds git-guard on:**
   it is connected in `settings.json`, hooks are not disabled there, the launcher and `git-guard.sh` are there
-  and can start, the launcher passes its self-check, and no note counts. This replaces one rule in
+  and executable, the launcher passes its self-check, and no note counts. This replaces one rule in
   `docs/features/statusline-quiet-indicator.md`: "`git-guard: on` otherwise".
-- If git-guard is not running for any reason other than a switch, the bar says `git-guard: not running`, in the
-  same amber, so a broken guard is not shown by a missing segment alone. While it is switched off, or the
-  state is unknown, the git-guard segment is left out and the segment above speaks for it.
+- If that check fails for any reason other than a switch, the bar says `git-guard: may not be running`, in the
+  same amber, so a broken guard is not shown by a missing segment alone. It says "may" because the check also
+  fails when only the self-check script, `hooks/lib/launcher-check.sh`, is missing and the launcher still works
+  (tried). While git-guard is switched off, or the state is unknown, the git-guard segment is left out and the
+  segment above speaks for it.
 - Times are local, 12-hour. A note lasts at most 8 hours and 1 minute, so no date is needed.
 - Width is declared with the text, as for the other segments.
 - `settings.json` gains `"refreshInterval": 60` under `statusLine`. Without it the bar updates only on
@@ -280,14 +284,24 @@ rules of its own.
   cannot be read the launcher runs every hook, so no hook is off and the helper still succeeds.
 - **Output:** exactly two lines of plain ASCII. Line 1 is `running`, `switched-off` or `not-running`, for
   git-guard. Line 2 is the segment text, or empty.
-- **Exit code:** 0 with both lines, or 1 with nothing printed, for any error such as an unreadable
-  `settings.json`.
+- **Exit code:** 0 with both lines, or 1 with nothing on stdout, for any error such as an unreadable
+  `settings.json`. On an error it prints one line on stderr that names the cause and quotes no file:
+  `switch_status.py: cannot read settings.json`, the same for `hooks/catalog.json`, or
+  `switch_status.py: unexpected error (KeyError)`, with the error's type only. The shell lets stderr through.
+  `claude --debug` logs a status line script's stderr (same docs page as above), and running the call above in
+  Terminal shows it too.
+- **When told to stop,** it carries on to its normal end, 2 to 3 seconds at most. Claude Code cancels a status
+  line script that is still running when the next update arrives (same docs page), and `hook_state.py` starts
+  the launcher in a session of its own. So a helper that died at once would leave a hung launcher running: 3
+  trials of 3 without this, 0 of 3 with it. Before it starts the launcher, the helper sets an empty handler for
+  SIGTERM, SIGINT and SIGHUP. Ignoring them with `SIG_IGN` is wrong, because the launcher would inherit that
+  (tried). The code in `hook_state.py` does not change, so the dashboard behaves as before.
 
 | What the shell gets | Switch segment | git-guard segment |
 |---|---|---|
 | Exit 0 and `running` | Line 2, unless empty | `git-guard: on` or `git-guard: quiet`, by today's rules |
 | Exit 0 and `switched-off` | Line 2 | None |
-| Exit 0 and `not-running` | Line 2, unless empty | `git-guard: not running` |
+| Exit 0 and `not-running` | Line 2, unless empty | `git-guard: may not be running` |
 | Any other exit code, or any other first line | `hook switches: unknown` | None |
 
 The shell strips control characters from line 2, as it does for every other value, and counts its width after
@@ -297,17 +311,18 @@ that.
 2026-12-19, load average 2 to 4). At one render a minute, 30 open chats would spend about 4 seconds a minute in
 all. An expired note that nobody deleted costs nothing extra, because the helper runs with or without notes.
 The `pycache_prefix` option matters: without it the system Python recompiles its own modules at every start, and
-the helper takes 83 ms instead of 40. A launcher that hangs is stopped after 2 seconds, so the bar comes 2 to 3
-seconds late and says `git-guard: not running` (tried).
+the helper takes 83 ms instead of 40. A launcher that hangs is stopped after 2 seconds, so the warning comes 2 to
+3 seconds late (tried). In a busy chat it may not come at all: while updates arrive faster than that, each run is
+cancelled before it answers, and the bar may keep its last text.
 
 **Where the code goes.** `statusline-command.sh` is 857 lines, already over the 800-line limit, so it gains only
 the call and the reading of the answer, 11 lines in the trial. Every rule is in the helper. Splitting that file
-is not part of this card. Two of its comments become wrong and are corrected: "Shown in both states", and "at
-most nine" segments, which becomes ten.
+is not part of this card. Three of its comments become wrong and are corrected: "Shown in both states"; "at most
+nine" segments, which becomes ten; and that a segment is left out when "its state can't be read".
 
 ```gherkin
 Scenario: The status line stops claiming git-guard is on
-  Given git-guard's own note is valid until 4:10 PM
+  Given git-guard's own note is valid until 4:10 PM, once with quiet mode on for the chat and once with it off
   When the status line is drawn
   Then it shows "git-guard: off until 4:10 PM" and not "git-guard: on" or "git-guard: quiet"
 
@@ -316,31 +331,68 @@ Scenario: An expired note
   Then no switch segment is shown and "git-guard: on" is
 
 Scenario Outline: The state cannot be read
-  Given <fault>
+  Given <fault>, once with quiet mode on for the chat and once with it off
   Then it shows "hook switches: unknown" and no git-guard segment
   Examples: the helper file is missing | settings.json is not valid JSON | a helper that exits 0 and prints "maybe"
 
+Scenario: The reason for "unknown" can be found
+  Given settings.json is not valid JSON and contains "CANARY-9"
+  When the status line script runs
+  Then its stderr is the one line "switch_status.py: cannot read settings.json"
+
 Scenario Outline: A broken git-guard is not called on
-  Given no switch note and <fault>
-  Then it shows "git-guard: not running", and neither "git-guard: on" nor "git-guard: quiet"
+  Given no switch note and <fault>, once with quiet mode on for the chat and once with it off
+  Then it shows "git-guard: may not be running", and neither "git-guard: on" nor "git-guard: quiet"
   Examples: run-hook.sh is not executable | run-hook.sh is empty | run-hook.sh has a syntax error | git-guard.sh is missing | git-guard is not in settings.json | settings.json has disableAllHooks true
 
-Scenario: All-off does not hide a hook that stays off
-  Given all-off is valid until 4:10 PM, doc-guard is kept off, and git-guard's own timer ends at 3:00 PM
-  Then it shows "all switchable hooks off until 4:10 PM, then 1 stays off"
+Scenario Outline: A broken launcher is not only git-guard's problem
+  Given doc-guard is kept off and <fault>
+  Then it shows "<segment>" and "git-guard: may not be running"
+  Examples:
+    | fault                           | segment                                  |
+    | run-hook.sh is not executable   | all switchable hooks: may not be running |
+    | run-hook.sh hangs               | all switchable hooks: may not be running |
+    | only git-guard.sh is missing    | doc-guard: kept off                      |
 
-Scenario Outline: Several hooks off
+Scenario Outline: A cancelled redraw leaves nothing running
+  Given run-hook.sh hangs and a redraw is waiting for it
+  When SIGTERM is sent to <target>
+  Then within 5 seconds neither the helper nor the launcher it started is running
+  Examples: the helper | the status line script and its whole process group
+
+Scenario Outline: All-off does not hide a hook that stays off
+  Given all-off is valid until 4:10 PM and <other notes>
+  Then the switch segment is exactly "<segment>"
+  Examples:
+    | other notes                                                  | segment                                                  |
+    | none                                                         | all switchable hooks off until 4:10 PM                   |
+    | doc-guard kept off, git-guard's own timer ends at 3:00 PM    | all switchable hooks off until 4:10 PM, then 1 stays off |
+    | doc-guard's own timer ends at 5:00 PM                        | all switchable hooks off until 4:10 PM, then 1 stays off |
+    | doc-guard kept off, git-guard's own timer ends at 5:00 PM    | all switchable hooks off until 4:10 PM, then 2 stay off  |
+
+Scenario Outline: One or several hooks off
   Given <notes>
   Then it shows "<segment>", and <git-guard segment>
   Examples:
     | notes                                                              | segment                        | git-guard segment    |
+    | doc-guard kept off                                                 | doc-guard: kept off            | "git-guard: on"      |
     | doc-guard kept off, git-guard until 4:10 PM, judge-guard until 5 PM | 3 hooks off, next back 4:10 PM | no git-guard segment |
     | doc-guard and judge-guard kept off                                 | 2 hooks kept off               | "git-guard: on"      |
+
+Scenario: The rules file cannot be read
+  Given git-guard has a valid note and switch-rules.conf is missing
+  Then no switch segment is shown and "git-guard: on" is
+
+Scenario: The declared width matches the text
+  Given a bar with a switch segment, W visible characters long in all
+  Then it is one line when COLUMNS is W + 2, and two lines when COLUMNS is W + 1
 
 Scenario: A note that does nothing
   Given doc-guard has a "keep" note but settings.json runs it without the launcher
   Then no switch segment is shown and "git-guard: on" is
 ```
+
+The `disableAllHooks` example tests the script alone. In a real chat there would be no bar (see Known limits).
 
 ### Contract 4 — the start message
 
@@ -385,9 +437,14 @@ Scenario: Nothing off
   dashboard does say the record could not be read. If the launcher only lacks permission to write, nothing says so.
 - The notes and the log are plain files that Claude could edit. This is a reminder, not a boundary. The
   launcher checks the log path just before it writes, so a file swapped in between is not caught.
-- `git-guard: on` means the dashboard's own check found nothing wrong. The bar cannot see hooks turned off
-  outside `~/.claude/settings.json`, for example with `claude --settings`, or a git-guard that starts but
-  judges wrongly. Only git-guard's own tests can show that.
+- `git-guard: on` means the dashboard's own check found nothing wrong. That check does not look at which event
+  git-guard is connected to, or inside `git-guard.sh`. Connected only to `PostToolUse` on `Write`, or with a
+  syntax error in `git-guard.sh`, it still showed as on (both tried). Whether git-guard judges rightly, only its
+  own tests can show.
+- When `disableAllHooks` is true, in `settings.json` or through `claude --settings`, Claude Code turns the status
+  line off too (code.claude.com/docs/en/statusline.md). Mark then sees no bar at all, not a warning.
+- If the helper is killed outright (SIGKILL), a hung launcher it started stays behind (tried, 3 of 3). The docs
+  page does not say how Claude Code stops a cancelled script, so Task 6 finds out.
 - The start message reads notes only. If a hook is not routed through the launcher its note does nothing, yet
   the message would say it is off. The dashboard and the status line check routing.
 - The `settings.json` change means the next pull into `~/.claude` is refused while Mark's own settings are
@@ -407,18 +464,32 @@ such suites, so run them by hand before each commit that touches their code.
   clean-up, the page (Contract 2)
   - `page_browser.test.py` is at 799 lines and `server.test.py` at 759, so new cases go in two new suites:
     `hooks/dashboard/page_skips.test.py` for the browser and `hooks/dashboard/server_skips.test.py`.
+  - The header of `hooks/dashboard/server.py` says it "writes only the switch notes" and "one log line per flip".
+    It now deletes old skip files too.
 - [ ] Task 3 — the status line segment, its helper and `refreshInterval` (Contract 3):
   `hooks/dashboard/switch_status.py` with `hooks/dashboard/switch_status.test.py`, and the call in
   `statusline-command.sh`
   - `statusline-command.test.sh` is at 1176 lines, so new cases go in `statusline-command.switches.test.sh`.
-    The existing suite passed 134 of 134, unchanged, against a trial status line, and must still do so.
+  - Both suites run a copy of the script from a throwaway folder, beside copies of `settings.json` and of `hooks/`
+    without `state/`. Today the existing suite runs the script in its own checkout, so the helper would judge the
+    real switch notes there: with a git-guard note in place, 13 of its 134 cases failed against a trial status
+    line. Run from a copy, with the same note still in the checkout, all 134 passed. Only its setup changes.
+  - `statusline-command.falsify.py` runs that suite in a folder that holds only the script and the suite, so it
+    must copy `settings.json` and `hooks/` there too. In such a folder 3 of the 134 cases already fail today,
+    because they need `hooks/git-quiet-toggle.sh`.
+  - The headers of `hook_state.py` and `hook_switches.py` name who uses them, and gain the status line.
 - [ ] Task 4 — the start message (Contract 4) and the header comment on output form, with cases in
   `hooks/verify-hook-wiring.launcher.test.sh` (591 lines today)
 - [ ] Task 5 — docs: an ADR that extends 0057, the catalog and rebuilt guide, `hooks/README.md` with the
   look-up steps, the `rules/gates.md` hook-switch bullet, the README Roadmap
-  - Sentences that become false: in `hooks/catalog.json` under `verify-hook-wiring`, "Every other finding is
-    plain text that Claude sees but you do not", and "It is plain text, so it does not appear on your screen" in
-    the example "One hook is kept off"; in `hooks/README.md`, "Every other finding is still a plain line".
+  - Sentences that become false or incomplete, beside the file headers named in the tasks above:
+    - `hooks/catalog.json`, under `verify-hook-wiring`: "When the launcher is broken, or all-off is on, it shows a
+      message on your screen"; "Every other finding is plain text that Claude sees but you do not"; and, in the
+      example "One hook is kept off", "It is plain text, so it does not appear on your screen".
+    - `hooks/README.md`: "it reads and throws away the input, prints nothing and exits 0"; "When the launcher is
+      broken or untested, or the all-off note is valid, its output is one JSON object"; "Every other finding is
+      still a plain line".
+    - `README.md`: the `statusline-command.sh` row, which names only one test suite.
   - The two older cards whose rules change, `hook-dashboard.md` and `statusline-quiet-indicator.md`, each get a
     line that points here.
 - [ ] Task 6 — verify:
@@ -431,6 +502,9 @@ such suites, so run them by hand before each commit that touches their code.
   - in a real session, the start message, the status line and one look-up from call ID to command
   - in a real chat left idle, switch a hook off on the page: the bar changes within 2 minutes. This is the only
     proof that the installed Claude Code honours `refreshInterval`.
+  - in a throwaway chat, use a slow status line script that starts a slow program, and have both write down any
+    signal they get when Claude Code cancels the run. If the program dies without writing one, it was killed
+    outright. The helper could not clean up after a hung launcher then, and the point goes back to planning.
 
 ## Verification
 
