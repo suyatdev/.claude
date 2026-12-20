@@ -269,8 +269,9 @@ every chat on the Mac. The first row that applies wins:
 - Times are local, 12-hour. A note lasts at most 8 hours and 1 minute, so no date is needed.
 - Width is declared with the text, as for the other segments.
 - `settings.json` gains `"refreshInterval": 60` under `statusLine`. Without it the bar updates only on
-  activity (code.claude.com/docs/en/statusline.md), so an idle chat would not show a flip. Searching the
-  installed program (2.1.353) did not settle whether it knows the setting, so Task 6 tries it in an idle chat.
+  activity (code.claude.com/docs/en/statusline.md), so an idle chat would not show a flip. Claude Code 2.1.353
+  honours it: with a value of 4, an idle chat ran the script every 4 seconds for 24 seconds, and a chat without
+  it ran the script twice at the start and then not again (measured 2026-12-19). Task 6 tries the real value, 60.
 
 **The helper** is `hooks/dashboard/switch_status.py`. It sits beside `hook_state.py` and asks that file's
 `build()`, unchanged, so the bar and the dashboard answer by the same check and the status line gains no switch
@@ -290,12 +291,19 @@ rules of its own.
   `switch_status.py: unexpected error (KeyError)`, with the error's type only. The shell lets stderr through.
   `claude --debug` logs a status line script's stderr (same docs page as above), and running the call above in
   Terminal shows it too.
-- **When told to stop,** it carries on to its normal end, 2 to 3 seconds at most. Claude Code cancels a status
-  line script that is still running when the next update arrives (same docs page), and `hook_state.py` starts
-  the launcher in a session of its own. So a helper that died at once would leave a hung launcher running: 3
-  trials of 3 without this, 0 of 3 with it. Before it starts the launcher, the helper sets an empty handler for
-  SIGTERM, SIGINT and SIGHUP. Ignoring them with `SIG_IGN` is wrong, because the launcher would inherit that
-  (tried). The code in `hook_state.py` does not change, so the dashboard behaves as before.
+- **When told to stop,** it carries on to its normal end, and it gives the launcher's self-check 1 second, not
+  the dashboard's 2. Claude Code cancels a status line script that is still running when the next update arrives
+  (same docs page). In 2.1.353 it sends SIGTERM to the script and everything it started, and about 1.5 seconds
+  later it kills the helper outright, but not the launcher (measured 2026-12-19). The SIGTERM ends an ordinary
+  hung launcher. One that ignores SIGTERM has to be stopped by the helper in time. In real chats, with 13
+  cancelled redraws for each design, such a launcher was left running 13 times with no signal handling, 7 times
+  with a 2-second limit and never with 1 second, where the helper was done within 0.7 seconds of the cancel.
+- **Why 1 second is enough:** a healthy self-check took 12 ms alone, and 86 ms at worst in 300 runs with 30
+  redraws at once. A launcher that needs between 1 and 2 seconds would look broken on the bar and not on the
+  dashboard. The limit is a new optional argument of `LauncherProbe` in `hook_state.py`. Its default stays 2, so
+  the dashboard behaves as before.
+- **Signals:** before it starts the launcher, the helper sets an empty handler for SIGTERM, SIGINT and SIGHUP.
+  Ignoring them with `SIG_IGN` is wrong, because the launcher would inherit that (tried).
 
 | What the shell gets | Switch segment | git-guard segment |
 |---|---|---|
@@ -311,9 +319,9 @@ that.
 2026-12-19, load average 2 to 4). At one render a minute, 30 open chats would spend about 4 seconds a minute in
 all. An expired note that nobody deleted costs nothing extra, because the helper runs with or without notes.
 The `pycache_prefix` option matters: without it the system Python recompiles its own modules at every start, and
-the helper takes 83 ms instead of 40. A launcher that hangs is stopped after 2 seconds, so the warning comes 2 to
-3 seconds late (tried). In a busy chat it may not come at all: while updates arrive faster than that, each run is
-cancelled before it answers, and the bar may keep its last text.
+the helper takes 83 ms instead of 40. A launcher that hangs is stopped after 1 second, so the warning comes
+about 1 second late (tried). In a busy chat it may not come at all: while updates arrive faster than that, each
+run is cancelled before it answers, and the bar may keep its last text.
 
 **Where the code goes.** `statusline-command.sh` is 857 lines, already over the 800-line limit, so it gains only
 the call and the reading of the answer, 11 lines in the trial. Every rule is in the helper. Splitting that file
@@ -354,11 +362,10 @@ Scenario Outline: A broken launcher is not only git-guard's problem
     | run-hook.sh hangs               | all switchable hooks: may not be running |
     | only git-guard.sh is missing    | doc-guard: kept off                      |
 
-Scenario Outline: A cancelled redraw leaves nothing running
-  Given run-hook.sh hangs and a redraw is waiting for it
-  When SIGTERM is sent to <target>
-  Then within 5 seconds neither the helper nor the launcher it started is running
-  Examples: the helper | the status line script and its whole process group
+Scenario: A cancelled redraw leaves nothing running
+  Given run-hook.sh hangs and ignores SIGTERM, and a redraw has just started it
+  When the script's process group gets SIGTERM 0.1 seconds later, and SIGKILL 1.4 seconds after that
+  Then 1 second later neither the helper nor the launcher it started is running
 
 Scenario Outline: All-off does not hide a hook that stays off
   Given all-off is valid until 4:10 PM and <other notes>
@@ -442,9 +449,11 @@ Scenario: Nothing off
   syntax error in `git-guard.sh`, it still showed as on (both tried). Whether git-guard judges rightly, only its
   own tests can show.
 - When `disableAllHooks` is true, in `settings.json` or through `claude --settings`, Claude Code turns the status
-  line off too (code.claude.com/docs/en/statusline.md). Mark then sees no bar at all, not a warning.
-- If the helper is killed outright (SIGKILL), a hung launcher it started stays behind (tried, 3 of 3). The docs
-  page does not say how Claude Code stops a cancelled script, so Task 6 finds out.
+  line off too (code.claude.com/docs/en/statusline.md). Mark then sees no bar at all, not a warning. Tried through
+  `--settings`: the script ran 0 times in 15 seconds, against 7 times without `disableAllHooks`.
+- If the helper is killed outright with no warning first, a hung launcher it started stays behind (tried, 3 of
+  3). Claude Code 2.1.353 warns about 1.5 seconds ahead. Its docs do not promise that, so a later version could
+  bring the problem back.
 - The start message reads notes only. If a hook is not routed through the launcher its note does nothing, yet
   the message would say it is off. The dashboard and the status line check routing.
 - The `settings.json` change means the next pull into `~/.claude` is refused while Mark's own settings are
@@ -467,8 +476,9 @@ such suites, so run them by hand before each commit that touches their code.
   - The header of `hooks/dashboard/server.py` says it "writes only the switch notes" and "one log line per flip".
     It now deletes old skip files too.
 - [ ] Task 3 — the status line segment, its helper and `refreshInterval` (Contract 3):
-  `hooks/dashboard/switch_status.py` with `hooks/dashboard/switch_status.test.py`, and the call in
-  `statusline-command.sh`
+  `hooks/dashboard/switch_status.py` with `hooks/dashboard/switch_status.test.py`, the call in
+  `statusline-command.sh`, and the optional time limit in `hooks/dashboard/hook_state.py`, with a case in
+  `hook_state.test.py`. The case there that expects about 2 seconds must pass unchanged.
   - `statusline-command.test.sh` is at 1176 lines, so new cases go in `statusline-command.switches.test.sh`.
   - Both suites run a copy of the script from a throwaway folder, beside copies of `settings.json` and of `hooks/`
     without `state/`. Today the existing suite runs the script in its own checkout, so the helper would judge the
@@ -500,11 +510,10 @@ such suites, so run them by hand before each commit that touches their code.
   - `GET /api/hooks` answers within 1 second with 300,000 log lines, about twice what one hook kept off on
     every Bash command writes in 60 days. A trial counter took 0.19 s on Python 3.9.6 and 0.14 s on 3.14.6.
   - in a real session, the start message, the status line and one look-up from call ID to command
-  - in a real chat left idle, switch a hook off on the page: the bar changes within 2 minutes. This is the only
-    proof that the installed Claude Code honours `refreshInterval`.
-  - in a throwaway chat, use a slow status line script that starts a slow program, and have both write down any
-    signal they get when Claude Code cancels the run. If the program dies without writing one, it was killed
-    outright. The helper could not clean up after a hung launcher then, and the point goes back to planning.
+  - in a real chat left idle, switch a hook off on the page: the bar changes within 2 minutes. So far only a
+    `refreshInterval` of 4 has been tried, not 60.
+  - in a real chat, with a test copy of the status line whose launcher hangs and ignores SIGTERM, cancel 10
+    redraws with shift+tab: no helper or launcher is left running
 
 ## Verification
 
