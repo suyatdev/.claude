@@ -1,6 +1,15 @@
 {
   "permissions": {
-    "defaultMode": "default"
+    "defaultMode": "default",
+    "deny": [
+      "Read(~/.secrets)",
+      "Read(~/.secrets/**)",
+      "Read(~/.secret)",
+      "Read(~/.secret/**)",
+      "Read(//**/.env)",
+      "Read(//**/.env/**)",
+      "Read(//**/.env.*)"
+    ]
   },
   "env": {
     "WORKTREE_GUARD_MODE": "log",
