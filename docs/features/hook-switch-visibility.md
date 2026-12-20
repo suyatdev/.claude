@@ -1,7 +1,7 @@
 ---
-phase: planning
-model_tier: high
-branch: none
+phase: implementation
+model_tier: low
+branch: feat/hook-switch-visibility
 ---
 
 # Show switched-off hooks on screen, and record what they skipped
