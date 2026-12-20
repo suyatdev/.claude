@@ -49,9 +49,14 @@
 # Output form. Plain SessionStart stdout reaches Claude but never the screen. A
 # `systemMessage` field in a JSON object does reach the screen
 # (code.claude.com/docs/en/hooks.md). So when the launcher is broken or untested,
-# or an all-off note is valid, stdout is one JSON line: `systemMessage` for the
-# person, and the same finding lines in `additionalContext` for Claude. Every
-# other finding stays plain text, as before.
+# an all-off note is valid, or at least one hook's OWN note counts, stdout is one
+# JSON line: `systemMessage` for the person, and the same finding lines in
+# `additionalContext` for Claude. The sentences in `systemMessage` come in this
+# order, each only when it applies: the launcher, all-off, then "Switched off:"
+# with the hooks whose own note counts, alphabetical, each with "(kept off)" or
+# "(until <time>)". The lines Claude gets do not depend on the sentences. Every
+# other finding stays plain text, as before: with nothing switched off and a
+# working launcher, nothing here makes the output JSON.
 #
 # It is a smoke alarm, not a lock. It cannot detect its own absence (if
 # settings.json vanishes, so does this hook's registration — that is ADR 0032's
@@ -560,7 +565,7 @@ def check_switches(home):
         )
     hooks_dir = os.path.join(home, ".claude", "hooks")
     now = int(time.time())
-    lines, sentences = [], []
+    lines, sentences, named = [], [], []
     try:
         rules = switches.load_rules(hooks_dir)
     except switches.RulesUnreadable:
@@ -576,10 +581,11 @@ def check_switches(home):
             continue
         if switch.kept_off:
             lines.append("%s %s is kept off until it is switched back on" % (PREFIX, hook_id))
+            named.append("%s (kept off)" % hook_id)
         else:
-            lines.append(
-                "%s %s is switched off until %s" % (PREFIX, hook_id, local_time(switch.own.until))
-            )
+            until = local_time(switch.own.until)
+            lines.append("%s %s is switched off until %s" % (PREFIX, hook_id, until))
+            named.append("%s (until %s)" % (hook_id, until))
     all_off = switches.all_off_until(hooks_dir, now)
     if all_off is not None:
         until = local_time(all_off)
@@ -587,6 +593,11 @@ def check_switches(home):
         sentences.append(
             "All switchable hooks are switched off until %s. To turn them back on early,"
             " use /hook-dashboard or delete ~/.claude/hooks/state/switches/all." % until
+        )
+    # After the all-off sentence: the person reads the widest fact first.
+    if named:
+        sentences.append(
+            "Switched off: %s. Use /hook-dashboard to switch them back on." % ", ".join(named)
         )
     return lines, sentences
 

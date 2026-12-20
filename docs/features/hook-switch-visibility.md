@@ -500,8 +500,9 @@ such suites, so run them by hand before each commit that touches their code.
     must copy `settings.json` and `hooks/` there too. In such a folder 3 of the 134 cases already fail today,
     because they need `hooks/git-quiet-toggle.sh`.
   - The headers of `hook_state.py` and `hook_switches.py` name who uses them, and gain the status line.
-- [ ] Task 4 — the start message (Contract 4) and the header comment on output form, with cases in
+- [x] Task 4 — the start message (Contract 4) and the header comment on output form, with cases in
   `hooks/verify-hook-wiring.launcher.test.sh` (591 lines today)
+  - Done 2026-12-20.
 - [ ] Task 5 — docs: an ADR that extends 0057, the catalog and rebuilt guide, `hooks/README.md` with the
   look-up steps, the `rules/gates.md` hook-switch bullet, the README Roadmap
   - Sentences that become false or incomplete, beside the file headers named in the tasks above:
