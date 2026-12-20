@@ -2,15 +2,20 @@
 
     /usr/bin/python3 hooks/dashboard/server.py [--port N] [--no-open]
 
-It listens on 127.0.0.1 only, serves one page and a small JSON API, and writes only the switch notes under
-<hooks dir>/state/switches/ and one log line per flip. Every path comes from this file's own location, never
+It listens on 127.0.0.1 only, serves one page and a small JSON API, and writes the switch notes under
+<hooks dir>/state/switches/ and one log line per flip. The only other thing it changes is the old skip files
+under <hooks dir>/state/skips/, which it deletes once, when it starts, before it answers anything; reading
+the skip record never writes. Every path comes from this file's own location, never
 from the current directory or the environment; when the hooks folder is not ~/.claude/hooks the API says
 `live: false` and the switches act on that copy alone. It stops by itself after 30 minutes with no request.
-What state a hook is in is hook_state.py's answer and whether one is switched off is hook_switches.py's;
-this file has neither set of rules, it reads, checks the request and writes the notes.
+What state a hook is in is hook_state.py's answer, whether one is switched off is hook_switches.py's, and
+how often each was skipped is skip_log.py's; this file has none of those rules, it reads, checks the
+request and writes the notes.
 
-Spec: docs/features/hook-dashboard.md, "Contract 4 -- the server". Fail direction: a request that cannot be
-checked is refused and writes nothing; a failed log write never undoes a flip.
+Spec: docs/features/hook-dashboard.md, "Contract 4 -- the server", and docs/features/hook-switch-visibility.md,
+"Contract 2". Fail direction: a request that cannot be checked is refused and writes nothing; a failed log
+write never undoes a flip; a skip record or a clean-up that fails is reported in the body, never as an error,
+and never stops the server from starting.
 
 Runs on Python 3.9 (the system python3) and later: standard library only, no 3.10+ syntax or APIs.
 """
@@ -41,6 +46,7 @@ import block_counts  # noqa: E402  (needs the path set above)
 import catalog as catalog_module  # noqa: E402
 import hook_state  # noqa: E402
 import hook_switches  # noqa: E402
+import skip_log  # noqa: E402
 
 DEFAULT_PORT = 8423
 IDLE_SECONDS = 1800
@@ -51,6 +57,10 @@ REQUEST_TIMEOUT_SECONDS = 15
 PROBE_REQUEST_TIMEOUT_SECONDS = 3
 ACTIONS_ALL = ("on", "off")
 ACTIONS_ONE = ("on", "off", "keep")
+STATUS_READY = "ready"
+STATUS_FAILED = "failed"
+CLEANUP_OK = "ok"
+CLEANUP_FAILED = "failed"
 ALL_NOTE = hook_switches.ALL_NOTE_NAME
 SETTINGS_PATH = os.path.join(ROOT_TREE, "settings.json")
 CATALOG_PATH = os.path.join(HOOKS, "catalog.json")
@@ -420,16 +430,26 @@ class DashboardServer(ThreadingHTTPServer):
         self.kind = "live" if self.live else "test"
         self.write_lock = threading.Lock()
         self.counts = Counts()
+        self.cleanup = CLEANUP_FAILED  # until make_server has run the clean-up
         self.idle_seconds = idle_seconds
         self._last_request = time.monotonic()
 
     def touch(self) -> None:
         self._last_request = time.monotonic()
 
+    def skips_body(self, now: int) -> Dict[str, Any]:
+        """How often each hook was skipped, read afresh; a record that cannot be read is "failed", never an error."""
+        try:
+            body = dict(skip_log.count_skips(HOOKS, now), status=STATUS_READY)
+        except Exception:  # whatever the cause, the reply still goes out and says the record failed
+            body = {"status": STATUS_FAILED}
+        body["cleanup"] = self.cleanup
+        return body
+
     def state_body(self, view: View) -> Dict[str, Any]:
         return {"now": view.now, "live": self.live, "all_off_until": view.all_off_until,
                 "categories": view.inputs.catalog["categories"], "hooks": view.hooks,
-                "counts": self.counts.snapshot(), "unlisted": view.unlisted}
+                "counts": self.counts.snapshot(), "unlisted": view.unlisted, "skips": self.skips_body(view.now)}
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:
         stopped = threading.Event()
@@ -448,9 +468,21 @@ class DashboardServer(ThreadingHTTPServer):
                 return
 
 
+def clean_up_skips() -> str:
+    """Delete the old skip files. "ok" or "failed"; whatever goes wrong here, the server still starts."""
+    try:
+        return CLEANUP_OK if skip_log.delete_old(HOOKS, int(time.time())) else CLEANUP_FAILED
+    except Exception:  # delete_old does not raise; this keeps it that way if it ever does
+        return CLEANUP_FAILED
+
+
 def make_server(port: int, idle_seconds: float = IDLE_SECONDS, open_browser: bool = False) -> DashboardServer:
-    """Bind the port (OSError if taken), start the refusal count and, if asked, open the page."""
+    """Bind the port (OSError if taken), delete old skip files, start the refusal count and, if asked, open the page.
+
+    The clean-up runs once, only once the port is ours, and before serve_forever, so before any answer.
+    """
     server = DashboardServer(port, idle_seconds)
+    server.cleanup = clean_up_skips()
     server.counts.start(os.path.expanduser("~/.claude/projects"))
     if open_browser:
         threading.Thread(target=webbrowser.open, args=(url_for(server.port),), daemon=True).start()

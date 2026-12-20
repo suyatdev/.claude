@@ -3,6 +3,7 @@
 The dashboard server hands this module what it has just read (settings.json, the catalog, the rules file),
 the clock, and a way to test the hook launcher; it gets back one object per catalog hook, in catalog order,
 plus the scripts settings.json runs that the catalog does not know. Nothing here speaks HTTP or writes a file.
+The status line asks the same question through hooks/dashboard/switch_status.py, so the bar and the page agree.
 The switch decision itself (is this hook skipped right now?) is hook_switches.py's; this module has no
 switch rules of its own.
 
@@ -65,11 +66,14 @@ class ProbeResult(NamedTuple):
 
 
 class LauncherProbe:
-    """Runs the launcher check at most once, however many hooks ask: the answer is kept for this request."""
+    """Runs the launcher check at most once, however many hooks ask: the answer is kept for this request.
 
-    def __init__(self, hooks_dir: str) -> None:
+    The time limit is the dashboard's 2 seconds unless the caller gives another: the status line gives 1."""
+
+    def __init__(self, hooks_dir: str, timeout_seconds: int = PROBE_TIMEOUT_SECONDS) -> None:
         self._launcher = os.path.join(hooks_dir, LAUNCHER_NAME)
         self._checker = os.path.join(hooks_dir, CHECKER_RELATIVE)
+        self._timeout = timeout_seconds
         self._done = False
         self._result = None  # type: Optional[ProbeResult]
 
@@ -89,7 +93,7 @@ class LauncherProbe:
         except OSError:
             return ProbeResult(False, "The hook launcher could not be started to check it.")
         try:
-            code = process.wait(timeout=PROBE_TIMEOUT_SECONDS)
+            code = process.wait(timeout=self._timeout)
         except subprocess.TimeoutExpired:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -97,7 +101,7 @@ class LauncherProbe:
                 pass  # already gone
             process.wait()
             return ProbeResult(False, "The hook launcher's self-check did not finish within {} seconds, "
-                               "so its hooks may not be running.".format(PROBE_TIMEOUT_SECONDS))
+                               "so its hooks may not be running.".format(self._timeout))
         if code == PROBE_OK_EXIT:
             return None
         if code == PROBE_BLOCKING_EXIT:

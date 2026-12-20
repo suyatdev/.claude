@@ -216,6 +216,9 @@ class Tree:
     def build(self, settings=None, catalog=None, rules=None, page=PAGE_HTML):
         for rel in ("hooks/run-hook.sh", "hooks/lib/launcher-check.sh", "hooks/lib/hook_switches.py"):
             shutil.copy2(os.path.join(ROOT, rel), self.p(rel))
+        skip_log = os.path.join(ROOT, "hooks", "lib", "skip_log.py")
+        if os.path.isfile(skip_log):  # a SERVER_UNDER_TEST that never reads skips does not need it
+            shutil.copy2(skip_log, self.p("hooks/lib/skip_log.py"))
         for name in ("server.py", "hook_state.py", "block_counts.py", "catalog.py"):
             src = os.path.join(MODULE_DIR, name)
             if not os.path.isfile(src) and name == "catalog.py":

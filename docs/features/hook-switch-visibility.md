@@ -479,8 +479,11 @@ such suites, so run them by hand before each commit that touches their code.
 - [x] Task 1 — `hooks/run-hook.sh`: the skip record (Contract 1) and the header comment, with cases in
   `hooks/run-hook.test.sh` (561 lines today, so there is room)
   - Done 2026-12-20. Beside the `jq` rules, the launcher checks what `jq` printed before it writes the line.
-- [ ] Task 2 — `hooks/lib/skip_log.py` with `hooks/lib/skip_log.test.py`, the server's `skips` field and
+- [x] Task 2 — `hooks/lib/skip_log.py` with `hooks/lib/skip_log.test.py`, the server's `skips` field and
   clean-up, the page (Contract 2)
+  - Done 2026-12-20. Two picks the contract leaves open: a last line with no newline yet is a skip still being
+    written, so it counts in nothing until its newline arrives; a line older than 30 days is never
+    `unreadable`, whatever hook it names.
   - `page_browser.test.py` is at 799 lines and `server.test.py` at 759, so new cases go in two new suites:
     `hooks/dashboard/page_skips.test.py` for the browser and `hooks/dashboard/server_skips.test.py`.
   - The header of `hooks/dashboard/server.py` says it "writes only the switch notes" and "one log line per flip".
