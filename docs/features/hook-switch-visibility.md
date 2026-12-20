@@ -476,8 +476,9 @@ Each task: tests first, seen to fail, then the code, in separate steps. Three of
 script of the same name (`page_skips`, `server_skips`, `statusline-command.switches`). The commit guard skips
 such suites, so run them by hand before each commit that touches their code.
 
-- [ ] Task 1 — `hooks/run-hook.sh`: the skip record (Contract 1) and the header comment, with cases in
+- [x] Task 1 — `hooks/run-hook.sh`: the skip record (Contract 1) and the header comment, with cases in
   `hooks/run-hook.test.sh` (561 lines today, so there is room)
+  - Done 2026-12-20. Beside the `jq` rules, the launcher checks what `jq` printed before it writes the line.
 - [ ] Task 2 — `hooks/lib/skip_log.py` with `hooks/lib/skip_log.test.py`, the server's `skips` field and
   clean-up, the page (Contract 2)
   - `page_browser.test.py` is at 799 lines and `server.test.py` at 759, so new cases go in two new suites:
