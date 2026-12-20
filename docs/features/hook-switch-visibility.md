@@ -29,11 +29,12 @@ returned true and `statusline-command.sh` printed `git-guard: on`. It knows abou
 - **Mark, 2026-10-29** (`docs/features/statusline-quiet-indicator.md`): the status line shows both
   `git-guard: on` and `git-guard: quiet`, so that quiet being off does not look like a missing segment. Neither
   text is dropped or renamed here.
-- Everything else below is Claude's pick. Five that Mark will notice and may overrule: the bar says
+- Everything else below is Claude's pick. Six that Mark will notice and may overrule: the bar says
   `git-guard: may not be running` when git-guard is broken rather than switched off; it says
-  `all switchable hooks: may not be running` when the launcher is broken; each redraw of the bar takes about
-  40 ms longer; the all-off text adds "then 1 stays off" when a hook will stay off after it; old skip files are
-  deleted only when the dashboard is started.
+  `all switchable hooks: may not be running` when the launcher is broken; it says
+  `hook launcher: blocking all commands` when the launcher is broken in the way that makes Claude Code refuse
+  every command; each redraw of the bar takes about 40 ms longer; the all-off text adds "then 1 stays off" when a
+  hook will stay off after it; old skip files are deleted only when the dashboard is started.
 
 ### Approaches considered
 
@@ -246,7 +247,8 @@ every chat on the Mac. The first row that applies wins:
 | State | Text |
 |---|---|
 | The helper below fails | `hook switches: unknown` |
-| The dashboard shows every hook it can switch as not working, as when the launcher is broken | `all switchable hooks: may not be running` |
+| The launcher's self-check exits 2, as with a syntax error in `run-hook.sh`, so Claude Code refuses every command | `hook launcher: blocking all commands` |
+| The dashboard can switch at least one hook, and shows every such hook as not working, as when the launcher cannot start | `all switchable hooks: may not be running` |
 | No hook is off | No segment |
 | The all-off note is valid, and some hooks will stay off after it ends | `all switchable hooks off until 4:10 PM, then 1 stays off` (or `then 2 stay off`) |
 | The all-off note is valid | `all switchable hooks off until 4:10 PM` |
@@ -261,11 +263,15 @@ every chat on the Mac. The first row that applies wins:
   it is connected in `settings.json`, hooks are not disabled there, the launcher and `git-guard.sh` are there
   and executable, the launcher passes its self-check, and no note counts. This replaces one rule in
   `docs/features/statusline-quiet-indicator.md`: "`git-guard: on` otherwise".
-- If that check fails for any reason other than a switch, the bar says `git-guard: may not be running`, in the
-  same amber, so a broken guard is not shown by a missing segment alone. It says "may" because the check also
-  fails when only the self-check script, `hooks/lib/launcher-check.sh`, is missing and the launcher still works
-  (tried). While git-guard is switched off, or the state is unknown, the git-guard segment is left out and the
-  segment above speaks for it.
+- If that check fails for any reason other than a switch or a launcher that blocks all commands, the bar says
+  `git-guard: may not be running`, in the same amber, so a broken guard is not shown by a missing segment alone.
+  It says "may" because the check also fails when only the self-check script, `hooks/lib/launcher-check.sh`, is
+  missing and the launcher still works (tried). While git-guard is switched off, the state is unknown or the
+  launcher is blocking all commands, the git-guard segment is left out and the segment above speaks for it.
+- If the input has no `session_id`, `git-guard: on` and `git-guard: quiet` are left out, as today. The warning
+  `git-guard: may not be running` still shows, because it is true for every chat.
+- If the rules file cannot be read, the dashboard can switch no hook. A launcher that cannot start then shows
+  only `git-guard: may not be running`. One whose self-check exits 2 still shows the blocking text.
 - Times are local, 12-hour. A note lasts at most 8 hours and 1 minute, so no date is needed.
 - Width is declared with the text, as for the other segments.
 - `settings.json` gains `"refreshInterval": 60` under `statusLine`. Without it the bar updates only on
@@ -283,8 +289,9 @@ rules of its own.
 - **It reads** `settings.json`, the catalog, the rules and the notes, and runs the launcher's self-check. It
   writes nothing except Python's compiled copies, in the git-ignored `hooks/state/pycache`. If the rules file
   cannot be read the launcher runs every hook, so no hook is off and the helper still succeeds.
-- **Output:** exactly two lines of plain ASCII. Line 1 is `running`, `switched-off` or `not-running`, for
-  git-guard. Line 2 is the segment text, or empty.
+- **Output:** exactly two lines of plain ASCII. Line 1 is `running`, `switched-off`, `not-running` or
+  `blocking`, for git-guard. Line 2 is the segment text, or empty. Line 1 is `blocking` when any hook counts as
+  not working and the `LauncherProbe` handed to `build()` has `blocking` true in its answer, which means exit 2.
 - **Exit code:** 0 with both lines, or 1 with nothing on stdout, for any error such as an unreadable
   `settings.json`. On an error it prints one line on stderr that names the cause and quotes no file:
   `switch_status.py: cannot read settings.json`, the same for `hooks/catalog.json`, or
@@ -308,7 +315,7 @@ rules of its own.
 | What the shell gets | Switch segment | git-guard segment |
 |---|---|---|
 | Exit 0 and `running` | Line 2, unless empty | `git-guard: on` or `git-guard: quiet`, by today's rules |
-| Exit 0 and `switched-off` | Line 2 | None |
+| Exit 0 and `switched-off` or `blocking` | Line 2 | None |
 | Exit 0 and `not-running` | Line 2, unless empty | `git-guard: may not be running` |
 | Any other exit code, or any other first line | `hook switches: unknown` | None |
 
@@ -351,16 +358,17 @@ Scenario: The reason for "unknown" can be found
 Scenario Outline: A broken git-guard is not called on
   Given no switch note and <fault>, once with quiet mode on for the chat and once with it off
   Then it shows "git-guard: may not be running", and neither "git-guard: on" nor "git-guard: quiet"
-  Examples: run-hook.sh is not executable | run-hook.sh is empty | run-hook.sh has a syntax error | git-guard.sh is missing | git-guard is not in settings.json | settings.json has disableAllHooks true
+  Examples: run-hook.sh is not executable | run-hook.sh is empty | git-guard.sh is missing | git-guard is not in settings.json | settings.json has disableAllHooks true
 
 Scenario Outline: A broken launcher is not only git-guard's problem
-  Given doc-guard is kept off and <fault>
-  Then it shows "<segment>" and "git-guard: may not be running"
+  Given doc-guard is kept off and <fault>, once with quiet mode on for the chat and once with it off
+  Then it shows "<segment>", and <git-guard segment>
   Examples:
-    | fault                           | segment                                  |
-    | run-hook.sh is not executable   | all switchable hooks: may not be running |
-    | run-hook.sh hangs               | all switchable hooks: may not be running |
-    | only git-guard.sh is missing    | doc-guard: kept off                      |
+    | fault                          | segment                                  | git-guard segment               |
+    | run-hook.sh is not executable  | all switchable hooks: may not be running | "git-guard: may not be running" |
+    | run-hook.sh hangs              | all switchable hooks: may not be running | "git-guard: may not be running" |
+    | run-hook.sh has a syntax error | hook launcher: blocking all commands     | no git-guard segment            |
+    | only git-guard.sh is missing   | doc-guard: kept off                      | "git-guard: may not be running" |
 
 Scenario: A cancelled redraw leaves nothing running
   Given run-hook.sh hangs and ignores SIGTERM, and a redraw has just started it
@@ -390,9 +398,10 @@ Scenario: The rules file cannot be read
   Given git-guard has a valid note and switch-rules.conf is missing
   Then no switch segment is shown and "git-guard: on" is
 
-Scenario: The declared width matches the text
-  Given a bar with a switch segment, W visible characters long in all
+Scenario Outline: The declared width matches the text
+  Given a bar that ends with "<text>" and is W visible characters long in all
   Then it is one line when COLUMNS is W + 2, and two lines when COLUMNS is W + 1
+  Examples: all switchable hooks off until 4:10 PM, then 1 stays off | hook switches: unknown | hook launcher: blocking all commands | git-guard: may not be running
 
 Scenario: A note that does nothing
   Given doc-guard has a "keep" note but settings.json runs it without the launcher
@@ -477,8 +486,10 @@ such suites, so run them by hand before each commit that touches their code.
     It now deletes old skip files too.
 - [ ] Task 3 — the status line segment, its helper and `refreshInterval` (Contract 3):
   `hooks/dashboard/switch_status.py` with `hooks/dashboard/switch_status.test.py`, the call in
-  `statusline-command.sh`, and the optional time limit in `hooks/dashboard/hook_state.py`, with a case in
-  `hook_state.test.py`. The case there that expects about 2 seconds must pass unchanged.
+  `statusline-command.sh`, and the optional time limit in `hooks/dashboard/hook_state.py`
+  - The case for that limit goes in `switch_status.test.py`: with a launcher that hangs, the helper answers after
+    1 second and before 2. `hook_state.test.py` does not import the module and tests only through the server,
+    which never passes the limit. Its case that expects about 2 seconds must pass unchanged.
   - `statusline-command.test.sh` is at 1176 lines, so new cases go in `statusline-command.switches.test.sh`.
   - Both suites run a copy of the script from a throwaway folder, beside copies of `settings.json` and of `hooks/`
     without `state/`. Today the existing suite runs the script in its own checkout, so the helper would judge the
