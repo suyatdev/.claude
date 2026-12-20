@@ -25,7 +25,17 @@ set -u
 MARKER_SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 MARKER_ROOT="$(git rev-parse --show-toplevel)" || exit 1
 
-SCRIPT="$(cd "$(dirname "$0")" && pwd)/statusline-command.sh"
+SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# The script runs from a throwaway COPY, beside copies of settings.json and of hooks/ without state/. It asks
+# hooks/dashboard/switch_status.py which hooks are switched off, and that helper judges the tree it sits in:
+# run in the checkout it would read the real switch notes there, and a git-guard note in place turned 13 of
+# these cases red. The copy has no notes.
+COPY_ROOT="$(mktemp -d)"
+cp "$SRC_DIR/statusline-command.sh" "$SRC_DIR/settings.json" "$COPY_ROOT/"
+mkdir "$COPY_ROOT/hooks"
+(cd "$SRC_DIR/hooks" && tar -cf - --exclude ./state --exclude __pycache__ .) | (cd "$COPY_ROOT/hooks" && tar -xf -)
+SCRIPT="$COPY_ROOT/statusline-command.sh"
 
 # Every case below this line renders at a deliberately WIDE terminal, so nothing
 # wraps and each assertion sees the single line it was written against. This is
@@ -71,7 +81,7 @@ UNIT_HOME="$(mktemp -d)"  # direct lock-helper calls, created here so the trap o
 JSON_HOME="$(mktemp -d)"  # legacy-state-format migration case
 WT_ROOT="$(mktemp -d)"    # real git repo + real linked worktree, for the wt:() cases
 QUIET_HOME="$(mktemp -d)" # git-guard quiet flags, written by the real toggle hook
-trap 'rm -rf "$TMP" "$NONGIT" "$STATE_HOME" "$RACE_HOME" "$LOCK_HOME" "$JSON_HOME" "$BREAK_HOME" "$UNIT_HOME" "$WT_ROOT" "$QUIET_HOME"' EXIT
+trap 'rm -rf "$TMP" "$NONGIT" "$STATE_HOME" "$RACE_HOME" "$LOCK_HOME" "$JSON_HOME" "$BREAK_HOME" "$UNIT_HOME" "$WT_ROOT" "$QUIET_HOME" "$COPY_ROOT"' EXIT
 
 BASE_PAYLOAD='{"workspace":{"current_dir":"/tmp"},"model":{"display_name":"Opus 4.8"},"context_window":{"total_input_tokens":100}}'
 BASE_OUT="$(render "$BASE_PAYLOAD")"

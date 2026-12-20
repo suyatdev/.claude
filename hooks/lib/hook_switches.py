@@ -1,7 +1,8 @@
 """Python mirror of the hook launcher's switch decision: is this hook switched off right now?
 
 hooks/run-hook.sh decides in bash whether to run a hook or skip it. This module makes the same decision
-for the dashboard server and the session-start wiring check, so neither carries switch rules of its own.
+for the dashboard server, the session-start wiring check and (through hook_state.py) the status line, so
+none of them carries switch rules of its own.
 It must agree with the launcher row for row: hooks/lib/switch-cases.tsv is run through both, and a
 disagreement turns one of the two suites red. Spec: docs/features/hook-dashboard.md, "Contract 1 -- the switch".
 

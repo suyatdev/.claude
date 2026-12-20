@@ -49,6 +49,7 @@ non-script text four times. Invoking git from Python avoids the rewrite, and
 each blob is verified to start with '#!' before it is trusted.
 """
 
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -134,6 +135,21 @@ def blob_at(sha: str) -> bytes:
     return blob
 
 
+def copy_beside(work: Path) -> None:
+    """settings.json and hooks/ (without the machine's state/ and compiled copies), which the suite copies on to
+    its own throwaway tree: the script asks hooks/dashboard/switch_status.py about switch notes, and the quiet
+    cases run hooks/git-quiet-toggle.sh."""
+    shutil.copy2(REPO / "settings.json", work / "settings.json")
+    shutil.copytree(
+        REPO / "hooks",
+        work / "hooks",
+        ignore=lambda folder, names: [
+            n for n in names
+            if n == "__pycache__" or (Path(folder) == REPO / "hooks" and n == "state")
+        ],
+    )
+
+
 def run_suite(work: Path) -> tuple[int, int, list[str], frozenset[str]]:
     """Returns (passed, total, unmatched-group2-lines, matched-group2-templates)."""
     proc = subprocess.run(["bash", str(work / SUITE_NAME)], capture_output=True)
@@ -171,6 +187,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work / SUITE_NAME).write_bytes(suite)
+        copy_beside(work)
 
         # Sanity floor: the working-tree script must pass everything. If it does
         # not, the historical comparisons below mean nothing.

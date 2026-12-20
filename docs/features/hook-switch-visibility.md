@@ -488,9 +488,12 @@ such suites, so run them by hand before each commit that touches their code.
     `hooks/dashboard/page_skips.test.py` for the browser and `hooks/dashboard/server_skips.test.py`.
   - The header of `hooks/dashboard/server.py` says it "writes only the switch notes" and "one log line per flip".
     It now deletes old skip files too.
-- [ ] Task 3 — the status line segment, its helper and `refreshInterval` (Contract 3):
+- [x] Task 3 — the status line segment, its helper and `refreshInterval` (Contract 3):
   `hooks/dashboard/switch_status.py` with `hooks/dashboard/switch_status.test.py`, the call in
   `statusline-command.sh`, and the optional time limit in `hooks/dashboard/hook_state.py`
+  - Done 2026-12-20. `statusline-command.sh` grew by 16 lines, not the trial's 11. A catalog without git-guard,
+    which the contract does not mention, gives `not-running`. With `disableAllHooks` on, the launcher is never
+    checked, so the answer is not `blocking`.
   - The case for that limit goes in `switch_status.test.py`: with a launcher that hangs, the helper answers after
     1 second and before 2. `hook_state.test.py` does not import the module and tests only through the server,
     which never passes the limit. Its case that expects about 2 seconds must pass unchanged.
