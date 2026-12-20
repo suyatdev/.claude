@@ -522,7 +522,7 @@ such suites, so run them by hand before each commit that touches their code.
     - `README.md`: the `statusline-command.sh` row, which names only one test suite.
   - The two older cards whose rules change, `hook-dashboard.md` and `statusline-quiet-indicator.md`, each get a
     line that points here.
-- [ ] Task 6 — verify:
+- [x] Task 6 — verify (done 2026-12-20, results under Verification):
   - every touched suite on both Pythons
   - a skip with the record adds no more than 10 ms (median of 40 pairs) to today's skip, at 500 bytes and at
     200 KB of input. At 2 MB write the number down, with no limit: it was 7 ms in the trial and 12 in the review.
@@ -537,4 +537,23 @@ such suites, so run them by hand before each commit that touches their code.
 
 ## Verification
 
-Empty until Task 6, which puts its results here.
+Task 6, 2026-12-20, on commit 0d8a141. "Before" is `origin/main`. Everything passed.
+
+| Check | Result | Limit |
+|---|---|---|
+| Every touched suite, and the rest of `hooks/dashboard/`: 6 shell suites, the falsifier, 15 Python suites on 3.9.6 and on 3.14.6 | All exit 0. `server.test.py` skips one case, as before this card | All green |
+| Skip with the record, median of 40 pairs, load 4 | +3.7 ms at 472 bytes, +4.2 ms at 200 KB | 10 ms |
+| The same at 2 MB | +7.1 ms | None |
+| Render with the helper, median of 30 pairs, load 6 | +42.0 ms with no note, +41.4 ms with one | 60 ms |
+| `GET /api/hooks` with 300,000 log lines, slowest of 12 | 280 ms on 3.9.6, 168 ms on 3.14.6, counts exact | 1 s |
+| Real chat, doc-guard kept off | Named on screen at the start and in the bar. One `echo` gave one line in the log, its text was nowhere under `hooks/state`, and its call ID led to the command | All three seen |
+| Real idle chat, `refreshInterval` 60 | The bar changed 54 s after the switch off and 51 s after the switch on (one try each). Without the setting it had not changed after 200 s | 2 minutes |
+| Real chat, 13 cancelled redraws, launcher that hangs and ignores SIGTERM | 0 left running. The same code without its signal handlers: 13 left running | 0 |
+
+- All of this ran on copies of the branch. It is not live in `~/.claude` until it is merged and pulled there.
+- **Contract 3 says Claude Code kills the helper "but not the launcher". That is not always so.** In the setup above
+  it left the launcher running 13 times of 13. In two others, one with another test launcher and one with a chat
+  started from inside Claude Code, it killed the launcher too, 8 of 8 each. What decides it was not found. The
+  helper does not depend on it: it stopped its launcher before Claude Code's kill came.
+- A helper whose chat has gone ends with `unexpected error` in place of its answer, because nobody is reading
+  any more. Nothing shows on the bar.
