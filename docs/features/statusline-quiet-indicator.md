@@ -14,6 +14,9 @@ for the current session, so Mark can see at a glance whether `git -C` lookups wi
 - **Quiet:** amber (`YELLOW`) `git-guard: quiet`, when a quiet flag exists for this session.
 - **Off:** dim `git-guard: on` otherwise. Both states are shown, so off is visibly off rather than
   indistinguishable from a missing segment (Mark's choice, 2026-10-29).
+  *Changed by `docs/features/hook-switch-visibility.md` (ADR 0058), Contract 3: "otherwise" now means "when
+  the dashboard's own check finds git-guard on". When git-guard is switched off, or that check fails, the bar
+  shows another segment instead and neither `git-guard: on` nor `git-guard: quiet`.*
 - **No session_id in the payload:** no segment.
 - **Source of truth is git-guard's own test, mirrored exactly** (`hooks/git-guard.sh`, `quiet_allows`):
   `$HOME` non-empty, `session_id` fullmatches `[A-Za-z0-9-]{1,128}` on the RAW payload value, and

@@ -69,7 +69,7 @@ def probe_script(body):
 def _():
     s = shared()
     data = s.state()
-    expect(set(data) == {"now", "live", "all_off_until", "categories", "hooks", "counts", "unlisted"}, sorted(data))
+    expect(set(data) == {"now", "live", "all_off_until", "categories", "hooks", "counts", "unlisted", "skips"}, sorted(data))
     expect(type(data["now"]) is int and abs(data["now"] - now_i()) <= 5, data["now"])
     expect(data["live"] is True and data["all_off_until"] is None and data["unlisted"] == [], data["live"])
     expect(set(data["counts"]) == {"status", "days", "total", "by_id", "undated", "unattributed"}, data["counts"])

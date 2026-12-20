@@ -274,8 +274,9 @@ push_claude_segment() { # $1 text  $2 visible width
 # --- Claude-specific segments (secondary to the git prompt) -------------
 # Model name, context-window progress bar, and session-cumulative tokens.
 # Each segment is independently omitted when its JSON field is absent/null or
-# its state can't be read, so a partial payload or a missing state file never
-# breaks the line -- it just renders fewer segments.
+# its state file is missing, so a partial payload never breaks the line -- it
+# just renders fewer segments. (The switch segment below is the exception: when
+# its state cannot be read it says so.)
 model_name=$(echo "$input" | jq -r '.model.display_name // empty')
 model_name="${model_name//[[:cntrl:]]/}"
 
@@ -776,9 +777,24 @@ if [ -n "$week_used_pct" ]; then
   fi
 fi
 
-# Shown in both states so "off" is visibly off rather than indistinguishable
-# from a missing segment; omitted only when there is no session to look up.
-if [ -n "$session_id" ]; then
+# Which hooks are switched off, from the dashboard's own check (hooks/dashboard/switch_status.py): its first
+# line is git-guard's state, its second the segment text. git-guard: on / quiet appear only when that check
+# finds git-guard on, in both quiet states so "off" is visibly off rather than indistinguishable from a
+# missing segment; they are omitted when there is no session to look up. Any other answer is "unknown".
+hooks_dir="${BASH_SOURCE[0]}"
+case "$hooks_dir" in */*) hooks_dir="${hooks_dir%/*}/hooks" ;; *) hooks_dir="hooks" ;; esac
+switch_out=$(/usr/bin/python3 -I -X pycache_prefix="$hooks_dir/state/pycache" \
+  "$hooks_dir/dashboard/switch_status.py" </dev/null) || switch_out=""
+git_guard_state="${switch_out%%$'\n'*}"
+switch_text="${switch_out#"$git_guard_state"}"
+switch_text="${switch_text//[[:cntrl:]]/}"
+case "$git_guard_state" in
+  running|switched-off|not-running|blocking) ;;
+  *) git_guard_state=unknown; switch_text="hook switches: unknown" ;;
+esac
+[ -n "$switch_text" ] && push_claude_segment "${YELLOW}${switch_text}${RESET}" "${#switch_text}"
+[ "$git_guard_state" = not-running ] && push_claude_segment "${YELLOW}git-guard: may not be running${RESET}" 29
+if [ -n "$session_id" ] && [ "$git_guard_state" = running ]; then
   if [ "$is_git_guard_quiet" -eq 1 ]; then
     push_claude_segment "${YELLOW}git-guard: quiet${RESET}" 16
   else
@@ -815,7 +831,7 @@ WRAP_MIN_WIDTH=12
 # width from 24 to 52 cells overflowed by sharing the remainder onto the last
 # row. The count needs no cap because it is already bounded -- a segment starts a
 # new row only when it does not fit on the current one, so the row count can
-# never exceed the number of segments, which is at most nine.
+# never exceed the number of segments, which is at most ten.
 
 wrap_at=0
 case "${COLUMNS:-}" in

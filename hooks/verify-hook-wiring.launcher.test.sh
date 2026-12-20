@@ -11,7 +11,8 @@
 #   1. check 1 looks at the hook BEHIND the launcher, not only the launcher;
 #   2. drift lines name that hook, never `run-hook.sh`;
 #   3. when anything is routed, the launcher is probed and the switch notes are read, and a broken
-#      launcher or a valid all-off note is announced on screen (one JSON line) as well as to the model.
+#      launcher, a valid all-off note, or a hook whose own note counts is announced on screen (one JSON line)
+#      as well as to the model (Contract 4 of docs/features/hook-switch-visibility.md names the last one).
 # A settings.json with no launcher command must stay exactly as silent as before: that is asserted too.
 #
 # Same conventions as the main suite: a throwaway ~/.claude under a FAKE $HOME per case, and every case
@@ -239,6 +240,49 @@ check_json() { # $1 desc, $2 HOME, $3 systemMessage wants, $4 systemMessage nots
   why: $why"
 }
 
+# The shape of systemMessage as a whole. $3 is the last sentence, exactly; each further argument is a text that
+# must come before it, in the order given. With no further argument the message IS $3 and nothing else. The
+# sentence sits after a single space, so a stray separator or a doubled sentence fails.
+MSGCHK="$TMP/msgcheck.py"
+cat > "$MSGCHK" <<'PY'
+import json, sys
+
+out, tail = sys.argv[1], sys.argv[2]
+before = sys.argv[3:]
+try:
+    message = json.loads(out)["systemMessage"]
+except (ValueError, KeyError, TypeError) as exc:
+    print("no systemMessage to read: %s" % exc)
+    sys.exit(1)
+if not before:
+    if message != tail:
+        print("systemMessage is %r, want exactly %r" % (message, tail))
+        sys.exit(1)
+    sys.exit(0)
+if not message.endswith(" " + tail):
+    print("systemMessage does not end with a space and %r: %r" % (tail, message))
+    sys.exit(1)
+at = 0
+for text in before:
+    found = message.find(text, at)
+    if found < 0:
+        print("%r is missing, or comes out of order, before the last sentence: %r" % (text, message))
+        sys.exit(1)
+    at = found + len(text)
+if message.count(tail) != 1:
+    print("the last sentence appears more than once: %r" % message)
+    sys.exit(1)
+PY
+
+check_message() { # $1 desc, $2 HOME, $3 last sentence, $4... texts that must precede it, in order
+  local desc="$1" h="$2" tail="$3" out why
+  shift 3
+  out="$(HOME="$h" bash "$HOOK" 2>/dev/null)"
+  why="$(/usr/bin/python3 -I "$MSGCHK" "$out" "$tail" "$@")" && { ok "$desc"; return; }
+  bad "$desc" "  got: $out
+  why: $why"
+}
+
 # One launcher-fault case. $3 kind: "blocking" or "not running"; $4 the reason the finding states;
 # $5 extra additionalContext wants; $6 (optional) text that must appear in NEITHER field (the old wording a
 # case has just been moved off). The caller has already broken the launcher in $2.
@@ -260,7 +304,7 @@ fault_case() { # $1 desc, $2 home, $3 kind, $4 reason, $5 extra context wants, $
 }
 
 run_cases() {
-  local H L C now T T2 t0 t1 left
+  local H L C now T T2 T3 TAIL ALL_SENTENCE t0 t1 left
 
   # =========================================================================
   # Fixture sanity: without this, "healthy" below could be healthy for the wrong reason
@@ -385,20 +429,25 @@ run_cases() {
   check "not routed: own switch notes stay silent" "$H" 0 "" ""
 
   # =========================================================================
-  # 14. Switch lines (routed, healthy launcher): plain text, one line per own note that counts
+  # 14. Switch lines (routed, healthy launcher): one line per own note that counts in additionalContext,
+  # and, since Contract 4 of docs/features/hook-switch-visibility.md, one sentence on screen, so the
+  # output is JSON as soon as one such note counts.
   # =========================================================================
   now="$(date +%s)"; T="$(fmt_time $((now + 3600)))"
   H="$(new_fixture sw-until routed)"; put_note "$H" doc-guard "until $((now + 3600))"
-  check "own until note on doc-guard: switched off until <time>" "$H" 1 \
-    "$PFX doc-guard is switched off until $T" "kept off|git-guard|{"
+  check_json "own until note on doc-guard: switched off until <time>" "$H" \
+    "Switched off: doc-guard (until $T). Use /hook-dashboard to switch them back on." "git-guard|kept off" \
+    "$PFX doc-guard is switched off until $T" "kept off|git-guard"
 
   H="$(new_fixture sw-until-timer routed)"; put_note "$H" git-guard "until $((now + 3600))"
-  check "own until note on a timer hook: switched off until <time>" "$H" 1 \
-    "$PFX git-guard is switched off until $T" "kept off|doc-guard|{"
+  check_json "own until note on a timer hook: switched off until <time>" "$H" \
+    "Switched off: git-guard (until $T). Use /hook-dashboard to switch them back on." "doc-guard|kept off" \
+    "$PFX git-guard is switched off until $T" "kept off|doc-guard"
 
   H="$(new_fixture sw-keep routed)"; put_note "$H" doc-guard keep
-  check "own keep note on doc-guard: kept off until switched back on" "$H" 1 \
-    "$PFX doc-guard is kept off until it is switched back on" "switched off until|git-guard|{"
+  check_json "own keep note on doc-guard: kept off until switched back on" "$H" \
+    "Switched off: doc-guard (kept off). Use /hook-dashboard to switch them back on." "git-guard|until" \
+    "$PFX doc-guard is kept off until it is switched back on" "switched off until|git-guard"
 
   H="$(new_fixture sw-keep-timer routed)"; put_note "$H" git-guard keep
   check "keep note on a timer hook (git-guard): no line, it does not count" "$H" 0 "" ""
@@ -425,11 +474,14 @@ run_cases() {
   H="$(new_fixture sw-two routed)"
   put_note "$H" judge-guard keep
   put_note "$H" doc-guard "until $((now + 3600))"
-  check "two own notes: two lines" "$H" 2 \
-    "$PFX doc-guard is switched off until $T|$PFX judge-guard is kept off until it is switched back on" "{"
-  first="$(HOME="$H" bash "$HOOK" 2>/dev/null | sed -n 1p)"
-  case "$first" in *doc-guard*) ok "...and in alphabetical order of ID (doc-guard before judge-guard)" ;;
-    *) bad "...and in alphabetical order of ID (doc-guard before judge-guard)" "  first line: $first" ;; esac
+  check_json "two own notes: two lines in additionalContext, one sentence on screen" "$H" \
+    "Switched off: doc-guard (until $T), judge-guard (kept off). Use /hook-dashboard to switch them back on." "" \
+    "$PFX doc-guard is switched off until $T|$PFX judge-guard is kept off until it is switched back on" ""
+  # One JSON line holds every name, so the order is read inside the fields: the lines in
+  # additionalContext are joined by a newline, the names in systemMessage by a comma.
+  check_json "...and in alphabetical order of ID (doc-guard before judge-guard)" "$H" \
+    "doc-guard (until $T), judge-guard (kept off)" "judge-guard (kept off), doc-guard" \
+    "$PFX doc-guard is switched off until $T"$'\n'"$PFX judge-guard is kept off until it is switched back on" ""
 
   # Times are LOCAL time. Under UTC a gmtime-for-localtime mistake is invisible, so one case runs under
   # a zone with a half-hour offset and asserts the rendering moved with it.
@@ -438,7 +490,120 @@ run_cases() {
   T2="$(fmt_time $((now + 3600)))"
   [ "$T2" != "$T" ] || bad "fixture: Asia/Kolkata renders differently from UTC" "  both gave $T"
   check "times print in local time (TZ=Asia/Kolkata)" "$H" 1 "$PFX doc-guard is switched off until $T2" "$T"
+  # The case above only reads the line in additionalContext; this one reads the time on screen.
+  check_json "the on-screen time is local time too (TZ=Asia/Kolkata)" "$H" \
+    "Switched off: doc-guard (until $T2)." "$T" "$PFX doc-guard is switched off until $T2" "$T"
   TZ=UTC; export TZ
+
+  # =========================================================================
+  # 14b. Contract 4: the sentence "Switched off: ..." on screen. Exact wording, so each case reads the whole
+  # of systemMessage (check_message) as well as the shape of the object and its two fields (check_json).
+  # =========================================================================
+  TAIL=" Use /hook-dashboard to switch them back on."
+  now="$(date +%s)"; T="$(fmt_time $((now + 3600)))"; T3="$(fmt_time $((now + 7200)))"
+  ALL_SENTENCE="All switchable hooks are switched off until $T3. To turn them back on early, use /hook-dashboard or delete ~/.claude/hooks/state/switches/all."
+
+  H="$(new_fixture m-keep routed)"; put_note "$H" doc-guard keep
+  check_message "one hook kept off: the message is that sentence and nothing else" "$H" \
+    "Switched off: doc-guard (kept off).$TAIL"
+  check_json "one hook kept off: additionalContext still has its line" "$H" \
+    "Switched off: doc-guard" "launcher|All switchable" \
+    "$PFX doc-guard is kept off until it is switched back on" ""
+
+  H="$(new_fixture m-timer routed)"; put_note "$H" git-guard "until $((now + 3600))"
+  check_message "one hook on a timer: the sentence names it with its time" "$H" \
+    "Switched off: git-guard (until $T).$TAIL"
+
+  H="$(new_fixture m-example routed)"
+  put_note "$H" doc-guard keep; put_note "$H" git-guard "until $((now + 3600))"
+  check_message "the sentence from the spec: doc-guard kept off, git-guard on a timer" "$H" \
+    "Switched off: doc-guard (kept off), git-guard (until $T).$TAIL"
+
+  # Four hooks, notes written in an order unlike the alphabet, each with its own time.
+  H="$(new_fixture m-several routed)"
+  put_note "$H" scan-secrets "until $((now + 7200))"; put_note "$H" judge-guard "until $((now + 7200))"
+  put_note "$H" git-guard "until $((now + 3600))"; put_note "$H" doc-guard keep
+  check_message "several hooks: alphabetical order, each with its own time" "$H" \
+    "Switched off: doc-guard (kept off), git-guard (until $T), judge-guard (until $T3), scan-secrets (until $T3).$TAIL"
+
+  H="$(new_fixture m-all-alone routed)"; put_note "$H" all "until $((now + 7200))"
+  check_message "all-off alone: the message is the all-off sentence, with no switched-off sentence" "$H" "$ALL_SENTENCE"
+  check_json "all-off alone: the sentence is absent from systemMessage" "$H" \
+    "All switchable hooks are switched off until $T3" "Switched off:|(kept off)|(until" \
+    "$PFX all switchable hooks are switched off until $T3" "$PFX doc-guard"
+
+  H="$(new_fixture m-all-own routed)"
+  put_note "$H" all "until $((now + 7200))"; put_note "$H" judge-guard "until $((now + 3600))"
+  put_note "$H" doc-guard keep
+  check_message "all-off plus own notes: all-off sentence first, then doc-guard before judge-guard" "$H" \
+    "Switched off: doc-guard (kept off), judge-guard (until $T).$TAIL" "$ALL_SENTENCE"
+  check_json "all-off plus own notes: additionalContext has the all-off line and both own lines" "$H" \
+    "doc-guard (kept off), judge-guard (until $T)" "" \
+    "$PFX all switchable hooks are switched off until $T3|$PFX doc-guard is kept off|$PFX judge-guard is switched off until $T" ""
+
+  H="$(new_fixture m-bad-launcher routed)"
+  printf '#!/bin/bash\nif then fi\n' > "$H/.claude/hooks/run-hook.sh"; put_note "$H" doc-guard keep
+  check_message "broken launcher plus an own note: the launcher sentence first, then the switched-off one" "$H" \
+    "Switched off: doc-guard (kept off).$TAIL" "The hook launcher run-hook.sh is broken (exited 2)"
+  check_json "broken launcher plus an own note: additionalContext has both lines" "$H" \
+    "blocking every command|Switched off: doc-guard" "" \
+    "$PFX the hook launcher is broken — $H/.claude/hooks/run-hook.sh exited 2, so the switchable hooks are blocking every command|$PFX doc-guard is kept off until it is switched back on" ""
+
+  H="$(new_fixture m-untested routed)"; rm -f "$H/.claude/hooks/lib/launcher-check.sh"
+  put_note "$H" git-guard "until $((now + 3600))"
+  check_message "untested launcher plus an own note: the untested sentence first, then the switched-off one" "$H" \
+    "Switched off: git-guard (until $T).$TAIL" "could not be tested because hooks/lib/launcher-check.sh is missing"
+
+  H="$(new_fixture m-all-launcher-own routed)"
+  printf '#!/bin/bash\nexit 3\n' > "$H/.claude/hooks/run-hook.sh"
+  put_note "$H" all "until $((now + 7200))"; put_note "$H" doc-guard keep
+  check_message "launcher, all-off and own notes together: three sentences in that order" "$H" \
+    "Switched off: doc-guard (kept off).$TAIL" "The hook launcher run-hook.sh is broken (exited 3)" "$ALL_SENTENCE"
+
+  # Only notes that count are named. An expired note alone changes nothing: plain text, no output.
+  H="$(new_fixture m-expired routed)"; put_note "$H" doc-guard "until $((now - 100))"
+  check "an expired note alone: no output at all" "$H" 0 "" ""
+
+  H="$(new_fixture m-expired-launcher routed)"
+  printf '#!/bin/bash\nif then fi\n' > "$H/.claude/hooks/run-hook.sh"
+  put_note "$H" doc-guard "until $((now - 100))"; put_note "$H" judge-guard banana
+  check_json "an expired and a malformed note beside a broken launcher: not named" "$H" \
+    "blocking every command" "Switched off:|doc-guard|judge-guard" \
+    "$PFX the hook launcher is broken" "doc-guard|judge-guard|switched off|kept off"
+
+  H="$(new_fixture m-wrong-kind routed)"
+  put_note "$H" git-guard keep; put_note "$H" doc-guard "until $((now + 3600))"
+  check_message "a keep note on a timer hook does not count: only doc-guard is named" "$H" \
+    "Switched off: doc-guard (until $T).$TAIL"
+  check_json "...and git-guard is in neither field" "$H" "doc-guard" "git-guard" "$PFX doc-guard" "git-guard"
+
+  H="$(new_fixture m-stray routed)"
+  put_note "$H" .doc-guard.k3j2.tmp "until $((now + 3600))"; put_note "$H" all.tmp4471 "until $((now + 3600))"
+  put_note "$H" judge-guard keep
+  check_message "stray temp files in the switches folder are not named" "$H" \
+    "Switched off: judge-guard (kept off).$TAIL"
+
+  H="$(new_fixture m-unlisted routed)"
+  put_note "$H" not-in-the-rules "until $((now + 3600))"; put_note "$H" doc-guard keep
+  check_message "a note for an ID the rules file does not list is not named" "$H" \
+    "Switched off: doc-guard (kept off).$TAIL"
+
+  # The readers broken: no sentence is invented, and the one line keeps its plain-text form.
+  H="$(new_fixture m-readers-gone routed)"
+  rm -f "$H/.claude/hooks/lib/hook_switches.py"; put_note "$H" doc-guard keep
+  check "hook_switches.py missing beside a note: still the one plain line, no sentence" "$H" 1 \
+    "$PFX the hook switches could not be read" "Switched off|{"
+
+  # Not routed: nothing is read, nothing is said.
+  H="$(new_fixture m-unrouted plain)"; put_note "$H" doc-guard keep
+  check "not routed: a kept-off note says nothing, as before" "$H" 0 "" ""
+
+  # The lines Claude gets are the same lines as before: the sentence is a screen-only addition.
+  H="$(new_fixture m-claude-lines routed)"
+  put_note "$H" doc-guard keep; put_note "$H" git-guard "until $((now + 3600))"
+  check_json "the sentence is not repeated in additionalContext" "$H" "Switched off:" "" \
+    "$PFX doc-guard is kept off until it is switched back on|$PFX git-guard is switched off until $T" \
+    "Switched off:|/hook-dashboard"
 
   # =========================================================================
   # 15-17. The all-off note

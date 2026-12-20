@@ -12,7 +12,9 @@
 #   * what a table cannot hold: no rules file, an unreadable rules file, the rules-file grammar, a note
 #     that is a folder, a link, unreadable, holds a NUL or is 1 MB, and a clock that cannot be read;
 #   * the spec's Gherkin scenarios, with the REAL hooks/git-guard.sh and hooks/lib/launcher-check.sh;
-#   * facts about the real repo: modes, the rules file's exact contents, and hook IDs against settings.json.
+#   * facts about the real repo: modes, the rules file's exact contents, and hook IDs against settings.json;
+#   * the skip record (section 8; spec docs/features/hook-switch-visibility.md, "Contract 1"): the one line
+#     a skip appends, what each ID rule lets through, and every way the line cannot be read or written.
 #
 # The launcher under test is COPIED into a throwaway hooks folder, because it resolves its folders
 # beside itself. The clock is a stub `date` earlier on PATH that prints a file this suite controls.
@@ -551,6 +553,256 @@ if [ -r "$REAL_RULES" ]; then
   done
 else unmatched=" (rules file missing)"; fi
 check "every rules-file ID matches exactly one registered script in settings.json${unmatched:+ (not: $unmatched)}" test -z "$unmatched"
+
+# ================================================================ 8. the skip record
+# Spec: docs/features/hook-switch-visibility.md, "Contract 1". A skip appends one tab-separated line to
+# state/skips/<epoch seconds / 2592000>.log: time, hook ID, own|all, event, session, call.
+TAB=$'\t'
+SKIP_RULES=$'# fixture\ngit-guard timer\nt-hook timer\nk-hook keep\ndoc-guard keep\n'
+GOOD_JSON='{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo CANARY-7"},"session_id":"sess-1_A","tool_use_id":"toolu_01AbC-9"}'
+GOOD_IDS="PreToolUse${TAB}sess-1_A${TAB}toolu_01AbC-9"
+NO_IDS="-${TAB}-${TAB}-"
+FAKE_LOG=680 # 1765000000 / 2592000, rounded down
+SKIP_DEADLINE_TENTHS=50
+mk_hook "$FIX/git-guard.sh"
+NW_N=0
+printf '%s' "$GOOD_JSON" >"$TMP/good.json"
+L128="$(head -c 128 /dev/zero | tr '\000' a)"
+
+mk_skip_env() { # name: a hooks folder where t-hook has a valid own note; SK is its skips folder
+  mk_env "$1" "$SKIP_RULES"; SK="$H/state/skips"; set_clock "$FAKE_NOW"
+  note t-hook "until $((FAKE_NOW + 3600))"
+}
+log_text() { local f; for f in "$SK"/*.log; do [ -f "$f" ] && cat "$f"; done; }
+one_line_is() { # name, the one line the log must hold (no newline); the launcher must also have skipped silently
+  local got; got="$(log_text; echo x)"; got=${got%x}
+  if was_skipped && [ "$got" = "$2"$'\n' ]; then ok "$1"
+  else bad "$1" "$(detail) log=[$(printf '%s' "$got" | head -c 300 | cat -v)] want=[$(printf '%s' "$2" | cat -v)]"; fi
+}
+rec() { # name, stdin file, the three expected ID fields [, hook ID [, note field]]; starts from no skips folder
+  rm -rf "$SK"
+  RL_STDIN="$2" run_launcher "${RL_BIN:-$L}" "$FIX/${4:-t-hook}.sh"
+  one_line_is "$1" "$FAKE_NOW${TAB}${4:-t-hook}${TAB}${5:-own}${TAB}$3"
+}
+# The sender is piped in, so a launcher that leaves input unread gives it a broken pipe. Sets SRC (sender's
+# exit) and RC (launcher's); both are 124 when the launcher has not finished in 5 seconds.
+run_piped() { # stdin file, hook script
+  rm -f "$TMP/piped.rc"
+  ( cat "$1" | LC_ALL="${RL_LOCALE:-C}" PATH="$TMP/bin:$ORIG_PATH" "$L" "$2" >"$TMP/out" 2>"$TMP/err"
+    printf '%s %s' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}" >"$TMP/piped.rc" ) &
+  local sp=$! n=0
+  while kill -0 "$sp" 2>/dev/null; do
+    n=$((n+1))
+    if [ "$n" -gt "$SKIP_DEADLINE_TENTHS" ]; then pkill -9 -P "$sp" 2>/dev/null; kill -9 "$sp" 2>/dev/null; wait "$sp" 2>/dev/null; RC=124; SRC=124; return; fi
+    sleep 0.1
+  done
+  wait "$sp"; read -r SRC RC <"$TMP/piped.rc"
+}
+
+# --- one line per skip, and what it holds
+mk_skip_env sk-basic; clear_notes; note git-guard "until $((FAKE_NOW + 3600))"
+for loc in $LOCALES; do
+  rm -rf "$SK"; RL_LOCALE="$loc" RL_STDIN="$TMP/good.json" run_launcher "$L" "$FIX/git-guard.sh" a
+  one_line_is "record [$loc]: git-guard off -> one line: time, hook, own, event, session, call" "$FAKE_NOW${TAB}git-guard${TAB}own${TAB}$GOOD_IDS"
+done
+check "record: the input really holds the canary text" grep -q CANARY-7 "$TMP/good.json"
+check "record: the canary text is nowhere under hooks/state" test -z "$(grep -r CANARY-7 "$H/state" 2>/dev/null)"
+check "record: no other part of the input (tool name) is under hooks/state either" test -z "$(grep -r Bash "$H/state" 2>/dev/null)"
+check "record: the log is named $FAKE_LOG.log and is the only file in skips" test "$(ls "$SK")" = "$FAKE_LOG.log"
+check "record: skips folder is 0700 and the log 0600" test "$(stat -f %Lp "$SK")/$(stat -f %Lp "$SK/$FAKE_LOG.log")" = 700/600
+rm -rf "$SK"; RL_STDIN="$TMP/good.json" run_launcher "$L" "$FIX/git-guard.sh"; RL_STDIN="$TMP/good.json" run_launcher "$L" "$FIX/git-guard.sh"
+check "record: two skips are two lines in the same file" test "$(wc -l <"$SK/$FAKE_LOG.log" | tr -d ' ')" = 2
+
+# --- own or all
+mk_skip_env sk-note; clear_notes; note all "until $((FAKE_NOW + 3600))"
+rec "all-off only: doc-guard's line says all" "$TMP/good.json" "$GOOD_IDS" doc-guard all
+rec "all-off only: a timer hook's line says all" "$TMP/good.json" "$GOOD_IDS" t-hook all
+note t-hook "until $((FAKE_NOW + 3600))"
+rec "own note and all note both valid: own" "$TMP/good.json" "$GOOD_IDS" t-hook own
+clear_notes; note all "until $((FAKE_NOW + 3600))"; note t-hook "until $((FAKE_NOW - 1))"
+rec "own note expired, all note valid: all" "$TMP/good.json" "$GOOD_IDS" t-hook all
+clear_notes; note all "until $((FAKE_NOW + 3600))"; mkdir "$SW/t-hook"
+rec "own note is a folder, all note valid: all" "$TMP/good.json" "$GOOD_IDS" t-hook all
+clear_notes; note k-hook keep; note all keep
+rec "keep hook kept off by its own note (the all note does not count): own" "$TMP/good.json" "$GOOD_IDS" k-hook own
+
+# --- a hook that runs leaves no record
+no_record() { # name, hook ID: the hook runs (exit $HOOK_EXIT) and no skips folder appears
+  rm -rf "$SK"; RL_STDIN="$TMP/good.json" run_launcher "$L" "$FIX/$2.sh"
+  if [ "$RC" -eq "$HOOK_EXIT" ] && [ ! -e "$SK" ] && [ ! -L "$SK" ]; then ok "$1"; else bad "$1" "$(detail) skips exists: $([ -e "$SK" ] && echo yes || echo no)"; fi
+}
+mk_skip_env sk-run; clear_notes
+no_record "no note: the hook runs and no skips folder is made" t-hook
+note t-hook "until $((FAKE_NOW - 1))"; no_record "expired note: runs, no record" t-hook
+note t-hook "until $((FAKE_NOW + 99999))"; no_record "note too far ahead: runs, no record" t-hook
+note t-hook "until 12x"; no_record "malformed note: runs, no record" t-hook
+rm -f "$SW/t-hook"; ln -s "$TMP/valid-note" "$SW/t-hook"; no_record "note is a link: runs, no record" t-hook
+rm -f "$SW/t-hook"; note n-hook "until $((FAKE_NOW + 3600))"; no_record "hook not in the rules file: runs, no record" n-hook
+rm -f "$SW/n-hook"; note t-hook "until $((FAKE_NOW + 3600))"; set_clock_failing; no_record "clock cannot be read: runs, no record" t-hook
+set_clock "$FAKE_NOW"
+# the run path starts no process, also not one the record would need: with PATH empty or stubbed it still runs
+rm -rf "$SK"; rm -f "$SW/t-hook"; : >"$STUBLOG"
+for prog in mkdir mktemp rm ls jq umask; do printf '#!/bin/bash\necho %s >>%s\nexit 0\n' "$prog" "$STUBLOG" >"$STUBS/$prog"; chmod 755 "$STUBS/$prog"; done
+for variant in "$TMP/nowhere" "$STUBS:$ORIG_PATH"; do
+  RL_PATH="$variant" RL_STDIN="$TMP/good.json" run_launcher "$L" "$TMP/fixb/t-hook.sh"
+  if [ "$RC" -eq 3 ] && grep -qx ran "$TMP/out" && [ ! -s "$STUBLOG" ] && [ ! -e "$SK" ]; then ok "run path (PATH=${variant%%:*}): the hook runs, no program is started, no skips folder"
+  else bad "run path (PATH=${variant%%:*}): the hook runs, no program is started, no skips folder" "$(detail) stub calls: $(tr '\n' ' ' <"$STUBLOG")"; fi
+done
+
+# --- the IDs cannot be read: one line, "-" in the last three fields
+mk_skip_env sk-ids
+printf '%s%s' "$GOOD_JSON" "$GOOD_JSON" >"$TMP/in.two"; printf '%s\n%s\n' "$GOOD_JSON" "$GOOD_JSON" >"$TMP/in.two2"
+printf '%s' 'this is not json' >"$TMP/in.text"; printf '%s' '{"hook_event_name":"PreToolUse","session_id":"sess-1_A","tool_use_id":"toolu_0' >"$TMP/in.cut"
+: >"$TMP/in.empty"; printf ' \n\n' >"$TMP/in.blank"; printf '[%s]' "$GOOD_JSON" >"$TMP/in.array"; printf '%s x' "$GOOD_JSON" >"$TMP/in.trail"
+printf '"PreToolUse"' >"$TMP/in.str"; printf 'null' >"$TMP/in.null"; head -c 100 /dev/zero >"$TMP/in.nul"
+for f in text cut two two2 empty blank array trail str null nul; do rec "IDs unreadable (input: $f): one line, last three fields -" "$TMP/in.$f" "$NO_IDS"; done
+# jq missing: the path is fixed, so the copy of the launcher gets a path that does not exist.
+JQ_PATH=/usr/bin/jq
+content="$(<"$L")"; stripped=${content//"$JQ_PATH"/}; jq_count=$(( (${#content} - ${#stripped}) / ${#JQ_PATH} ))
+if [ "$jq_count" -eq 1 ]; then
+  ok "jq missing: the launcher names $JQ_PATH exactly once"
+  printf '%s\n' "${content/"$JQ_PATH"//nonexistent/jq}" >"$H/run-hook-nojq.sh"; chmod 755 "$H/run-hook-nojq.sh"
+  RL_BIN="$H/run-hook-nojq.sh" rec "jq missing (path changed in a copy): one line, last three fields -" "$TMP/good.json" "$NO_IDS"
+else bad "jq missing: the launcher names $JQ_PATH exactly once" "    found $jq_count times"; fi
+rec "jq present (the unchanged launcher, same input): the IDs are recorded" "$TMP/good.json" "$GOOD_IDS"
+printf '#!/bin/bash\necho HACKED\n' >"$TMP/bin/jq"; chmod 755 "$TMP/bin/jq"
+JQ=/bin/false JQ_BIN=/bin/false rec "a fake jq on PATH and jq variables in the environment change nothing" "$TMP/good.json" "$GOOD_IDS"
+rm -f "$TMP/bin/jq"
+
+# --- the rule for each ID, under both locales; a value that breaks its rule gives - for that field only
+fields_case() { # name, three JSON tokens (event, session, call), then the three expected fields
+  printf '{"hook_event_name":%s,"session_id":%s,"tool_use_id":%s}' "$2" "$3" "$4" >"$TMP/in.json"
+  rec "$1" "$TMP/in.json" "$5${TAB}$6${TAB}$7"
+}
+field_rules() { # locale: every row runs with the launcher under that locale
+  local p="[$1]" e='"PreToolUse"' s='"sess-1_A"' c='"toolu_01"' EE=PreToolUse SS=sess-1_A CC=toolu_01 tok
+  fields_case "$p all good" "$e" "$s" "$c" $EE $SS $CC
+  fields_case "$p 128 characters kept in every field" "\"$L128\"" "\"$L128\"" "\"$L128\"" "$L128" "$L128" "$L128"
+  fields_case "$p 129 characters: - in every field" "\"${L128}a\"" "\"${L128}a\"" "\"${L128}a\"" - - -
+  fields_case "$p session and call may hold digits, _ and -" "$e" '"_-09AZaz"' '"-_9"' $EE _-09AZaz -_9
+  fields_case "$p empty strings" '""' '""' '""' - - -
+  for tok in '"Pre1"' '"Pre_Tool"' '"Pre-Tool"' '"Pre Tool"' '"Pre\n"' '"\nPre"' '"Pre\tTool"' '"Pre\u00e9"' '"Pre\u212a"' '"Pre\u017f"' '"\uff21re"' "$(printf '"Pre\303\251"')" '5' 'null' 'true' '["a"]' '{"a":"b"}'; do
+    fields_case "$p event $tok becomes - and the rest stay" "$tok" "$s" "$c" - $SS $CC
+  done
+  for tok in '"abc\n"' '"\nabc"' '"a\nb"' '"a b"' '"a.b"' '"a/b"' '"a\tb"' '"a\u0000b"' '"a\u00e9"' '"a\uff21"' '"a\u212a"' "$(printf '"a\303\251"')" '5' 'null' 'false' '["a"]' '{"a":"b"}'; do
+    fields_case "$p session $tok becomes - and the rest stay" "$e" "$tok" "$c" $EE - $CC
+    fields_case "$p call $tok becomes - and the rest stay" "$e" "$s" "$tok" $EE $SS -
+  done
+  printf '{"hook_event_name":"UserPromptSubmit","session_id":"s1"}' >"$TMP/in.json"
+  rec "$p an event with no call ID (not a tool call): - there, the rest kept" "$TMP/in.json" "UserPromptSubmit${TAB}s1${TAB}-"
+  printf '{}' >"$TMP/in.json"; rec "$p an empty object: - in all three" "$TMP/in.json" "$NO_IDS"
+}
+for loc in $LOCALES; do RL_LOCALE="$loc"; field_rules "$loc"; done; unset RL_LOCALE
+printf '{"hook_event_name":"PreToolUse","session_id":"a\377b","tool_use_id":"c"}' >"$TMP/in.json"
+rec "invalid UTF-8 in the session: - there, the rest kept" "$TMP/in.json" "PreToolUse${TAB}-${TAB}c"
+
+# --- input that jq gives up on is still read to the end
+big_error_json() { { printf '{"a": nope, "b": "'; head -c "$2" /dev/zero | tr '\000' a; printf '"}'; } >"$1"; }
+mk_skip_env sk-big
+for size in 204800 1048576 3145728; do
+  big_error_json "$TMP/big.json" "$size"; rm -rf "$SK"
+  run_piped "$TMP/big.json" "$FIX/t-hook.sh"
+  if [ "$SRC" -eq 0 ]; then one_line_is "an error near the start and $size bytes after it: the sender gets no broken pipe, one line with -" "$FAKE_NOW${TAB}t-hook${TAB}own${TAB}$NO_IDS"
+  else bad "an error near the start and $size bytes after it: the sender gets no broken pipe" "    sender exit $SRC, launcher exit $RC"; fi
+done
+
+# --- the log cannot be written: exit 0 in 5 seconds, silent, all input read, nothing written anywhere
+big_error_json "$TMP/big.json" 1048576
+nowrite_case() { # name, setup function, check function (success = nothing was written)
+  NW_N=$((NW_N+1)); mk_skip_env "nw-$NW_N"; rm -rf "$SK"; "$2"
+  run_piped "$TMP/big.json" "$FIX/t-hook.sh"
+  if [ "$RC" -eq 0 ] && [ "$SRC" -eq 0 ] && [ ! -s "$TMP/out" ] && [ ! -s "$TMP/err" ]; then ok "log unwritable ($1): exit 0 in time, silent, all input read"
+  else bad "log unwritable ($1): exit 0 in time, silent, all input read" "    launcher exit $RC, sender exit $SRC (124 = still waiting after 5 s) $(detail)"; fi
+  if "$3"; then ok "log unwritable ($1): nothing was written"; else bad "log unwritable ($1): nothing was written" "    $(ls -lA "$SK" 2>&1 | head -5)"; fi
+  chmod -R u+rwx "$H" 2>/dev/null
+}
+nw_ro() { mkdir "$SK" && chmod 500 "$SK"; [ ! -w "$SK" ] || printf 'precondition: skips is still writable (running as a user that bypasses chmod?)\n' >&2; }
+nw_ro_ok() { chmod 700 "$SK"; [ -z "$(ls -A "$SK")" ]; }
+nw_folder_link() { mkdir "$H/target" && ln -s "$H/target" "$SK"; }
+nw_folder_link_ok() { [ -z "$(ls -A "$H/target")" ]; }
+nw_file() { printf plain >"$SK"; }
+nw_file_ok() { [ -f "$SK" ] && [ "$(<"$SK")" = plain ]; }
+nw_log_link() { mkdir "$SK" && printf orig >"$H/target" && ln -s "$H/target" "$SK/$FAKE_LOG.log"; }
+nw_log_link_ok() { [ "$(<"$H/target")" = orig ] && [ -L "$SK/$FAKE_LOG.log" ]; }
+nw_log_dangling() { mkdir "$SK" && ln -s "$H/target" "$SK/$FAKE_LOG.log"; }
+nw_log_dangling_ok() { [ ! -e "$H/target" ] && [ -L "$SK/$FAKE_LOG.log" ]; }
+nw_log_fifo() { mkdir "$SK" && mkfifo "$SK/$FAKE_LOG.log"; }
+nw_log_fifo_ok() { [ -p "$SK/$FAKE_LOG.log" ]; }
+nw_log_dir() { mkdir -p "$SK/$FAKE_LOG.log"; }
+nw_log_dir_ok() { [ -d "$SK/$FAKE_LOG.log" ] && [ -z "$(ls -A "$SK/$FAKE_LOG.log")" ]; }
+nowrite_case "a skips folder it cannot write" nw_ro nw_ro_ok
+nowrite_case "skips is a link to a folder" nw_folder_link nw_folder_link_ok
+nowrite_case "skips is a file" nw_file nw_file_ok
+nowrite_case "the log path is a link to a file" nw_log_link nw_log_link_ok
+nowrite_case "the log path is a link to nothing" nw_log_dangling nw_log_dangling_ok
+nowrite_case "the log path is a named pipe" nw_log_fifo nw_log_fifo_ok
+nowrite_case "the log path is a folder" nw_log_dir nw_log_dir_ok
+
+# --- a switched-off hook started with no readable input: stdin closed, or /dev/null
+# A closed stdin once hung the launcher for good: the command substitution's pipe took descriptor 0, so
+# jq read its own output. The launcher runs in its own process group (job control) so a hang is killed
+# whole -- the launcher and its jq -- and a red run can never block the suite or leave a process behind.
+# Sets RC (124 when the launcher has not finished in 5 seconds).
+run_stdin_case() { # closed|devnull, hook script
+  local mode=$1 hook=$2 gp n=0
+  set -m
+  if [ "$mode" = closed ]; then
+    LC_ALL=C PATH="$TMP/bin:$ORIG_PATH" "$L" "$hook" <&- >"$TMP/out" 2>"$TMP/err" &
+  else
+    LC_ALL=C PATH="$TMP/bin:$ORIG_PATH" "$L" "$hook" </dev/null >"$TMP/out" 2>"$TMP/err" &
+  fi
+  gp=$!
+  set +m
+  while kill -0 "$gp" 2>/dev/null; do
+    n=$((n+1))
+    if [ "$n" -gt "$SKIP_DEADLINE_TENTHS" ]; then kill -9 -- "-$gp" 2>/dev/null; kill -9 "$gp" 2>/dev/null; wait "$gp" 2>/dev/null; RC=124; return; fi
+    sleep 0.1
+  done
+  wait "$gp"; RC=$?
+}
+mk_skip_env sk-nostdin
+for mode in closed devnull; do
+  rm -rf "$SK"; run_stdin_case "$mode" "$FIX/t-hook.sh"
+  one_line_is "stdin $mode: a switched-off hook exits 0 in 5 seconds, silent, one line with - IDs" "$FAKE_NOW${TAB}t-hook${TAB}own${TAB}$NO_IDS"
+done
+# the same launcher, input that does exist, so the two cases above cannot pass for an unrelated reason
+rm -rf "$SK"; RL_STDIN="$TMP/good.json" run_launcher "$L" "$FIX/t-hook.sh"
+one_line_is "stdin closed control: the same hook with a real input file records its IDs" "$FAKE_NOW${TAB}t-hook${TAB}own${TAB}$GOOD_IDS"
+
+# --- the log number, and the clock reading used for the decision
+mk_skip_env sk-num
+for pair in "1765000000 680" "1814399999 699" "1814400000 700" "0 0"; do
+  read -r clk n <<<"$pair"; set_clock "$clk"; clear_notes; note t-hook "until $((clk + 3600))"; rm -rf "$SK"
+  RL_STDIN="$TMP/good.json" run_launcher "$L" "$FIX/t-hook.sh"
+  one_line_is "clock $clk: the line says $clk and goes to $n.log" "$clk${TAB}t-hook${TAB}own${TAB}$GOOD_IDS"
+  check "clock $clk: the only file in skips is $n.log" test "$(ls "$SK")" = "$n.log"
+done
+set_clock "$FAKE_NOW"; clear_notes; note t-hook "until $((FAKE_NOW + 3600))"
+# a clock that moves 1000 s on every call: the line must carry the first reading, and date runs once
+mkdir -p "$TMP/bin2"; rm -f "$TMP/datecount"
+printf '%s\n' '#!/bin/bash' "C=$TMP/datecount" 'n=0; [ -r "$C" ] && IFS= read -r n <"$C"' 'n=$((n+1)); printf "%s" "$n" >"$C"' "printf '%s\\n' \$(($FAKE_NOW + (n-1)*1000))" >"$TMP/bin2/date"; chmod 755 "$TMP/bin2/date"
+rm -rf "$SK"; RL_PATH="$TMP/bin2:$ORIG_PATH" RL_STDIN="$TMP/good.json" run_launcher "$L" "$FIX/t-hook.sh"
+one_line_is "a clock that moves on: the time field is the reading the decision used" "$FAKE_NOW${TAB}t-hook${TAB}own${TAB}$GOOD_IDS"
+check "a clock that moves on: date is called once" test "$(<"$TMP/datecount")" = 1
+
+# --- modes whatever the umask, and 20 launchers at once
+mk_skip_env sk-umask
+for um in 000 077 0277 0777; do
+  rm -rf "$SK"; ( umask "$um"; PATH="$TMP/bin:$ORIG_PATH" "$L" "$FIX/t-hook.sh" ) <"$TMP/good.json" >"$TMP/out" 2>"$TMP/err"; RC=$?
+  check "umask $um: skips is 0700 and the log 0600, one line" test "$(stat -f %Lp "$SK")/$(stat -f %Lp "$SK/$FAKE_LOG.log")/$(wc -l <"$SK/$FAKE_LOG.log" | tr -d ' ')" = 700/600/1
+done
+for round in 1 2 3 4 5; do
+  mk_skip_env "sk-conc$round"; rm -rf "$SK" "$TMP/go"; pids=""; want=""
+  for i in $(seq 1 20); do
+    printf '{"hook_event_name":"PreToolUse","session_id":"c%s","tool_use_id":"t%s"}' "$i" "$i" >"$TMP/conc.$i"
+    ( umask 000; while [ ! -e "$TMP/go" ]; do :; done; PATH="$TMP/bin:$ORIG_PATH" exec "$L" "$FIX/t-hook.sh" ) <"$TMP/conc.$i" >"$TMP/conc.out.$i" 2>"$TMP/conc.err.$i" &
+    pids="$pids $!"; want="$want$FAKE_NOW${TAB}t-hook${TAB}own${TAB}PreToolUse${TAB}c$i${TAB}t$i"$'\n'
+  done
+  : >"$TMP/go"; for p in $pids; do wait "$p"; done
+  got="$(cat "$SK"/*.log 2>/dev/null | LC_ALL=C sort)"; want="$(printf '%s' "$want" | LC_ALL=C sort)"
+  noise="$(cat "$TMP"/conc.out.* "$TMP"/conc.err.* 2>/dev/null)"
+  check "20 launchers at once, no skips folder yet (round $round): 20 whole lines, nothing printed, skips 0700" test "$got" = "$want" -a -z "$noise" -a "$(stat -f %Lp "$SK")" = 700
+done
 
 # ================================================================ tally
 printf '%d/%d passed\n' "$pass" "$((pass+fail))"

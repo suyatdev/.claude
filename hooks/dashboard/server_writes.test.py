@@ -123,7 +123,7 @@ def _():
         expect(r.status == 200, r.status, r.body[:200])
         until = now_window(s.tree.note("all"), before, after)
         body = r.json()
-        expect(set(body) == {"now", "live", "all_off_until", "categories", "hooks", "counts", "unlisted"}, sorted(body))
+        expect(set(body) == {"now", "live", "all_off_until", "categories", "hooks", "counts", "unlisted", "skips"}, sorted(body))
         expect(body["all_off_until"] == until, body["all_off_until"], until)
         states = {h["id"]: h["state"] for h in body["hooks"]}
         expect(states["git-guard"] == "off" and states["doc-guard"] == "off" and states["live-handoff"] == "off", states)

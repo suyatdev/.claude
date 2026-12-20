@@ -68,6 +68,7 @@ button.primary { background: var(--ink); color: var(--bg); border-color: var(--i
 .toolbar .find input { flex: 1; min-width: 0; }
 .toolbar input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
 #counts-note { color: var(--muted); font-size: .88rem; max-width: 46rem; margin: .8rem 0 0; }
+#skips-note { color: var(--muted); font-size: .88rem; max-width: 46rem; margin: .4rem 0 0; }
 #shown-note { color: var(--muted); font-size: .88rem; margin: .4rem 0 0; }
 
 #hook-list section { margin-top: 2rem; }
@@ -158,6 +159,7 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
   </div>
   <p id="counts-note">Counting how often hooks refused things&hellip;</p>
   <p><button type="button" id="counts-retry" hidden>Check again</button></p>
+  <p id="skips-note"></p>
   <p id="shown-note" aria-live="polite"></p>
 
   <p id="loading">Loading the hooks&hellip;</p>
@@ -186,6 +188,7 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
   const STATE_WORDS = { 'on': 'On', 'off': 'Off', 'kept-off': 'Kept off', 'not-working': 'Not working',
     'not-connected': 'Not connected', 'outside': 'Other app' };
   const OFF_STATES = ['off', 'kept-off'];
+  const SKIPS_EXPLAINED = 'A skip is a call that was not checked because its hook was switched off. It does not mean the hook would have refused it.';
   const records = new Map();
   const busy = new Set();
   let busyAll = false;
@@ -236,6 +239,32 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
     const when = new Date(epoch * 1000);
     const time = when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
     return when.toDateString() === new Date().toDateString() ? time : time + ' tomorrow';
+  }
+
+  function dateTimeText(epoch) {
+    const when = new Date(epoch * 1000);
+    if (Number.isNaN(when.getTime())) { return ''; }
+    return when.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
+  }
+
+  // What the server sent about skips, or null when it is missing or not an object: a page that talks to an
+  // older or odd server shows nothing about skips, never a guess.
+  function skipsOf() {
+    const skips = state.skips;
+    return skips && typeof skips === 'object' && !Array.isArray(skips) ? skips : null;
+  }
+
+  // "Skipped 14 times in the last 30 days, last on Dec 19, 3:42 PM", or '' for a hook with no recorded skip.
+  // Only whole numbers are shown: a count or time that is anything else draws no line rather than a wrong one.
+  function skipLine(hookId) {
+    const skips = skipsOf();
+    if (!skips || skips.status !== 'ready' || !skips.by_id || typeof skips.by_id !== 'object') { return ''; }
+    if (!Object.prototype.hasOwnProperty.call(skips.by_id, hookId)) { return ''; }
+    const entry = skips.by_id[hookId];
+    if (!entry || !Number.isInteger(entry.count) || entry.count < 1 || !Number.isInteger(entry.last) || entry.last < 0) { return ''; }
+    const when = dateTimeText(entry.last);
+    if (!when) { return ''; }
+    return 'Skipped ' + entry.count + (entry.count === 1 ? ' time' : ' times') + ' in the last 30 days, last on ' + when;
   }
 
   // ---- messages -------------------------------------------------------------------------------------------
@@ -319,6 +348,9 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
     rec.countLabel = make('span');
     rec.counter.append(rec.count, ' ', rec.countLabel);
     main.appendChild(rec.counter);
+    rec.skipped = role(make('p', 'counter'), 'skipped');
+    rec.skipped.hidden = true;
+    main.appendChild(rec.skipped);
     rec.notes = make('div', 'notes');
     main.appendChild(rec.notes);
     rec.controls = make('div', 'controls');
@@ -437,6 +469,7 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
       unlisted.appendChild(items);
     }
     renderCountsNote();
+    renderSkipsNote();
   }
 
   function renderCountsNote() {
@@ -451,6 +484,20 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
       text += ' Counting is in progress, so no numbers are shown yet.';
     }
     $('counts-note').textContent = text;
+  }
+
+  function renderSkipsNote() {
+    const skips = skipsOf();
+    let text = SKIPS_EXPLAINED;
+    if (skips && skips.status === 'failed') {
+      text += ' The skip record could not be read.';
+    } else if (skips && skips.status === 'ready' && Number.isInteger(skips.unreadable) && skips.unreadable > 0) {
+      text += skips.unreadable === 1
+        ? ' 1 line in the skip record was damaged and is left out.'
+        : ' ' + skips.unreadable + ' lines in the skip record were damaged and are left out.';
+    }
+    if (skips && skips.cleanup === 'failed') { text += ' Old skip records could not be deleted.'; }
+    $('skips-note').textContent = text;
   }
 
   function note(rec, name, className, text) {
@@ -469,6 +516,9 @@ details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
     rec.counter.hidden = !ready;
     rec.count.textContent = ready ? String(mine) : '';
     rec.countLabel.textContent = ready ? (mine === 1 ? 'refusal in the last 30 days' : 'refusals in the last 30 days') : '';
+    const skipText = skipLine(hook.id);
+    rec.skipped.textContent = skipText;
+    rec.skipped.hidden = !skipText;
 
     rec.notes.replaceChildren();
     if (hook.state_reason) { rec.notes.appendChild(role(rich('p', '', hook.state_reason), 'state-reason')); }
