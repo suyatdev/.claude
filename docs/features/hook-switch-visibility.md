@@ -560,7 +560,11 @@ Task 6, 2026-12-20, on commit 0d8a141. "Before" is `origin/main`. Everything pas
 - **Review, 2026-12-20:** the observability judge gave risk low, confidence high, no dimension failed, on 001ba10.
   Two findings were fixed after it: the launcher hung when a switched-off hook was started with its input closed
   (`origin/main` exits at once), and ADR 0058 still said Task 6 had not been done.
-- Open, left for later. Each affects only the skip counts; no check is blocked or wrongly skipped:
+  A second review on 191356a passed all ten dimensions. PR #134.
+- Open, left for later. The first three affect only the skip record: the count, and for a lost line its call ID
+  too. No check is blocked or wrongly skipped:
   - If a line was cut off halfway, the next good line joins it. Both are lost and count as one `unreadable` line.
   - A line for a hook that has since left `switch-rules.conf` counts as `unreadable`, so the page calls it damaged.
   - On a full disk the line is lost with no message (the judge's trial, with a file size limit of 0).
+  - `hooks/run-hook.test.sh` leaves one process behind when its named-pipe case fails, because it stops only direct
+    children (line 596). A passing run leaves none.
