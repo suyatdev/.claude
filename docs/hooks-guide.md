@@ -1256,7 +1256,7 @@ Claude Code skips a hook whose script is missing without saying anything, so a g
 
 Its newer duties come from the switches. It runs the launcher once on a test hook that does nothing except exit with code 47, with a 2-second limit. Any other result means the launcher is broken. It then names each hook that is switched off at the moment, with the time it comes back or a note that it is kept off, and adds one line when the all-off switch is on.
 
-When the launcher is broken, or all-off is on, it shows a message on your screen. A launcher that exits with code 2 is the dangerous case, because Claude Code reads that as a block, so every command is refused. Then the message gives the repair steps for your own Terminal. Every other finding is plain text that Claude sees but you do not. When all is well, it prints nothing.
+When the launcher is broken, when all-off is on, or when even one hook is switched off, it shows a message on your screen. A launcher that exits with code 2 is the dangerous case, because Claude Code reads that as a block, so every command is refused. Then the message gives the repair steps for your own Terminal. Every other finding goes to Claude only, and you do not see it. When all is well, it prints nothing.
 
 What it misses: the script calls itself a smoke alarm, not a lock. If `settings.json` disappears, this hook's registration disappears with it. It also cannot tell a working guard from a broken one that simply returns success. It does not check the Orca command, because that command is too complex to read a script path from.
 
@@ -1278,7 +1278,7 @@ What it misses: the script calls itself a smoke alarm, not a lock. If `settings.
 
 - **What you or Claude do:** You kept `phase-guard` switched off and start a new session.
 - **What the hook says:** verify-hook-wiring: phase-guard is kept off until it is switched back on
-- **What happens next:** Claude gets this line as context. It is plain text, so it does not appear on your screen.
+- **What happens next:** Claude gets this line as context. Your screen shows a message too: "Switched off: phase-guard (kept off). Use /hook-dashboard to switch them back on."
 
 **What you lose if it is off:** A missing script, a broken launcher, a changed `settings.json` or a hook left switched off would go unnoticed, because Claude Code skips a hook it cannot run without saying anything.
 

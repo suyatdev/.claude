@@ -509,8 +509,9 @@ such suites, so run them by hand before each commit that touches their code.
 - [x] Task 4 — the start message (Contract 4) and the header comment on output form, with cases in
   `hooks/verify-hook-wiring.launcher.test.sh` (591 lines today)
   - Done 2026-12-20.
-- [ ] Task 5 — docs: an ADR that extends 0057, the catalog and rebuilt guide, `hooks/README.md` with the
+- [x] Task 5 — docs: an ADR that extends 0057, the catalog and rebuilt guide, `hooks/README.md` with the
   look-up steps, the `rules/gates.md` hook-switch bullet, the README Roadmap
+  - Done 2026-12-20 (ADR 0058). The Roadmap line gets its PR number when the PR is opened.
   - Sentences that become false or incomplete, beside the file headers named in the tasks above:
     - `hooks/catalog.json`, under `verify-hook-wiring`: "When the launcher is broken, or all-off is on, it shows a
       message on your screen"; "Every other finding is plain text that Claude sees but you do not"; and, in the

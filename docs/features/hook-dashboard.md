@@ -115,6 +115,7 @@ run through the launcher or be switchable.
 - Off, meaning the hook is listed and either its own note or the `all` note is valid → read and discard
   stdin, print nothing, exit 0. Each note is judged on its own: a doubtful note simply does not count, so
   a broken own note plus a valid `all` note is off, and a valid own note plus a broken `all` note is off.
+  (Since `docs/features/hook-switch-visibility.md`, Contract 1: it also appends one line to the skip record first.)
 - **Anything doubtful runs the hook:** rules file missing, ID not listed, switch not a regular file,
   unreadable or malformed, expiry in the past, expiry more than 8 hours and 60 seconds ahead,
   non-digits, a number over 11 digits, or a current time that is empty or not digits. Measured on bash
@@ -237,6 +238,7 @@ requires `hookEventName` (code.claude.com/docs/en/hooks.md), and output that fai
 every command (repair from Terminal); 0, 126, 127 or a timeout means they are not running (Claude can
 repair it). The same JSON form is used when the all-off note is valid, so Mark sees on screen that the
 switchable hooks are off and until when. In every other case its output stays plain text as today.
+*Changed by `docs/features/hook-switch-visibility.md` (ADR 0058), Contract 4: a single switched-off hook now also makes the output JSON, with a "Switched off: ..." sentence in `systemMessage`. With nothing switched off and a working launcher it still stays plain text.*
 
 `verify-hook-wiring.sh` also prints one line per hook currently switched off, going through the IDs in
 the rules file (never by listing the folder, which can hold temp files), with when it returns, and one
@@ -480,5 +482,5 @@ Measured 2026-12-19 at `b93aa42`: bash 3.2.57, Python 3.9.6 and 3.14.6, Claude C
 - **Observability judge at `80f0104` (2026-12-19): risk medium, confidence high, no dimension failed.** It re-ran the suites on both Pythons, Chrome ones included, and matched the counts above. Its concerns, with Mark's decisions:
   - Pulling the merge into `~/.claude` can lose 7 deny rules that exist only in the live `settings.json`; `git checkout -- settings.json` would delete them. They go to git in their own PR, merged before this one.
   - Four places still said "slash commands included" (launcher comment, page, hooks README, ADR 0057). Fixed in `eac0c82` on PR #132.
-  - A single switched-off hook is told to Claude only, not shown on Mark's screen; nothing records what got through while a hook was off. Both go to a follow-up card.
+  - A single switched-off hook is told to Claude only, not shown on Mark's screen; nothing records what got through while a hook was off. Both go to a follow-up card. (That card is `docs/features/hook-switch-visibility.md`, ADR 0058: both are now built, not yet merged.)
   - The "pass their suites" sentence about the three uninstalled hooks (`hooks/README.md`, `rules/gates.md`) is false and predates this branch. It gets a separate fix.
