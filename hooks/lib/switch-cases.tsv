@@ -1,0 +1,247 @@
+# switch-cases.tsv -- the shared case table for the hook switch (docs/features/hook-dashboard.md, Contract 1).
+#
+# Read by BOTH hooks/run-hook.test.sh (the launcher) and hooks/lib/hook_switches.test.py (the Python mirror).
+# Each row is one decision: given a hook with a rule and two notes, is the hook skipped or run?
+# Neither suite may carry a private copy of a row; add a case here and both suites pick it up.
+#
+# UTF-8. Lines starting with # are comments; blank lines are ignored. Columns are separated by ONE tab:
+#
+#   case_id <TAB> rule <TAB> own <TAB> all <TAB> expect
+#
+#   case_id  a unique label, used in failure messages.
+#   rule     timer | keep | none. The suites map these to the fixture IDs t-hook (listed as timer),
+#            k-hook (listed as keep) and n-hook (not in the rules file at all).
+#   own      the bytes of the hook's own note (state/switches/<ID>).
+#   all      the bytes of the all-off note (state/switches/all).
+#            For both columns:  -      = no file at all
+#                               EMPTY  = a zero-byte file
+#                               else   = the note's bytes, with two kinds of substitution:
+#              {now+N} / {now-N}  the decimal of 1765000000 plus or minus N (the suites pin the clock there).
+#              the ONLY escapes are  \n  \r  \t  \\   (newline, carriage return, tab, one backslash).
+#              Every other character is literal, non-ASCII digits and the no-break space included.
+#              A note whose whole content is the single character - cannot be written; none is needed.
+#   expect   skip | run
+#
+# Decision rules (the two implementations must agree on every row):
+#   Skipped iff the ID is listed AND (own note counts OR all note counts).
+#   Own note counts: a valid  until T  note, or a valid  keep  note when the rule is keep (ignored on a timer hook).
+#   All note counts: only a valid  until T  note (an all note of  keep  never counts).
+#   Each note is judged alone. A note is format-valid iff it is exactly  keep  or  "until " + 1..11 ASCII digits,
+#   with at most one trailing newline. An until note is time-valid iff now < T <= now + 28860 (8 h + 60 s).
+#   Digits are decimal even with leading zeros.
+#
+# ---- 1. The spec's examples, own note ----
+own-empty-keep	keep	EMPTY	-	run
+own-empty-timer	timer	EMPTY	-	run
+own-off-keep	keep	off	-	run
+own-off-timer	timer	off	-	run
+own-until-bare-keep	keep	until	-	run
+own-until-bare-timer	timer	until	-	run
+own-until-space-only-keep	keep	until 	-	run
+own-until-space-only-timer	timer	until 	-	run
+own-until-soon-keep	keep	until soon	-	run
+own-until-soon-timer	timer	until soon	-	run
+own-until-20-digits-keep	keep	until 99999999999999999999	-	run
+own-until-20-digits-timer	timer	until 99999999999999999999	-	run
+own-until-9h-keep	keep	until {now+32400}	-	run
+own-until-9h-timer	timer	until {now+32400}	-	run
+# ---- 2. The spec's examples, all note ----
+all-empty-keep	keep	-	EMPTY	run
+all-empty-timer	timer	-	EMPTY	run
+all-off-keep	keep	-	off	run
+all-off-timer	timer	-	off	run
+all-until-bare-keep	keep	-	until	run
+all-until-bare-timer	timer	-	until	run
+all-until-soon-keep	keep	-	until soon	run
+all-until-soon-timer	timer	-	until soon	run
+all-until-20-digits-keep	keep	-	until 99999999999999999999	run
+all-until-20-digits-timer	timer	-	until 99999999999999999999	run
+all-until-9h-keep	keep	-	until {now+32400}	run
+all-until-9h-timer	timer	-	until {now+32400}	run
+# ---- 3. Time boundaries: now < T <= now + 28860 ----
+own-t-plus1-timer	timer	until {now+1}	-	skip
+own-t-plus1-keep	keep	until {now+1}	-	skip
+own-t-plus3600-timer	timer	until {now+3600}	-	skip
+own-t-plus3600-keep	keep	until {now+3600}	-	skip
+own-t-plus28860-timer	timer	until {now+28860}	-	skip
+own-t-plus28860-keep	keep	until {now+28860}	-	skip
+own-t-plus28861-timer	timer	until {now+28861}	-	run
+own-t-plus28861-keep	keep	until {now+28861}	-	run
+own-t-plus0-timer	timer	until {now+0}	-	run
+own-t-plus0-keep	keep	until {now+0}	-	run
+own-t-minus1-timer	timer	until {now-1}	-	run
+own-t-minus1-keep	keep	until {now-1}	-	run
+all-t-plus1-timer	timer	-	until {now+1}	skip
+all-t-plus1-keep	keep	-	until {now+1}	skip
+all-t-plus28860-timer	timer	-	until {now+28860}	skip
+all-t-plus28860-keep	keep	-	until {now+28860}	skip
+all-t-plus28861-timer	timer	-	until {now+28861}	run
+all-t-plus28861-keep	keep	-	until {now+28861}	run
+all-t-plus0-timer	timer	-	until {now+0}	run
+all-t-plus0-keep	keep	-	until {now+0}	run
+all-t-minus1-timer	timer	-	until {now-1}	run
+all-t-minus1-keep	keep	-	until {now-1}	run
+# ---- 4. Digit counts and leading zeros (decimal, never octal) ----
+own-leading-zero-11-digits-timer	timer	until 0{now+3600}	-	skip
+own-leading-zero-11-digits-keep	keep	until 0{now+3600}	-	skip
+own-leading-zero-with-8-9-digits-timer	timer	until 0{now+8999}	-	skip
+own-leading-zero-with-8-9-digits-keep	keep	until 0{now+8999}	-	skip
+own-12-digits-leading-zeros-timer	timer	until 00{now+3600}	-	run
+own-12-digits-leading-zeros-keep	keep	until 00{now+3600}	-	run
+own-12-digits-future-timer	timer	until 100000000000	-	run
+own-11-digits-far-future-timer	timer	until 99999999999	-	run
+own-11-digits-all-zero-timer	timer	until 00000000000	-	run
+own-single-zero-timer	timer	until 0	-	run
+own-single-digit-past-timer	timer	until 5	-	run
+all-leading-zero-11-digits-timer	timer	-	until 0{now+3600}	skip
+all-leading-zero-11-digits-keep	keep	-	until 0{now+3600}	skip
+all-leading-zero-with-8-9-digits-keep	keep	-	until 0{now+8999}	skip
+all-12-digits-leading-zeros-timer	timer	-	until 00{now+3600}	run
+all-12-digits-leading-zeros-keep	keep	-	until 00{now+3600}	run
+# ---- 5. Trailing newline: exactly one is allowed ----
+own-until-one-newline-timer	timer	until {now+3600}\n	-	skip
+own-until-one-newline-keep	keep	until {now+3600}\n	-	skip
+own-until-two-newlines-timer	timer	until {now+3600}\n\n	-	run
+own-until-two-newlines-keep	keep	until {now+3600}\n\n	-	run
+own-until-crlf-timer	timer	until {now+3600}\r\n	-	run
+own-until-crlf-keep	keep	until {now+3600}\r\n	-	run
+own-until-bare-cr-timer	timer	until {now+3600}\r	-	run
+own-until-second-line-timer	timer	until {now+3600}\nuntil {now+3600}	-	run
+own-until-second-line-keep	keep	until {now+3600}\nkeep	-	run
+own-until-newline-then-space-timer	timer	until {now+3600}\n 	-	run
+own-until-leading-newline-timer	timer	\nuntil {now+3600}	-	run
+own-only-newline-keep	keep	\n	-	run
+own-keep-one-newline-keep	keep	keep\n	-	skip
+own-keep-two-newlines-keep	keep	keep\n\n	-	run
+own-keep-crlf-keep	keep	keep\r\n	-	run
+own-keep-bare-cr-keep	keep	keep\r	-	run
+own-keep-second-line-keep	keep	keep\nkeep	-	run
+own-keep-leading-newline-keep	keep	\nkeep	-	run
+all-until-one-newline-timer	timer	-	until {now+3600}\n	skip
+all-until-one-newline-keep	keep	-	until {now+3600}\n	skip
+all-until-two-newlines-keep	keep	-	until {now+3600}\n\n	run
+all-until-crlf-keep	keep	-	until {now+3600}\r\n	run
+all-until-second-line-keep	keep	-	until {now+3600}\nuntil {now+3600}	run
+# ---- 6. Spacing, case, separators and stray characters ----
+own-until-double-space-timer	timer	until  {now+3600}	-	run
+own-until-double-space-keep	keep	until  {now+3600}	-	run
+own-until-leading-space-timer	timer	 until {now+3600}	-	run
+own-until-trailing-space-timer	timer	until {now+3600} 	-	run
+own-until-trailing-space-keep	keep	until {now+3600} 	-	run
+own-until-trailing-tab-timer	timer	until {now+3600}\t	-	run
+own-until-tab-separator-timer	timer	until\t{now+3600}	-	run
+own-until-tab-separator-keep	keep	until\t{now+3600}	-	run
+own-until-newline-separator-timer	timer	until\n{now+3600}	-	run
+own-until-no-break-space-separator-timer	timer	until {now+3600}	-	run
+own-until-capital-U-timer	timer	Until {now+3600}	-	run
+own-until-upper-timer	timer	UNTIL {now+3600}	-	run
+own-until-no-space-timer	timer	until{now+3600}	-	run
+own-until-plus-sign-timer	timer	until +{now+3600}	-	run
+own-until-plus-sign-keep	keep	until +{now+3600}	-	run
+own-until-minus-sign-timer	timer	until -{now+3600}	-	run
+own-until-decimal-point-timer	timer	until {now+3600}.0	-	run
+own-until-unit-suffix-timer	timer	until {now+3600}s	-	run
+own-until-inner-space-timer	timer	until 17650 03600	-	run
+own-until-hex-timer	timer	until 0x{now+3600}	-	run
+own-until-exponent-timer	timer	until 1.765e9	-	run
+own-until-backslash-tail-timer	timer	until {now+3600}\\	-	run
+own-keep-capital-K-keep	keep	Keep	-	run
+own-keep-upper-keep	keep	KEEP	-	run
+own-keep-leading-space-keep	keep	 keep	-	run
+own-keep-trailing-space-keep	keep	keep 	-	run
+own-keep-trailing-tab-keep	keep	keep\t	-	run
+own-keep-truncated-keep	keep	kee	-	run
+own-keep-doubled-keep	keep	keepkeep	-	run
+own-keep-suffix-keep	keep	keep!	-	run
+own-keep-backslash-tail-keep	keep	keep\\	-	run
+own-keep-with-until-keep	keep	keep {now+3600}	-	run
+all-until-leading-space-keep	keep	-	 until {now+3600}	run
+all-until-trailing-space-keep	keep	-	until {now+3600} 	run
+all-until-tab-separator-keep	keep	-	until\t{now+3600}	run
+all-until-capital-U-keep	keep	-	Until {now+3600}	run
+all-until-plus-sign-keep	keep	-	until +{now+3600}	run
+# ---- 7. Non-ASCII digits (a bracket range can admit them under UTF-8 collation) ----
+own-arabic-indic-digits-timer	timer	until ١٧٦٥٠٠٣٦٠٠	-	run
+own-arabic-indic-digits-keep	keep	until ١٧٦٥٠٠٣٦٠٠	-	run
+own-fullwidth-digits-timer	timer	until １７６５００３６００	-	run
+own-fullwidth-digits-keep	keep	until １７６５００３６００	-	run
+own-one-arabic-digit-at-end-timer	timer	until 176500360٠	-	run
+own-one-fullwidth-digit-at-start-timer	timer	until １765003600	-	run
+all-arabic-indic-digits-keep	keep	-	until ١٧٦٥٠٠٣٦٠٠	run
+all-fullwidth-digits-keep	keep	-	until １７６５００３６００	run
+all-one-arabic-digit-at-end-timer	timer	-	until 176500360٠	run
+# ---- 8. A note of the other kind on the wrong channel ----
+own-keep-on-timer-hook	timer	keep	-	run
+own-keep-newline-on-timer-hook	timer	keep\n	-	run
+all-keep-on-timer-hook	timer	-	keep	run
+all-keep-on-keep-hook	keep	-	keep	run
+all-keep-newline-on-keep-hook	keep	-	keep\n	run
+own-keep-on-unlisted-hook	none	keep	-	run
+own-until-on-unlisted-hook	none	until {now+3600}	-	run
+all-until-on-unlisted-hook	none	-	until {now+3600}	run
+# ---- 9. Two notes, each judged alone ----
+both-expired-timer	timer	until {now-1}	until {now-1}	run
+both-expired-keep	keep	until {now-1}	until {now-1}	run
+own-expired-all-valid-timer	timer	until {now-1}	until {now+3600}	skip
+own-expired-all-valid-keep	keep	until {now-1}	until {now+3600}	skip
+own-valid-all-expired-timer	timer	until {now+3600}	until {now-1}	skip
+own-valid-all-expired-keep	keep	until {now+3600}	until {now-1}	skip
+own-9h-all-valid-timer	timer	until {now+32400}	until {now+3600}	skip
+own-valid-all-9h-timer	timer	until {now+3600}	until {now+32400}	skip
+own-9h-all-9h-timer	timer	until {now+32400}	until {now+32400}	run
+own-keep-all-expired-keep	keep	keep	until {now-1}	skip
+own-keep-all-expired-timer	timer	keep	until {now-1}	run
+own-empty-all-valid-timer	timer	EMPTY	until {now+3600}	skip
+own-valid-all-empty-timer	timer	until {now+3600}	EMPTY	skip
+own-crlf-all-valid-keep	keep	keep\r\n	until {now+3600}	skip
+own-valid-all-crlf-keep	keep	keep	until {now+3600}\r\n	skip
+# ---- 10. The full grid: rule x own (missing, valid until, valid keep, doubtful) x all (missing, valid until, doubtful, keep) ----
+# own: -  /  until {now+3600}  /  keep  /  until soon      all: -  /  until {now+3600}  /  until soon  /  keep
+grid-timer-own-missing-all-missing	timer	-	-	run
+grid-timer-own-missing-all-until	timer	-	until {now+3600}	skip
+grid-timer-own-missing-all-doubtful	timer	-	until soon	run
+grid-timer-own-missing-all-keep	timer	-	keep	run
+grid-timer-own-until-all-missing	timer	until {now+3600}	-	skip
+grid-timer-own-until-all-until	timer	until {now+3600}	until {now+3600}	skip
+grid-timer-own-until-all-doubtful	timer	until {now+3600}	until soon	skip
+grid-timer-own-until-all-keep	timer	until {now+3600}	keep	skip
+grid-timer-own-keep-all-missing	timer	keep	-	run
+grid-timer-own-keep-all-until	timer	keep	until {now+3600}	skip
+grid-timer-own-keep-all-doubtful	timer	keep	until soon	run
+grid-timer-own-keep-all-keep	timer	keep	keep	run
+grid-timer-own-doubtful-all-missing	timer	until soon	-	run
+grid-timer-own-doubtful-all-until	timer	until soon	until {now+3600}	skip
+grid-timer-own-doubtful-all-doubtful	timer	until soon	until soon	run
+grid-timer-own-doubtful-all-keep	timer	until soon	keep	run
+grid-keep-own-missing-all-missing	keep	-	-	run
+grid-keep-own-missing-all-until	keep	-	until {now+3600}	skip
+grid-keep-own-missing-all-doubtful	keep	-	until soon	run
+grid-keep-own-missing-all-keep	keep	-	keep	run
+grid-keep-own-until-all-missing	keep	until {now+3600}	-	skip
+grid-keep-own-until-all-until	keep	until {now+3600}	until {now+3600}	skip
+grid-keep-own-until-all-doubtful	keep	until {now+3600}	until soon	skip
+grid-keep-own-until-all-keep	keep	until {now+3600}	keep	skip
+grid-keep-own-keep-all-missing	keep	keep	-	skip
+grid-keep-own-keep-all-until	keep	keep	until {now+3600}	skip
+grid-keep-own-keep-all-doubtful	keep	keep	until soon	skip
+grid-keep-own-keep-all-keep	keep	keep	keep	skip
+grid-keep-own-doubtful-all-missing	keep	until soon	-	run
+grid-keep-own-doubtful-all-until	keep	until soon	until {now+3600}	skip
+grid-keep-own-doubtful-all-doubtful	keep	until soon	until soon	run
+grid-keep-own-doubtful-all-keep	keep	until soon	keep	run
+grid-none-own-missing-all-missing	none	-	-	run
+grid-none-own-missing-all-until	none	-	until {now+3600}	run
+grid-none-own-missing-all-doubtful	none	-	until soon	run
+grid-none-own-missing-all-keep	none	-	keep	run
+grid-none-own-until-all-missing	none	until {now+3600}	-	run
+grid-none-own-until-all-until	none	until {now+3600}	until {now+3600}	run
+grid-none-own-until-all-doubtful	none	until {now+3600}	until soon	run
+grid-none-own-until-all-keep	none	until {now+3600}	keep	run
+grid-none-own-keep-all-missing	none	keep	-	run
+grid-none-own-keep-all-until	none	keep	until {now+3600}	run
+grid-none-own-keep-all-doubtful	none	keep	until soon	run
+grid-none-own-keep-all-keep	none	keep	keep	run
+grid-none-own-doubtful-all-missing	none	until soon	-	run
+grid-none-own-doubtful-all-until	none	until soon	until {now+3600}	run
+grid-none-own-doubtful-all-doubtful	none	until soon	until soon	run
+grid-none-own-doubtful-all-keep	none	until soon	keep	run

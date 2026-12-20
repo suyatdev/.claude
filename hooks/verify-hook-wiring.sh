@@ -24,6 +24,35 @@
 #     mechanism memsearch-nudge.sh already uses.
 #   - Resolves everything from $HOME, never from cwd.
 #
+# Hooks routed through the switch launcher (hooks/run-hook.sh, docs/features/
+# hook-dashboard.md). A command `run-hook.sh <hook>` is checked at BOTH paths —
+# the launcher and the hook behind it — and drift names the hook, never the
+# launcher. When at least one command is routed, two more things run. Both, and
+# the drift comparison, are guarded on their own so a failure in one (a bad HEAD
+# copy of settings.json, say) never silences the others:
+#   - A probe. The launcher is run once on hooks/lib/launcher-check.sh, a hook
+#     that is deliberately not switchable and exits 47, so the answer cannot be
+#     faked by a switch note. It runs with no stdin, in its own process group and
+#     with a 2-second limit (a hang is killed group-wide). Exit 47 is healthy.
+#     Exit 2 is the dangerous one: Claude Code reads it as "block", so every
+#     routed hook would refuse every command. Anything else means the routed
+#     hooks silently do not run. If launcher-check.sh itself is missing, the
+#     probe cannot be run and the line says so instead of blaming the launcher.
+#   - The switched-off hooks: one line per hook whose OWN note currently counts,
+#     in alphabetical order, so a guard that is off on purpose is not off by
+#     forgetting. A valid all-off note gets one line, not one per hook. The
+#     reading is done by hooks/lib/hook_switches.py, the same code the launcher's
+#     decision is checked against; if it will not load, one line says so.
+# Nothing here is probed or reported until something is routed, so a settings.json
+# with no launcher command is exactly as silent as it was before.
+#
+# Output form. Plain SessionStart stdout reaches Claude but never the screen. A
+# `systemMessage` field in a JSON object does reach the screen
+# (code.claude.com/docs/en/hooks.md). So when the launcher is broken or untested,
+# or an all-off note is valid, stdout is one JSON line: `systemMessage` for the
+# person, and the same finding lines in `additionalContext` for Claude. Every
+# other finding stays plain text, as before.
+#
 # It is a smoke alarm, not a lock. It cannot detect its own absence (if
 # settings.json vanishes, so does this hook's registration — that is ADR 0032's
 # job, since the file is tracked), and it cannot tell a working guard from a
@@ -52,9 +81,27 @@ import json
 import os
 import re
 import shlex
+import signal
+import subprocess
 import sys
+import time
 
 PREFIX = "verify-hook-wiring:"
+
+LAUNCHER_NAME = "run-hook.sh"
+# The probe target: a hook that is not in switch-rules.conf, so no note can skip it.
+CHECKER_RELATIVE = ".claude/hooks/lib/launcher-check.sh"
+PROBE_TIMEOUT_SECONDS = 2
+PROBE_OK_EXIT = 47
+# Claude Code reads exit 2 from a hook as "block this call".
+PROBE_BLOCKING_EXIT = 2
+TIME_FORMAT = "%Y-%m-%d %H:%M"
+KIND_UNTESTED = "untested"
+KIND_BLOCKING = "blocking"
+KIND_NOT_RUNNING = "not running"
+RESTORE_LAUNCHER = "cd ~/.claude && git checkout -- hooks/run-hook.sh"
+RESTORE_CHECKER = "cd ~/.claude && git checkout -- hooks/lib/launcher-check.sh"
+NO_HOOK_FINDING = "run-hook.sh is given no hook to run"
 
 # The keys that describe how this machine is wired, and the ones deliberately
 # left out. model/effortLevel are excluded because ADR 0032 accepted that /model
@@ -90,8 +137,8 @@ def expand_home(path, home):
     return None if "$" in path else path
 
 
-def script_path(command, home):
-    """The script a hook command invokes, or None if it is not identifiable."""
+def split_command(command):
+    """(words, index of the script word), or None if the script is not identifiable."""
     if any(c in command for c in SHELL_METACHARACTERS):
         return None
     try:
@@ -104,14 +151,44 @@ def script_path(command, home):
     if head in INTERPRETERS:
         if len(words) < 2:
             return None
-        candidate = words[1]
-    elif "=" in head:
+        return words, 1
+    if "=" in head:
         return None  # a leading VAR=value assignment: the script is elsewhere
-    else:
-        candidate = head
+    return words, 0
+
+
+def script_path(command, home):
+    """The script a hook command invokes, or None if it is not identifiable."""
+    parsed = split_command(command)
+    if parsed is None:
+        return None
+    words, index = parsed
+    candidate = words[index]
     if "/" not in candidate:
         return None  # a bare name resolved through PATH is not one of ours
     return expand_home(candidate, home)
+
+
+def launcher_hook(command, home):
+    """(launcher path, hook path or None) for a command run through the launcher,
+    None for any other command. The hook is the word after the launcher; None
+    means that word is absent, has no "/" or holds a variable we cannot resolve."""
+    path = script_path(command, home)
+    if path is None or os.path.basename(path) != LAUNCHER_NAME:
+        return None
+    words, index = split_command(command)
+    if index + 1 >= len(words) or "/" not in words[index + 1]:
+        return path, None
+    return path, expand_home(words[index + 1], home)
+
+
+def named_script(command, home):
+    """The script a command is ABOUT: the hook behind the launcher when there is
+    one, so a drift line never names run-hook.sh."""
+    launched = launcher_hook(command, home)
+    if launched is not None:
+        return launched[1]
+    return script_path(command, home)
 
 
 def command_hooks(settings):
@@ -139,17 +216,28 @@ def command_hooks(settings):
 def check_registered_hooks_can_run(settings, home):
     findings = []
     for event, command in command_hooks(settings):
-        path = script_path(command, home)
-        if path is None:
-            continue
-        if not os.path.exists(path):
-            findings.append(
-                "%s %s hook cannot run — no such file: %s" % (PREFIX, event, path)
-            )
-        elif not os.access(path, os.X_OK):
-            findings.append(
-                "%s %s hook cannot run — not executable: %s" % (PREFIX, event, path)
-            )
+        launched = launcher_hook(command, home)
+        if launched is None:
+            paths = [script_path(command, home)]
+        else:
+            # Both ends have to exist: a present launcher in front of a missing
+            # hook is the same silent failure, and so is the reverse.
+            paths = list(launched)
+            if launched[1] is None:
+                findings.append(
+                    "%s %s hook cannot run — %s" % (PREFIX, event, NO_HOOK_FINDING)
+                )
+        for path in paths:
+            if path is None:
+                continue
+            if not os.path.exists(path):
+                findings.append(
+                    "%s %s hook cannot run — no such file: %s" % (PREFIX, event, path)
+                )
+            elif not os.access(path, os.X_OK):
+                findings.append(
+                    "%s %s hook cannot run — not executable: %s" % (PREFIX, event, path)
+                )
     return findings
 
 
@@ -331,7 +419,7 @@ def hook_drift(live, head, home):
         (live_set - head_set, "%s hook %s is registered in the live file but not in HEAD"),
     ):
         for event, command in sorted(pairs):
-            path = script_path(command, home)
+            path = named_script(command, home)
             if path is None:
                 unnamed = True
                 continue
@@ -366,6 +454,163 @@ def check_live_matches_head(live, head, home):
     return findings
 
 
+def is_routed(settings, home):
+    return any(
+        launcher_hook(command, home) is not None
+        for _, command in command_hooks(settings)
+    )
+
+
+def run_probe(launcher, checker):
+    """(kind, reason) when the launcher is not healthy, None when it is.
+
+    The launcher is started on its own process group so a hang can be killed as a
+    whole: killing only the launcher would leave whatever it started running.
+    """
+    try:
+        process = subprocess.Popen(
+            [launcher, checker],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:  # missing, not executable, or no interpreter line (empty file)
+        # Worded as what this test run could do, not as a claim about how Claude Code would start it.
+        return KIND_NOT_RUNNING, "could not be started in a test run"
+    try:
+        code = process.wait(timeout=PROBE_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except OSError:
+            pass  # already gone
+        process.wait()
+        return KIND_NOT_RUNNING, "timed out after %d seconds" % PROBE_TIMEOUT_SECONDS
+    if code == PROBE_OK_EXIT:
+        return None
+    kind = KIND_BLOCKING if code == PROBE_BLOCKING_EXIT else KIND_NOT_RUNNING
+    return kind, "exited %d" % code
+
+
+def check_launcher(home):
+    """(finding lines, on-screen sentences) for the launcher probe."""
+    hooks_dir = os.path.join(home, ".claude", "hooks")
+    launcher = os.path.join(hooks_dir, LAUNCHER_NAME)
+    checker = os.path.join(home, CHECKER_RELATIVE)
+    if not os.path.exists(checker) or not os.access(checker, os.X_OK):
+        state = "missing" if not os.path.exists(checker) else "not executable"
+        return (
+            ["%s the hook launcher could not be tested — %s is %s" % (PREFIX, checker, state)],
+            [
+                "The hook launcher could not be tested because hooks/lib/launcher-check.sh is %s."
+                " Restore it with: %s." % (state, RESTORE_CHECKER)
+            ],
+        )
+    result = run_probe(launcher, checker)
+    if result is None:
+        return [], []
+    kind, reason = result
+    if kind == KIND_BLOCKING:
+        line = "%s the hook launcher is broken — %s %s, so the switchable hooks are blocking every command" % (
+            PREFIX, launcher, reason)
+        sentence = (
+            "The hook launcher run-hook.sh is broken (%s) and is blocking every command."
+            " Fix it from your own Terminal: %s."
+            " If the committed copy is broken too, start one session with no hooks"
+            " (claude --settings '{\"disableAllHooks\": true}') and repair it there."
+            % (reason, RESTORE_LAUNCHER)
+        )
+    else:
+        line = "%s the hook launcher is broken — %s %s, so the switchable hooks are not running" % (
+            PREFIX, launcher, reason)
+        sentence = (
+            "The hook launcher run-hook.sh is broken (%s), so the switchable hooks are not running."
+            " Ask Claude to repair it, or restore it yourself: %s." % (reason, RESTORE_LAUNCHER)
+        )
+    return [line], [sentence]
+
+
+def local_time(seconds):
+    return time.strftime(TIME_FORMAT, time.localtime(seconds))
+
+
+def load_switches(home):
+    """The hook_switches module, or None when it will not load. Bytecode is not
+    written: importing must never leave a __pycache__ in the checkout."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, os.path.join(home, ".claude", "hooks", "lib"))
+    try:
+        import hook_switches
+
+        for name in ("load_rules", "hook_switch", "all_off_until", "RulesUnreadable"):
+            getattr(hook_switches, name)
+        return hook_switches
+    except Exception:
+        return None
+
+
+def check_switches(home):
+    """(finding lines, on-screen sentences) for hooks that are switched off."""
+    switches = load_switches(home)
+    if switches is None:
+        return (
+            ["%s the hook switches could not be read — hooks/lib/hook_switches.py did not load" % PREFIX],
+            [],
+        )
+    hooks_dir = os.path.join(home, ".claude", "hooks")
+    now = int(time.time())
+    lines, sentences = [], []
+    try:
+        rules = switches.load_rules(hooks_dir)
+    except switches.RulesUnreadable:
+        return (
+            ["%s the hook switches could not be read — hooks/switch-rules.conf is missing or unreadable" % PREFIX],
+            [],
+        )
+    # The IDs come from the rules file, never from listing the switches folder,
+    # which can hold half-written temp files.
+    for hook_id in sorted(rules):
+        switch = switches.hook_switch(hooks_dir, hook_id, now, rules)
+        if "own" not in switch.applies:
+            continue
+        if switch.kept_off:
+            lines.append("%s %s is kept off until it is switched back on" % (PREFIX, hook_id))
+        else:
+            lines.append(
+                "%s %s is switched off until %s" % (PREFIX, hook_id, local_time(switch.own.until))
+            )
+    all_off = switches.all_off_until(hooks_dir, now)
+    if all_off is not None:
+        until = local_time(all_off)
+        lines.append("%s all switchable hooks are switched off until %s" % (PREFIX, until))
+        sentences.append(
+            "All switchable hooks are switched off until %s. To turn them back on early,"
+            " use /hook-dashboard or delete ~/.claude/hooks/state/switches/all." % until
+        )
+    return lines, sentences
+
+
+def guarded(stage, *args):
+    """A new check that fails is a silent no-op for itself and for nothing else."""
+    try:
+        return stage(*args)
+    except Exception:
+        return [], []
+
+
+def check_drift(live, home):
+    """(finding lines, no sentences). A HEAD copy that is not valid JSON skips
+    only this comparison."""
+    raw_head = os.environ.get("HEAD_SETTINGS") or ""
+    if not raw_head:
+        return [], []
+    head = json.loads(raw_head)
+    if not isinstance(head, dict):
+        return [], []
+    return check_live_matches_head(live, head, home), []
+
+
 def main():
     home = os.environ.get("HOME") or ""
     if not home:
@@ -377,17 +622,36 @@ def main():
 
     findings = check_registered_hooks_can_run(live, home)
 
-    raw_head = os.environ.get("HEAD_SETTINGS") or ""
-    if raw_head:
-        head = json.loads(raw_head)
-        if isinstance(head, dict):
-            findings.extend(check_live_matches_head(live, head, home))
+    # Said on screen, not only to the model: nonempty means the output is JSON.
+    on_screen = []
+    if is_routed(live, home):
+        for stage in (check_launcher, check_switches):
+            lines, sentences = guarded(stage, home)
+            findings.extend(lines)
+            on_screen.extend(sentences)
 
-    seen = set()
+    lines, _ = guarded(check_drift, live, home)
+    findings.extend(lines)
+
+    unique = []
     for line in findings:
-        if line not in seen:
-            seen.add(line)
-            print(line)
+        if line not in unique:
+            unique.append(line)
+    if on_screen:
+        print(
+            json.dumps(
+                {
+                    "systemMessage": " ".join(on_screen),
+                    "hookSpecificOutput": {
+                        "hookEventName": "SessionStart",
+                        "additionalContext": "\n".join(unique),
+                    },
+                }
+            )
+        )
+        return
+    for line in unique:
+        print(line)
 
 
 try:

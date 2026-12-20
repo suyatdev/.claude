@@ -231,6 +231,98 @@ expect_fail "an event key nobody listed in advance is covered (no hard-coded eve
 mkdir -p "$TMP/not-a-repo"
 expect_fail "a target that is not a git repository fails" "$TMP/not-a-repo" "not a git repository"
 
+# ------------------------------------------------------------------ launcher commands
+# A command whose script is hooks/run-hook.sh is checked at BOTH paths: the launcher and the hook
+# behind it (its second word). Once any launcher command exists, hooks/lib/launcher-check.sh must
+# be 100755 too. Each fixture below isolates ONE fault: everything else is 100755 and present.
+printf '\n== launcher commands (run-hook.sh <hook>) ==\n'
+LAUNCH="\$HOME/.claude/hooks/run-hook.sh"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/git-guard.sh 755
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}$LAUNCH \$HOME/.claude/hooks/git-guard.sh"
+expect_pass "a launcher command with every file at 100755 passes, listing both paths" "$r" \
+  "result: PASS" "ok    hooks/run-hook.sh (100755)" "ok    hooks/git-guard.sh (100755) registered on: Stop"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/git-guard.sh 644
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}$LAUNCH \$HOME/.claude/hooks/git-guard.sh"
+expect_fail "the hook behind the launcher at 100644 fails, naming it and its mode" "$r" "hooks/git-guard.sh" "Stop" "100644"
+lacks "...and the launcher, which is fine, is not named in a FAIL line" "FAIL hooks/run-hook.sh"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}$LAUNCH \$HOME/.claude/hooks/gone.sh"
+expect_fail "the hook behind the launcher missing from the index fails, naming it" "$r" "hooks/gone.sh" "missing from the git index"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 644
+add_script "$r" hooks/git-guard.sh 755
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}$LAUNCH \$HOME/.claude/hooks/git-guard.sh"
+expect_fail "the launcher itself at 100644 fails, naming hooks/run-hook.sh" "$r" "hooks/run-hook.sh" "100644"
+lacks "...and the hook behind it, which is fine, is not named in a FAIL line" "FAIL hooks/git-guard.sh"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}$LAUNCH"
+expect_fail "a launcher command with no second word fails: it names no hook" "$r" "names no hook" "Stop"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}$LAUNCH /tmp/x.sh"
+expect_fail "a second word outside the .claude/ prefixes fails: it names no hook" "$r" "names no hook" "/tmp/x.sh"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}$LAUNCH git-guard.sh"
+expect_fail "a second word that is a bare name fails: it names no hook" "$r" "names no hook" "git-guard.sh"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/git-guard.sh 755
+put_settings "$r" "Stop${T}$LAUNCH \$HOME/.claude/hooks/git-guard.sh"
+expect_fail "a launcher command with hooks/lib/launcher-check.sh absent from the index fails, naming it" "$r" \
+  "hooks/lib/launcher-check.sh"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/git-guard.sh 755
+add_script "$r" hooks/lib/launcher-check.sh 644
+put_settings "$r" "Stop${T}$LAUNCH \$HOME/.claude/hooks/git-guard.sh"
+expect_fail "a launcher command with hooks/lib/launcher-check.sh at 100644 fails, naming it and its mode" "$r" \
+  "hooks/lib/launcher-check.sh" "100644"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/git-guard.sh 755
+put_settings "$r" "Stop${T}\$HOME/.claude/hooks/git-guard.sh"
+expect_pass "no launcher command and no launcher-check.sh: still a pass, it is not required" "$r" "result: PASS"
+lacks "...and launcher-check.sh is not mentioned at all" "launcher-check.sh"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/a.sh 644
+add_script "$r" hooks/b.sh 644
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}\${HOME}/.claude/hooks/run-hook.sh ~/.claude/hooks/a.sh" "Stop${T}~/.claude/hooks/run-hook.sh \${HOME}/.claude/hooks/b.sh"
+expect_fail "the launcher and its hook may each use any of the three prefix spellings" "$r" "hooks/a.sh" "hooks/b.sh"
+
+new_repo; r="$REPO"
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/handoff/save.sh 755
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}$LAUNCH \$HOME/.claude/hooks/handoff/save.sh save"
+expect_pass "the hook's own arguments after the second word are not read as paths" "$r" \
+  "result: PASS" "ok    hooks/handoff/save.sh (100755)"
+
 # ------------------------------------------------------------------ R2 cases: --rev reads a commit
 # Each builds an index that DIFFERS from HEAD, so a checker that reads the wrong side (or mixes
 # the two) gives the wrong answer. HEAD is made by commit_repo (no pathspec), then the index is
@@ -300,6 +392,28 @@ commit_repo "$r"
 put_settings "$r" "Stop${T}\$HOME/.claude/hooks/x.sh"
 with_extra "--rev HEAD" expect_fail "--rev: settings.json that is valid JSON but not an object fails, naming commit HEAD" "$r" "valid JSON but not an object" "commit HEAD"
 lacks "--rev: ...and does not say 'in the index'" "in the index"
+
+new_repo; r="$REPO"   # launcher command: the hook behind it 100644 in HEAD, 100755 in the index
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/git-guard.sh 644
+add_script "$r" hooks/lib/launcher-check.sh 755
+put_settings "$r" "Stop${T}\$HOME/.claude/hooks/run-hook.sh \$HOME/.claude/hooks/git-guard.sh"
+commit_repo "$r"
+git -C "$r" update-index --chmod=+x -- hooks/git-guard.sh
+with_extra "--rev HEAD" expect_fail "--rev: a hook behind the launcher at 100644 in the commit fails, naming it and commit HEAD" "$r" \
+  "hooks/git-guard.sh" "100644" "commit HEAD"
+expect_pass "--rev: ...while the same repo passes without --rev (the index has it at 100755)" "$r" "result: PASS"
+
+new_repo; r="$REPO"   # launcher command: launcher-check.sh 100644 in HEAD, 100755 in the index
+add_script "$r" hooks/run-hook.sh 755
+add_script "$r" hooks/git-guard.sh 755
+add_script "$r" hooks/lib/launcher-check.sh 644
+put_settings "$r" "Stop${T}\$HOME/.claude/hooks/run-hook.sh \$HOME/.claude/hooks/git-guard.sh"
+commit_repo "$r"
+git -C "$r" update-index --chmod=+x -- hooks/lib/launcher-check.sh
+with_extra "--rev HEAD" expect_fail "--rev: launcher-check.sh at 100644 in the commit fails, naming it" "$r" \
+  "hooks/lib/launcher-check.sh" "100644"
+expect_pass "--rev: ...while the same repo passes without --rev (the index has it at 100755)" "$r" "result: PASS"
 
 # ------------------------------------------------------------------ the real repo
 printf '\n== the real repo (the repository containing this suite) ==\n'

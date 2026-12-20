@@ -23,43 +23,43 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/git-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/git-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/doc-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/doc-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/judge-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/judge-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/merge-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/merge-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/feature-sync-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/feature-sync-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/test-marker-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/test-marker-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/worktree-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/worktree-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/secret-command-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/secret-command-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/dependency-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/dependency-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/hook-exec-pr-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/hook-exec-pr-guard.sh"
           }
         ]
       },
@@ -68,7 +68,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/pane-dispatch-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/pane-dispatch-guard.sh"
           }
         ]
       },
@@ -77,19 +77,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/phase-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/phase-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/worktree-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/worktree-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/scan-secrets.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/scan-secrets.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/dependency-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/dependency-guard.sh"
           }
         ]
       },
@@ -133,15 +133,15 @@
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/doc-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/doc-guard.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/memsearch-nudge.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/memsearch-nudge.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/handoff/slim-session-start.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/handoff/slim-session-start.sh"
           }
         ]
       }
@@ -151,15 +151,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/handoff/pre-compact.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/handoff/pre-compact.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/handoff/proactive-handoff.sh save"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/handoff/proactive-handoff.sh save"
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/handoff/pre-compact-handoff.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/handoff/pre-compact-handoff.sh"
           }
         ]
       }
@@ -178,7 +178,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/handoff/live-handoff.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/handoff/live-handoff.sh"
           }
         ]
       },
@@ -186,7 +186,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/git-quiet-toggle.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/git-quiet-toggle.sh"
           }
         ]
       }
@@ -201,7 +201,7 @@
           },
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/handoff/handoff-keep-guard.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/handoff/handoff-keep-guard.sh"
           }
         ]
       }
@@ -266,7 +266,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/handoff/post-edit-hook.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/handoff/post-edit-hook.sh"
           }
         ]
       },
@@ -275,7 +275,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/hooks/context-handoff-watch.sh"
+            "command": "$HOME/.claude/hooks/run-hook.sh $HOME/.claude/hooks/context-handoff-watch.sh"
           }
         ]
       }

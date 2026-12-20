@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="hooks-token" content="__HOOKS_TOKEN__">
+<title>Claude Code hooks</title>
+<style nonce="__CSP_NONCE__">
+:root {
+  color-scheme: light dark;
+  --bg: #e9edf0; --surface: #f9fafb; --ink: #16202a; --muted: #536270; --line: #c9d2d9; --line-strong: #8795a1;
+  --on: #12795a; --off: #a95a12; --bad: #a82533; --grey: #5f6c78; --other: #4f5fa0;
+  --wash-off: #f6e7d6; --wash-bad: #f6dcdf; --wash-test: #e3e6f4; --focus: #0b5cd5;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f151b; --surface: #17202a; --ink: #e5ebf0; --muted: #9aa8b5; --line: #2b3945; --line-strong: #5d6e7d;
+    --on: #4fc79b; --off: #e3a458; --bad: #f0868f; --grey: #9aa8b5; --other: #9aa8e6;
+    --wash-off: #302414; --wash-bad: #3a1c20; --wash-test: #1f2540; --focus: #7db0ff;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.5 var(--sans); }
+.page { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1 { font: 600 2rem/1.15 var(--serif); margin: 0 0 .5rem; }
+h2 { font: 600 1.35rem/1.25 var(--serif); margin: 0 0 .25rem; }
+h3 { font: 600 1.05rem/1.3 var(--sans); margin: 0; }
+p { margin: 0 0 .6rem; }
+code { font: .88em var(--mono); background: color-mix(in srgb, var(--ink) 9%, transparent); padding: .08em .35em; border-radius: .25rem; overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.lede { max-width: 42rem; color: var(--muted); margin-bottom: 1.25rem; }
+button { font: 600 .92rem var(--sans); color: var(--ink); background: var(--surface); border: 1.5px solid var(--line-strong);
+  border-radius: .4rem; padding: .5rem .9rem; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--ink); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+.ledger { display: grid; grid-template-columns: repeat(5, 1fr); background: var(--surface); border: 1px solid var(--line);
+  border-radius: .5rem; margin: 0 0 1rem; }
+.ledger div { padding: .8rem 1rem; border-left: 1px solid var(--line); min-width: 0; }
+.ledger div:first-child { border-left: 0; }
+.ledger dt { display: flex; align-items: baseline; gap: .5rem; margin: 0; font-weight: 600; }
+.ledger dt span:first-child { font: 600 1.9rem/1 var(--serif); font-variant-numeric: tabular-nums; border-bottom: 3px solid var(--tone); min-width: 1.4ch; }
+.ledger dd { margin: .25rem 0 0; font-size: .82rem; color: var(--muted); }
+.t-on { --tone: var(--on); } .t-off { --tone: var(--off); } .t-bad { --tone: var(--bad); }
+.t-grey { --tone: var(--grey); } .t-other { --tone: var(--other); }
+
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .9rem; margin-bottom: 1rem; }
+#scope-note { margin: 0; color: var(--muted); font-size: .92rem; flex: 1 1 18rem; }
+.banner { border-radius: .5rem; padding: .7rem 1rem; margin-bottom: .8rem; border: 1px solid var(--line-strong); }
+#test-copy-banner { background: var(--wash-test); border-color: var(--other); }
+#all-off-banner { background: var(--wash-off); border-color: var(--off); font-weight: 600; }
+#unlisted, #message { background: var(--wash-bad); border-color: var(--bad); }
+#unlisted ul { margin: .3rem 0 0; padding-left: 1.2rem; }
+
+.toolbar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem;
+  background: var(--bg); padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.toolbar #message { flex: 1 1 100%; margin: 0; }
+.toolbar label { display: flex; align-items: center; gap: .45rem; font-size: .92rem; max-width: 100%; }
+.toolbar select { flex: 1; min-width: 0; max-width: 100%; }
+.toolbar input[type=search], .toolbar select { font: .95rem var(--sans); color: var(--ink); background: var(--surface);
+  border: 1.5px solid var(--line-strong); border-radius: .4rem; padding: .45rem .6rem; }
+.toolbar .find { flex: 1 1 18rem; }
+.toolbar .find input { flex: 1; min-width: 0; }
+.toolbar input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
+#counts-note { color: var(--muted); font-size: .88rem; max-width: 46rem; margin: .8rem 0 0; }
+#shown-note { color: var(--muted); font-size: .88rem; margin: .4rem 0 0; }
+
+#hook-list section { margin-top: 2rem; }
+.blurb { color: var(--muted); max-width: 44rem; margin-bottom: .8rem; }
+article { --tone: var(--on); display: grid; grid-template-columns: 1fr auto; gap: .5rem 1.2rem; align-items: start;
+  background: var(--surface); border: 1px solid var(--line); border-left: 6px solid var(--tone);
+  border-radius: .4rem; padding: .85rem 1rem; margin-bottom: .6rem; }
+article[data-state="off"], article[data-state="kept-off"] { --tone: var(--off); }
+article[data-state="not-working"] { --tone: var(--bad); }
+article[data-state="not-connected"] { --tone: var(--grey); }
+article[data-state="outside"] { --tone: var(--other); }
+.main { min-width: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; margin-bottom: .25rem; }
+.tag { font-size: .8rem; font-weight: 600; padding: .1rem .55rem; border-radius: 1rem; border: 1.5px solid var(--line-strong); color: var(--muted); }
+.tag.state { border-color: var(--tone); color: var(--tone); }
+.tag.logging { border-color: var(--off); color: var(--off); }
+.summary { margin: 0 0 .4rem; max-width: 46rem; }
+.notes { display: flex; flex-direction: column; gap: .15rem; font-size: .88rem; color: var(--muted); }
+.notes p { margin: 0; }
+.notes .back-on { color: var(--off); font-weight: 600; }
+.notes .cannot { color: var(--ink); }
+.counter { font-size: .88rem; color: var(--muted); }
+.counter [data-role="count"] { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.controls { display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
+.switch { display: inline-flex; align-items: center; gap: .6rem; font-size: .9rem; cursor: pointer; }
+.switch input { appearance: none; -webkit-appearance: none; margin: 0; width: 3.25rem; height: 1.9rem; border-radius: 1rem;
+  background: var(--bg); border: 2px solid var(--line-strong); position: relative; cursor: pointer; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: .225rem; left: .225rem; width: 1.2rem; height: 1.2rem;
+  border-radius: 50%; background: var(--line-strong); transition: transform .15s; }
+.switch input:checked { background: var(--on); border-color: var(--on); }
+.switch input:checked::after { transform: translateX(1.35rem); background: #fff; }
+.switch input:disabled { opacity: .5; cursor: not-allowed; }
+.controls button { font-size: .85rem; padding: .35rem .7rem; }
+
+details.more { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: .5rem; }
+details.more > summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
+.body { max-width: 46rem; padding-top: .6rem; }
+.body h4 { font: 600 .95rem var(--sans); margin: 1rem 0 .3rem; }
+.example { border-left: 3px solid var(--line-strong); padding-left: .8rem; margin: .6rem 0; }
+.example p { margin-bottom: .3rem; }
+.example strong, .label { font-weight: 700; }
+.past { background: var(--wash-off); border-radius: .4rem; padding: .5rem .8rem; }
+#repair { margin-top: 2.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: .5rem; padding: .7rem 1rem; }
+#repair summary { cursor: pointer; font-weight: 600; }
+#repair code { display: block; margin: .3rem 0 .6rem; padding: .5rem .7rem; }
+
+@media (max-width: 44rem) {
+  .ledger { grid-template-columns: repeat(2, 1fr); }
+  .ledger div { border-left: 0; border-top: 1px solid var(--line); }
+  .ledger div:nth-child(-n+2) { border-top: 0; }
+  .ledger div:nth-child(even) { border-left: 1px solid var(--line); }
+  article { grid-template-columns: 1fr; }
+  .controls { flex-direction: row; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 1.6rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Claude Code hooks</h1>
+  <p class="lede">A hook is a small program that Claude Code runs on its own, for example before it runs a command or edits a file. Many hooks refuse risky actions. This page says in plain words what each one does and lets you switch it off for a while.</p>
+
+  <div id="test-copy-banner" class="banner" hidden>You are looking at a test copy of the hooks, not the ones Claude Code runs, so switches here change nothing.</div>
+  <div id="all-off-banner" class="banner" hidden></div>
+  <div id="unlisted" class="banner" hidden></div>
+  <dl class="ledger" aria-label="How many hooks are in each state">
+    <div class="t-on"><dt><span id="count-on"></span><span>On</span></dt><dd>Running and doing their job.</dd></div>
+    <div class="t-off"><dt><span id="count-off"></span><span>Off</span></dt><dd>Switched off, for a while or until you say.</dd></div>
+    <div class="t-bad"><dt><span id="count-not-working"></span><span>Not working</span></dt><dd>Should run but cannot. Needs fixing.</dd></div>
+    <div class="t-grey"><dt><span id="count-not-connected"></span><span>Not connected</span></dt><dd>Written, but Claude Code never starts them.</dd></div>
+    <div class="t-other"><dt><span id="count-outside"></span><span>Other apps</span></dt><dd>Run by other programs. Listed only.</dd></div>
+  </dl>
+
+  <div class="actions">
+    <button type="button" id="all-off-button" class="primary" hidden>Turn all off for 8 hours</button>
+    <button type="button" id="all-on-button" class="primary" hidden>Turn everything back on</button>
+    <p id="scope-note">A switch affects every Claude session on this Mac, not only the one you are in.</p>
+  </div>
+
+  <div class="toolbar">
+    <div id="message" class="banner" role="alert" hidden></div>
+    <label class="find">Search <input type="search" id="search" placeholder="A name, or a word like secrets"></label>
+    <label>Group <select id="category-filter"><option value="">All</option></select></label>
+    <label><input type="checkbox" id="blocks-only"> Only hooks that block</label>
+  </div>
+  <p id="counts-note">Counting how often hooks refused things&hellip;</p>
+  <p><button type="button" id="counts-retry" hidden>Check again</button></p>
+  <p id="shown-note" aria-live="polite"></p>
+
+  <p id="loading">Loading the hooks&hellip;</p>
+  <div id="hook-list"></div>
+  <p id="no-match" hidden>No hook matches. Clear the search or the filters to see them all.</p>
+
+  <details id="repair">
+    <summary>If every command, edit and prompt in Claude Code is suddenly refused</summary>
+    <p>The program that starts the hooks (<code>run-hook.sh</code>) may have a typo in it. Claude Code reads that as &ldquo;refuse everything&rdquo;, including custom slash commands (built-in ones such as <code>/help</code> still work). Fix it in your own terminal, in this order.</p>
+    <p><strong>Step 1.</strong> Put the saved copy back. Use this first:</p>
+    <code>cd ~/.claude &amp;&amp; git checkout -- hooks/run-hook.sh</code>
+    <p><strong>Step 2.</strong> If the broken copy is the saved one, start one session with every hook turned off, and have Claude repair the file there:</p>
+    <code>claude --settings '{"disableAllHooks": true}'</code>
+  </details>
+</div>
+<script nonce="__CSP_NONCE__">
+(function () {
+  'use strict';
+  const TOKEN = document.querySelector('meta[name="hooks-token"]').content;
+  const POLL_MS = 5000;
+  const COUNT_WINDOW_MS = 120000;
+  const LOADED_AT = Date.now();
+  const STOPPED = 'The dashboard has stopped. It stops by itself after 30 minutes with no use. To start it again, type /hook-dashboard in Claude Code, or run /usr/bin/python3 ~/.claude/hooks/dashboard/server.py in a terminal, then reload this page.';
+  const SWITCH_HIDDEN = 'The switch for this hook is hidden until the problem above is fixed.';
+  const EFFECT_WORDS = { 'blocks': 'Blocks', 'asks': 'Asks first', 'reminds': 'Reminds', 'works-quietly': 'Works quietly' };
+  const STATE_WORDS = { 'on': 'On', 'off': 'Off', 'kept-off': 'Kept off', 'not-working': 'Not working',
+    'not-connected': 'Not connected', 'outside': 'Other app' };
+  const OFF_STATES = ['off', 'kept-off'];
+  const records = new Map();
+  const busy = new Set();
+  let busyAll = false;
+  let state = null;
+  let signature = '';
+  let requestSeq = 0;
+  let appliedSeq = 0;
+  let expiryTimer = null;
+  let pollTimer = null;
+  let stoppedShown = false;
+
+  const $ = (id) => document.getElementById(id);
+
+  function make(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) { node.className = className; }
+    if (text !== undefined) { node.textContent = text; }
+    return node;
+  }
+
+  // Text with `code` spans: each backticked span becomes one <code>; an unmatched backtick stays as a backtick.
+  function richInto(parent, text) {
+    const source = String(text || '');
+    let pos = 0;
+    while (pos < source.length) {
+      const open = source.indexOf('`', pos);
+      const close = open === -1 ? -1 : source.indexOf('`', open + 1);
+      if (close === -1) {
+        parent.appendChild(document.createTextNode(source.slice(pos)));
+        break;
+      }
+      if (close === open + 1) {
+        parent.appendChild(document.createTextNode(source.slice(pos, close + 1)));
+      } else {
+        if (open > pos) { parent.appendChild(document.createTextNode(source.slice(pos, open))); }
+        parent.appendChild(make('code', '', source.slice(open + 1, close)));
+      }
+      pos = close + 1;
+    }
+    return parent;
+  }
+
+  function rich(tag, className, text) { return richInto(make(tag, className), text); }
+
+  function role(node, name) { node.dataset.role = name; return node; }
+
+  function clockText(epoch) {
+    const when = new Date(epoch * 1000);
+    const time = when.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
+    return when.toDateString() === new Date().toDateString() ? time : time + ' tomorrow';
+  }
+
+  // ---- messages -------------------------------------------------------------------------------------------
+  function showMessage(text, isStopped) {
+    const box = $('message');
+    box.textContent = text;
+    box.hidden = false;
+    stoppedShown = Boolean(isStopped);
+  }
+  function clearMessage() {
+    const box = $('message');
+    box.textContent = '';
+    box.hidden = true;
+    stoppedShown = false;
+  }
+  function messageOf(body, response) {
+    if (body && typeof body.message === 'string' && body.message) { return body.message; }
+    return 'The dashboard answered with an error (code ' + response.status + ').';
+  }
+  async function readJson(response) {
+    try { return await response.json(); } catch (err) { return null; }
+  }
+
+  // ---- reading state --------------------------------------------------------------------------------------
+  async function load() {
+    const seq = ++requestSeq;
+    let response;
+    let body;
+    try {
+      response = await fetch('/api/hooks', { cache: 'no-store' });
+      body = await readJson(response);
+    } catch (err) {
+      showMessage(STOPPED, true);
+      return false;
+    }
+    if (!response.ok || !body) {
+      showMessage(messageOf(body, response));
+      return false;
+    }
+    if (seq < appliedSeq) { return true; }
+    appliedSeq = seq;
+    state = body;
+    if (stoppedShown) { clearMessage(); }
+    render();
+    schedule();
+    return true;
+  }
+
+  function schedule() {
+    clearTimeout(expiryTimer);
+    clearTimeout(pollTimer);
+    const untils = state.hooks.map((hook) => hook.off_until).concat([state.all_off_until])
+      .filter((until) => typeof until === 'number' && until > state.now);
+    if (untils.length) {
+      const seconds = Math.min.apply(null, untils) - state.now + 1;
+      expiryTimer = setTimeout(load, seconds * 1000);
+    }
+    const counting = state.counts.status === 'counting';
+    const withinWindow = Date.now() - LOADED_AT < COUNT_WINDOW_MS;
+    $('counts-retry').hidden = !(counting && !withinWindow);
+    if (counting && withinWindow) { pollTimer = setTimeout(load, POLL_MS); }
+  }
+
+  // ---- building the list (once per set of hooks) ------------------------------------------------------------
+  function buildArticle(hook) {
+    const article = make('article');
+    article.dataset.hookId = hook.id;
+    const main = make('div', 'main');
+    const head = make('div', 'head');
+    const rec = { article, hook };
+    head.appendChild(role(make('h3', '', hook.name), 'name'));
+    head.appendChild(role(make('span', 'tag', EFFECT_WORDS[hook.effect] || hook.effect), 'effect'));
+    rec.stateTag = role(make('span', 'tag state'), 'state');
+    head.appendChild(rec.stateTag);
+    rec.logging = role(make('span', 'tag logging', 'Only records what it would block, and blocks nothing right now.'), 'logging-only');
+    head.appendChild(rec.logging);
+    main.appendChild(head);
+    main.appendChild(role(rich('p', 'summary', hook.summary), 'summary'));
+    rec.counter = make('p', 'counter');
+    rec.count = role(make('span'), 'count');
+    rec.countLabel = make('span');
+    rec.counter.append(rec.count, ' ', rec.countLabel);
+    main.appendChild(rec.counter);
+    rec.notes = make('div', 'notes');
+    main.appendChild(rec.notes);
+    rec.controls = make('div', 'controls');
+    article.append(main, rec.controls, buildDetails(hook));
+    return rec;
+  }
+
+  function buildDetails(hook) {
+    const more = make('details', 'more');
+    more.appendChild(make('summary', '', 'What it does, with examples'));
+    const body = make('div', 'body');
+    if (hook.when) { body.appendChild(rich('p', '', hook.when)); }
+    (hook.details || []).forEach((paragraph) => body.appendChild(role(rich('p', '', paragraph), 'details')));
+    if ((hook.examples || []).length) { body.appendChild(make('h4', '', 'Examples')); }
+    (hook.examples || []).forEach((example) => {
+      const box = role(make('div', 'example'), 'example');
+      box.appendChild(make('p', 'label', example.title));
+      [['You or Claude:', example.you_or_claude], ['The hook:', example.hook], ['Result:', example.result]].forEach((pair) => {
+        const line = make('p');
+        line.appendChild(make('strong', '', pair[0] + ' '));
+        richInto(line, pair[1]);
+        box.appendChild(line);
+      });
+      body.appendChild(box);
+    });
+    if (hook.if_off) {
+      const off = role(make('p'), 'if-off');
+      off.appendChild(make('strong', '', 'While it is off: '));
+      richInto(off, hook.if_off);
+      body.append(make('h4', '', 'What you lose'), off);
+    }
+    if (hook.bypass) {
+      const past = role(make('p', 'past'), 'bypass');
+      past.appendChild(make('strong', '', 'One-time way past it: '));
+      richInto(past, hook.bypass);
+      body.append(make('h4', '', 'Getting past it once'), past);
+    }
+    more.appendChild(body);
+    return more;
+  }
+
+  function buildList() {
+    const list = $('hook-list');
+    list.replaceChildren();
+    records.clear();
+    const select = $('category-filter');
+    while (select.options.length > 1) { select.remove(1); }
+    const known = state.categories.map((category) => category.id);
+    const groups = state.categories.map((category) => ({ id: category.id, title: category.title, blurb: category.blurb }));
+    state.hooks.forEach((hook) => {
+      if (known.indexOf(hook.category) === -1) {
+        known.push(hook.category);
+        groups.push({ id: hook.category, title: hook.category, blurb: '' });
+      }
+    });
+    groups.forEach((group) => {
+      const mine = state.hooks.filter((hook) => hook.category === group.id);
+      if (!mine.length) { return; }
+      const section = make('section');
+      section.dataset.category = group.id;
+      section.appendChild(make('h2', '', group.title));
+      if (group.blurb) { section.appendChild(rich('p', 'blurb', group.blurb)); }
+      mine.forEach((hook) => {
+        const rec = buildArticle(hook);
+        records.set(hook.id, rec);
+        section.appendChild(rec.article);
+      });
+      list.appendChild(section);
+      const option = make('option', '', group.title);
+      option.value = group.id;
+      select.appendChild(option);
+    });
+  }
+
+  // ---- showing the state -------------------------------------------------------------------------------------
+  function render() {
+    const hooks = state.hooks;
+    const next = hooks.map((hook) => hook.id).join(',') + '|' + state.categories.map((c) => c.id).join(',');
+    if (next !== signature) {
+      const chosen = $('category-filter').value;
+      buildList();
+      $('category-filter').value = chosen;
+      signature = next;
+    }
+    $('loading').hidden = true;
+    renderTop();
+    hooks.forEach((hook) => updateArticle(records.get(hook.id), hook));
+    applyFilters();
+  }
+
+  function countOf(states) { return String(state.hooks.filter((hook) => states.indexOf(hook.state) !== -1).length); }
+
+  function renderTop() {
+    const allOff = state.all_off_until !== null && state.all_off_until !== undefined;
+    $('count-on').textContent = countOf(['on']);
+    $('count-off').textContent = countOf(OFF_STATES);
+    $('count-not-working').textContent = countOf(['not-working']);
+    $('count-not-connected').textContent = countOf(['not-connected']);
+    $('count-outside').textContent = countOf(['outside']);
+    $('test-copy-banner').hidden = state.live !== false;
+    const banner = $('all-off-banner');
+    banner.hidden = !allOff;
+    banner.textContent = allOff ? 'Every switchable hook is off. Back on at ' + clockText(state.all_off_until) + '.' : '';
+    const anyOff = state.hooks.some((hook) => OFF_STATES.indexOf(hook.state) !== -1);
+    $('all-off-button').hidden = allOff;
+    $('all-on-button').hidden = !(allOff || anyOff);
+    $('all-off-button').disabled = busyAll;
+    $('all-on-button').disabled = busyAll;
+    const unlisted = $('unlisted');
+    unlisted.hidden = !state.unlisted.length;
+    unlisted.replaceChildren();
+    if (state.unlisted.length) {
+      unlisted.appendChild(make('p', '', 'Claude Code runs these scripts, but the guide has no entry for them yet:'));
+      const items = make('ul');
+      state.unlisted.forEach((path) => items.appendChild(make('li', '', path)));
+      unlisted.appendChild(items);
+    }
+    renderCountsNote();
+  }
+
+  function renderCountsNote() {
+    const counts = state.counts;
+    let text = 'A refusal is a time a hook stopped Claude from doing something. These numbers cover the last 30 days. Permission prompts are not counted, and only one hook is named for each refusal.';
+    if (counts.status === 'ready') {
+      text += ' In total: ' + counts.total + ' refusals. ' + counts.unattributed + ' could not be matched to a hook. '
+        + counts.undated + ' had no date and are left out.';
+    } else if (counts.status === 'failed') {
+      text += ' Counting failed, so no numbers are shown.';
+    } else {
+      text += ' Counting is in progress, so no numbers are shown yet.';
+    }
+    $('counts-note').textContent = text;
+  }
+
+  function note(rec, name, className, text) {
+    rec.notes.appendChild(role(make('p', className, text), name));
+  }
+
+  function updateArticle(rec, hook) {
+    if (!rec) { return; }
+    const allOff = state.all_off_until !== null && state.all_off_until !== undefined;
+    const locked = busyAll || busy.has(hook.id);
+    rec.article.dataset.state = hook.state;
+    rec.stateTag.textContent = STATE_WORDS[hook.state] || hook.state;
+    rec.logging.hidden = !hook.logging_only;
+    const ready = state.counts.status === 'ready';
+    const mine = ready ? (state.counts.by_id[hook.id] || 0) : null;
+    rec.counter.hidden = !ready;
+    rec.count.textContent = ready ? String(mine) : '';
+    rec.countLabel.textContent = ready ? (mine === 1 ? 'refusal in the last 30 days' : 'refusals in the last 30 days') : '';
+
+    rec.notes.replaceChildren();
+    if (hook.state_reason) { rec.notes.appendChild(role(rich('p', '', hook.state_reason), 'state-reason')); }
+    if (hook.state === 'off') {
+      note(rec, 'back-on', 'back-on', hook.off_until ? 'Back on at ' + clockText(hook.off_until) : 'Switched off for now.');
+    } else if (hook.state === 'kept-off') {
+      note(rec, 'back-on', 'back-on', 'Stays off until you turn it back on.');
+    }
+    // "Not working" outranks "off", so a flip on a broken hook would spring back with no message.
+    const hideSwitch = hook.can_switch && hook.state === 'not-working';
+    if (!hook.can_switch) {
+      rec.notes.appendChild(role(rich('p', 'cannot', hook.cannot_switch_reason || hook.kind_reason), 'cannot-switch'));
+    } else if (hideSwitch) {
+      note(rec, 'cannot-switch', 'cannot', SWITCH_HIDDEN);
+    } else if (allOff) {
+      note(rec, 'all-off-lock', '', 'Turn everything back on first');
+    }
+
+    const wanted = hook.can_switch && !hideSwitch;
+    if (wanted && !rec.switchLabel) { makeSwitch(rec); }
+    if (!wanted && rec.switchLabel) { rec.switchLabel.remove(); rec.switchLabel = null; rec.switchInput = null; }
+    const wantKeep = wanted && hook.can_keep_off && hook.state !== 'kept-off';
+    if (wantKeep && !rec.keepButton) { makeKeep(rec); }
+    if (!wantKeep && rec.keepButton) { rec.keepButton.remove(); rec.keepButton = null; }
+    if (rec.switchInput) {
+      rec.switchInput.checked = OFF_STATES.indexOf(hook.state) === -1;
+      rec.switchInput.disabled = locked || allOff;
+    }
+    if (rec.keepButton) { rec.keepButton.disabled = locked || allOff; }
+  }
+
+  function makeSwitch(rec) {
+    const label = make('label', 'switch');
+    const input = make('input');
+    input.type = 'checkbox';
+    input.setAttribute('role', 'switch');
+    role(input, 'switch');
+    input.setAttribute('aria-label', 'Run ' + rec.hook.name);
+    input.addEventListener('change', () => { flip(rec.hook.id, input.checked ? 'on' : 'off'); });
+    label.append(input, make('span', '', 'Run this hook'));
+    rec.switchLabel = label;
+    rec.switchInput = input;
+    rec.controls.prepend(label);
+  }
+
+  function makeKeep(rec) {
+    const button = make('button', '', 'Keep off');
+    button.type = 'button';
+    button.dataset.action = 'keep';
+    button.setAttribute('aria-label', 'Keep ' + rec.hook.name + ' off until you turn it back on');
+    button.addEventListener('click', () => { flip(rec.hook.id, 'keep'); });
+    rec.keepButton = button;
+    rec.controls.appendChild(button);
+  }
+
+  // ---- filters -------------------------------------------------------------------------------------------------
+  function applyFilters() {
+    if (!state) { return; }
+    const query = $('search').value.trim().toLowerCase();
+    const category = $('category-filter').value;
+    const blocksOnly = $('blocks-only').checked;
+    let shown = 0;
+    state.hooks.forEach((hook) => {
+      const rec = records.get(hook.id);
+      if (!rec) { return; }
+      const haystack = [hook.name, hook.summary, (hook.details || []).join(' '), hook.id].join('\n').replace(/`/g, '').toLowerCase();
+      const match = (!query || haystack.indexOf(query) !== -1) && (!category || hook.category === category)
+        && (!blocksOnly || hook.effect === 'blocks');
+      rec.article.hidden = !match;
+      if (match) { shown += 1; }
+    });
+    document.querySelectorAll('#hook-list section').forEach((section) => {
+      section.hidden = !section.querySelector('article:not([hidden])');
+    });
+    $('no-match').hidden = shown !== 0;
+    $('shown-note').textContent = 'Showing ' + shown + ' of ' + state.hooks.length + ' hooks.';
+  }
+
+  // ---- changing things -------------------------------------------------------------------------------------------
+  // A control is disabled while its request is in flight and may then be removed or hidden, which drops keyboard
+  // focus to the page body. Put it back on the control that was used, or its closest surviving stand-in.
+  function restoreFocus(before, key) {
+    const active = document.activeElement;
+    if (!before || before === document.body || (active && active !== document.body)) { return; }
+    const rec = key === null ? null : records.get(key);
+    const candidates = key === null ? [before, $('all-on-button'), $('all-off-button')] : [before, rec && rec.switchInput];
+    const target = candidates.find((el) => el && el.isConnected && !el.disabled && !el.closest('[hidden]'));
+    if (target) { target.focus(); }
+  }
+
+  async function send(path, payload, key) {
+    const before = document.activeElement;
+    clearMessage();
+    if (key === null) { busyAll = true; } else { busy.add(key); }
+    render();
+    try {
+      const response = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Hooks-Token': TOKEN },
+        body: JSON.stringify(payload)
+      });
+      if (!response.ok) { showMessage(messageOf(await readJson(response), response)); }
+    } catch (err) {
+      showMessage(STOPPED, true);
+    } finally {
+      if (key === null) { busyAll = false; } else { busy.delete(key); }
+    }
+    await load();
+    render();
+    restoreFocus(before, key);
+  }
+
+  function flip(id, action) { return send('/api/switch', { id: id, action: action }, id); }
+  function flipAll(action) { return send('/api/switch-all', { action: action }, null); }
+
+  $('all-off-button').addEventListener('click', () => { flipAll('off'); });
+  $('all-on-button').addEventListener('click', () => { flipAll('on'); });
+  $('counts-retry').addEventListener('click', () => { load(); });
+  $('search').addEventListener('input', applyFilters);
+  $('category-filter').addEventListener('change', applyFilters);
+  $('blocks-only').addEventListener('change', applyFilters);
+  window.addEventListener('focus', () => { load(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { load(); } });
+
+  load();
+}());
+</script>
+</body>
+</html>
