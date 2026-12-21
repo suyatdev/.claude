@@ -568,7 +568,8 @@ Task 6, 2026-12-20, on commit 0d8a141. "Before" is `origin/main`. Everything pas
   - On a full disk the line is lost with no message (the judge's trial, with a file size limit of 0).
   - `hooks/run-hook.test.sh` leaves one process behind when its named-pipe case fails, because it stops only direct
     children (line 596). A passing run leaves none.
-- **Live, 2026-12-21:** Mark pulled PR #134 into `~/.claude`. Checked there: the ten changed files that were compared
-  match `origin/main` byte for byte, `settings.json` has `refreshInterval` 60 and differs from `origin/main` only in
-  `model` and three `effortLevel` keys (his `/model` choices), and the helper answered `running` with no segment.
-  No switch was flipped to try it.
+- **Live, 2026-12-21:** Mark pulled PR #134 into `~/.claude`. Checked there: every file the PR changed matches
+  `origin/main` byte for byte except `settings.json` (`git diff --name-only 8ae7f92^1 8ae7f92`, each hashed with
+  `git hash-object`). `settings.json` has `refreshInterval` 60 and differs from `origin/main` only in `model` and
+  `modelSettings.*.effortLevel` keys, which `/model` writes (compared by key name, values not shown). The helper
+  answered `running` with no segment. No switch was flipped to try it.
