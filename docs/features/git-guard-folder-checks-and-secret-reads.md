@@ -979,6 +979,10 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   the new `hooks/lib/secret_reads.py`, on the shared lexer, and `hooks/lib/secret_folder_search.py`; tests first,
   among them that a filter which names a folder, or differs in letter case, does not count as leaving the listed file
   out, and one row for each way that still gets through (Part B of "What could slip through")
+  - Mark, 2026-12-24, on two spots where this card contradicts itself: (1) a template name inside a folder called `.env`
+    (`.env/cloud.env.example`) is refused, because a match on a folder covers everything inside it; (2) folder searches
+    look only for the names in the table, not for the older names such as `.zshrc` and `credentials.json`. Those
+    stay protected only when a command names them, also in a redirect, a variable or program text.
 - [ ] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [ ] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on
