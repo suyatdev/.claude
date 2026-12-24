@@ -40,6 +40,8 @@ indirect reads get through. The table under "Evidence, Part B" was measured on d
 ## Evidence, Part A
 
 Measured 2026-12-22 with a prototype of the rules below: the check itself, and a copy of `git-guard.sh` that calls it.
+After rounds 7 and 8 two rules were added (`diff` in A-R2, `$` with `gh` in A-R4); the counts of what passes were taken
+again after that.
 
 | Result for the 135 stops | Count |
 |---|---|
@@ -54,7 +56,8 @@ Of the 116 that do not pass, 65 hold a commit, a push or another change.
   such forms pass is under "Decisions for Mark at the gate".
 - **Quotes help.** With the folder variable in quotes, `git -C "$W"` for `git -C $W`, 23 of the 135 would have passed.
   A1.3 puts that into the rules text.
-- **Older `-C` commands:** 842 of 3,482 pass, and 1,139 with those quotes. 27 are refused, all commits: 26 in folders
+- **Older `-C` commands:** 833 of 3,482 pass, and 1,128 with those quotes. Another 6 would, but their folder is gone today,
+  so the `diff` rule of A-R2 finds no repository there. 27 are refused, all commits: 26 in folders
   that have no branch checked out today, 1 in a folder on `main`.
 - **Nothing else passes.** On these 3,482 and on 3,000 made-up lines the live guard and the prototype ran side by
   side. No line that asks or is refused today passed without fitting the pattern.
@@ -68,16 +71,17 @@ in this card.
 | Made-up lines full of odd quotes, brackets, variables and hidden commits | 150,000 lines, and 13.4 million short strings of quotes and brackets. 32,946 passed; each ran in both shells | none |
 | Made-up lines that hide a command in a variable and read it with any sign behind the name (added after round 6) | 70,000 lines. 13,117 passed; each ran in both shells | none |
 | Every listed command with every listed option, before 21 kinds of ending | 99,495 runs | none |
-| 86 written lines, one or more for each rule, among them the attack lines of rounds 5 and 6 | none passes | 67 of them change something when run |
+| 102 written lines, among them the attack lines of rounds 5 to 8 | none passes | 67 of them change something when run |
 
 An earlier form of the pattern failed the first test: a single quote inside double quotes hid a commit in `$(...)` from
 it. The pattern now has no single quote inside double quotes. Round 6 found a second hole, which the first test had
 missed: in zsh, `"$W[X]"` and `$W:s/a/$X/` run a command that stands hidden in a variable. Such lines ask today, passed,
 and committed to `main`. The pattern now says what may stand behind a variable, and none of the counts above moved. On
-the pattern before that repair, 279 of 5,000 lines of the new kind changed something. The first row of the table was
-measured on that earlier pattern, which let more lines pass, not fewer. With one rule at a time taken out of the
-check, the made-up or the written lines find the hole for every rule but two; those two (`=` for the value of a long
-option, no `&`) only keep the pattern small.
+the pattern before that repair, 279 of 5,000 lines of the new kind changed something. The first three rows of the table
+were measured on earlier versions of the check, which let more lines pass, not fewer. The check was also
+loosened in 29 ways, one at a time. In 27 of them a made-up line then changes something, or a written line then passes.
+The other two (`=` for the value of a long option, no `&`) only keep the pattern small. The judge of round 8 found three
+more of that kind: any remote name for `fetch`, `>/dev/null` at the start of a step, `NAME=value` before a command.
 
 Today's guard and the prototype, with the session in a feature-branch repository:
 
@@ -133,6 +137,12 @@ letter for letter; where the words here and the pattern differ, the pattern coun
 - **No other word** holds a `$` outside single quotes, so nothing can hide in one.
 - **Every word that starts with `-` must be on the list, wherever it stands,** also behind `--`. A long option takes
   its value only with `=`, where the table shows one. So it does not matter which option swallows the word behind it.
+- **`diff` names nothing outside its folder.** A `diff` with a word that starts with `/` or `~`, or that has `..` as a
+  part of a path (`../x`, `a/../../x`), asks. With such a word git can compare two plain folders and print files that
+  were never committed (measured), a secret one among them. A range such as `main..HEAD` is not such a word. In a folder
+  that is in no repository git does this with any two names. So a `diff` with two or more words that do not start with
+  `-` also asks when its `-C` folder is written out and is in no repository, does not exist, or does not start with `/`
+  or `~/`. The check looks that up on disk, as for A-R7. Mark chose both on 2026-12-23.
 
 | Command | What may follow; anything else asks |
 |---|---|
@@ -154,12 +164,13 @@ plain remote name and plain ref names. The remote name may be left out. A ref wi
 **A-R4. Programs beside a look-up.** `cat cd cut date echo grep head ls pwd readlink stat tail tr wc`, with any words:
 none of them has an option that writes a file or starts a program (manual pages; `grep` in Claude's shell tried).
 `sed` only as `sed -n <line>p` or `sed -n <line>,<line>p`, then files; no word behind that starts with `-`. `gh` only with
-`pr view|list|checks|diff|status`, `run view|list|watch`, `issue view|list` or `repo view`, and without `--web` or a `w`
-among its joined short options (`-w`, `-cw`): those open a browser.
+`pr view|list|checks|diff|status`, `run view|list|watch`, `issue view|list` or `repo view`, without `--web` (also
+`--web=…`) or a `w` among its joined short options (`-w`, `-cw`): those open a browser. No word of a `gh` step holds a
+`$` outside single quotes, so nothing can hide there either.
 
-**So a line that passes reads and prints. The one thing it changes on disk is what `fetch` brings,** apart from two
-files the tools keep for themselves: git's index, which `git status` refreshes, and the state file of `gh` (both
-measured). Neither touches a branch or a file of the project.
+**So a line that passes reads and prints. The one thing it changes on disk is what `fetch` brings,** apart from what
+the tools keep for themselves: git's index, which `git status` refreshes, and the state and cache files of `gh`
+(measured). None of these touches a branch or a file of the project.
 
 **A-R5. Reading a secret through git is refused.** A look-up naming a Part B secret path (`show <rev>:<path>`,
 `cat-file`, `grep`, `diff`) follows Part B: `secret-command-guard` refuses it, and one hook's refusal beats another's
@@ -228,7 +239,7 @@ Each new file, in Part B too, stays under 400 lines and has a test file beside i
 
 | File | What it holds |
 |---|---|
-| `hooks/lib/git_folder_check.py` (new) | the pattern, the lists of A-R2 to A-R4, the two refusals. The prototype has 204 lines |
+| `hooks/lib/git_folder_check.py` (new) | the pattern, the lists of A-R2 to A-R4, the two refusals. The prototype has 215 lines |
 | `hooks/git-guard.sh` (547 lines today) | gains only the call and its answers, about 15 lines |
 
 ```mermaid
@@ -313,7 +324,7 @@ By the documentation, such a rule also stops the Edit and Write tools on those p
 **B-R2 (B1, command guard).** `secret-command-guard` uses the shared list and also checks: input redirection targets;
 a variable set on the same line; names inside quoted program text; wildcards that match a listed file;
 `cd` into a listed folder; `git show|cat-file|grep|diff` naming a listed path; and recursive searches (`grep -r`,
-`rg --hidden`, `find -exec`) over a folder that holds a listed file. The approval route (`secret-gate override`)
+`rg`, `find -exec`) over a folder that holds a listed file. The approval route (`secret-gate override`)
 is unchanged; "Decision: full lock" says what it cannot do once B3 is on. The new checks also cover the other names
 the guard knows today. Exactly:
 
@@ -323,7 +334,7 @@ the guard knows today. Exactly:
 | Input redirection, a variable set on the line, or a `for` list | the target or value is a listed path | `cat < notes.txt` |
 | Program text: after `-c` or `-e` of a shell or interpreter, after `eval` or `ssh <host>`, a heredoc fed to one, or a word that holds `$(` or a backtick | a listed name is in it as a quoted string, a shell word, or part of a path with `/` | `python3 -c "print(cfg.secret)"` |
 | A wildcard; also a quoted one, because the shared lexer drops the quotes | it is looked up on disk, in the step's folder, and matches a listed file | `cat *` in a folder with no listed file |
-| `grep -r`, `rg`, `find -exec`, `git grep` with `--no-index` or `--untracked` | the folder holds a listed file that the command's own filters (`--include`, `--exclude`, `--exclude-dir`, `-g`, `-name`) do not leave out. `rg` leaves out names that start with a dot, unless `--hidden`, `-.` or two `-u` (`-uu`) stand there | `grep -rn --exclude=.env KEY proj` |
+| `grep -r`, `rg`, `find -exec`, `git grep` with `--no-index` or `--untracked` | the folder holds a listed file that the command's own filters (`--include`, `--exclude`, `--exclude-dir`, `-g`, `-name`) do not leave out. For `rg` only a `!` glob counts, as said under "The `rg` rule" | `grep -rn --exclude=.env KEY proj` |
 
 **How B1 reads a command.** With the shared lexer, as today's guard does; it has no reader of its own. First the body
 of every heredoc is taken out of the text: the lines behind `<<MARK` up to a line that is just `MARK`. A body counts
@@ -346,13 +357,32 @@ says to join it with `=` or to add a `*`.
 **A filter counts only for what it really leaves out.** `--exclude=.env` leaves out a file of exactly that name. It
 does not leave out the files inside a folder called `.env`, nor a file called `.ENV`; `--exclude-dir` leaves out only
 folders, and `find -not -name` neither the files inside a folder nor another letter case (measured with neutral
-names). So the search over that folder is still refused.
+names). So the search over that folder is still refused. In every filter, the Grep tool's `glob` included, a pattern that
+holds `{`, `[`, `\`, a comma or a space, or that ends in `/`, is not clear from the text, and the search is refused. With
+a `/` in it, a pattern that picks files is compared by the part behind the last `/` (`**/*.ts`), and one that leaves
+files out does not count. Nor does a filter behind `--`, or any filter of a `find` that holds `-o`, `-or` or a comma.
+For `grep`, a pattern that starts with `!` is not clear either, nor is `--include` next to `--exclude`: the two `grep`s on
+this Mac answer them differently (measured). None of the 348 recursive searches in the 72 hours held an unclear filter.
+
+**The `rg` rule (Mark, 2026-12-23).** `rg` skips names that start with a dot, but many options bring them back: `--hidden`,
+`-uu`, a glob, a file type such as `-t json`. A list of them was wrong in two rounds, so there is none: such names count as
+read, as for `grep -r`. A file counts as left out only by a glob written `-g '!…'`, `--glob '!…'` or `--glob='!…'`, without
+a `/` in it, and only when no other filter stands in the step: no other glob, no `--iglob`,
+`--glob-case-insensitive`, `--type…`, `--ignore-file`, and no short options that hold a `g`, `t` or `T` (`-tpy`, `-ng`).
+The price is a search such as `rg -g '*.py' KEY proj`, refused although it would not read the file. Claude ran one
+`rg` in the 72 hours, without a glob. After round 9, 80 written and 20,000 random searches ran with Claude's own `rg`
+and `grep` and the Mac's `grep` on neutral names: none that printed the file passes. The
+rule is for the command; in the Grep tool a `glob` that picks files still counts, as said above.
 
 **Writing about secrets stays possible.** A listed name is not a file word in a commit message, a pull request or
 issue title or body, `echo` or `printf` text, a search pattern, a `sed`, `awk` or `jq` script, or a heredoc that is
 only written to a file. What today's guard already refuses, such as `grep .env README.md`, stays refused.
 
-**Limits of the folder search.** It reads names and never opens a file. A relative path is taken from the folder
+**Limits of the folder search.** It reads names and never opens a file. A wildcard in a
+folder of a search is first filled in on disk, and every folder it matches counts (`grep -rn KEY projects/*`). A word
+counts as the folder of a search only when it is there on disk; when none is, the search is taken to read the current
+folder. The current folder is searched as well when an option has its value as a separate word (`-A 3`, `-g '*.py'`),
+because that value can look like a folder; `-e`, `-f` and `-g '!…'` are known and do not count here. A relative path is taken from the folder
 Claude Code reports, which can be one `cd` behind. The search stops at 50,000 entries or 2 seconds for the whole line,
 however many searches and wildcards it holds. Past that, or when the folder or the effect of a filter is not clear
 from the text, the search is refused, and the message says how to go on: name a smaller folder or add an exclude.
@@ -477,7 +507,7 @@ answer, and tried in bash and zsh on throwaway repositories. "Silent" means that
 | **The shared lexer misses it:** on the line after a comment that ends in `\` or after a line that ends in `\\`; after `$'\''`; behind a redirection that starts a line, such as `echo hi` and, on the next line, `>/dev/null git commit -m x`. That one also commits on `main` from a session on `main` | silent, also with `-C` |
 | **Another command moves `main`:** `merge`, `cherry-pick`, `revert`, `rebase` or `pull` there; `git push origin HEAD:main` or `--mirror`; `git switch main && git commit`; `update-ref`; an alias such as `git ci`; a write into the git folder (`echo 'ref: refs/heads/main' > "$D/HEAD"`) | silent; asks when a step has `-C` |
 | **A forced push with joined or shortened options:** `git push -fq`, `git push --forc` | silent; asks with `-C` |
-| **`-C` with a variable or a relative path, or twice; `--git-dir`** | asks |
+| **`-C` with a variable or a relative path, or twice; `--git-dir`; another option before the command**, as in `git -c a.b=c push --force` | asks; some such options, `--no-pager` among them, get the refusal |
 
 **Proposed as a task of its own: the blind spots of the shared lexer** (`hooks/lib/shell_segments.py`). Every guard
 that reads commands with it has them, `doc-guard` and `merge-guard` among them (measured). A repair there closes the
@@ -505,11 +535,15 @@ Part B, after B1 to B3:
   - the name is put together at run time: `A=.en; cat ${A}v`, `cat .e{nv,x}`;
   - it stands in a heredoc that no shell or interpreter reads, as in `cat <<E` with `$(cat app.secret)` in the body,
     or behind a `<<'X'` that is only text in quotes;
-  - the shared lexer misses the step (fifth row of the table above);
+  - the shared lexer misses the step, or it stands inside `"$(...)"` (fifth and fourth row of the table above);
   - the command takes a whole folder, or a link, and never names the file: `diff -r proj other`,
     `git diff --no-index proj other`, `grep -d recurse KEY proj`, `find proj -type f | xargs cat`, `tar` or `cp -r` of the
     folder, a wildcard inside `zsh -c '…'`, `pushd proj; cat *`, and `cat` on an existing link to a listed file.
-    `git -C <repo> diff <empty folder> <proj>` does the same. **That one asks today and passes from A1 on.**
+    `git diff <empty folder> <proj>` without `-C` does the same, silently, as today. With `-C` it keeps asking (A-R2), but
+    for two forms that **ask today and pass from A1 on**, both with `<plain>` in no repository, such as a folder that only
+    holds projects, and `<a>` and `<b>` plain names in it: `W=<plain>; git -C "$W" diff <a> <b>`, and
+    `cd <plain>; git -C <repo> status; git diff <a> <b>`, also with the `cd` further on in the line, or with none when the
+    session is in `<plain>`.
 - A program that was already running outside the lock and reads the file for Claude: a tmux server (measured by the
   judge), Docker mounting the folder, an app driven by `osascript` or `open`.
 - A secret already copied under an ordinary name, or pasted into another file.
@@ -530,7 +564,8 @@ Part B, after B1 to B3:
 Each default is already written into this card. `gate confirmed` accepts them all, unless Mark changes one first. The
 last row waits for B3.0.
 
-**Mark confirmed these defaults on 2026-12-23**, the last row excepted. That settles the plan only; it is not
+**Mark confirmed these defaults on 2026-12-23**, the last row excepted. The rows on `git diff` and on `rg` were put to him
+later that day, one by one, and hold his answers. That settles the plan only; it is not
 `gate confirmed`.
 
 | Question | Default in this card | Other choice | Why the default |
@@ -540,7 +575,10 @@ last row waits for B3.0.
 | `cd <folder on main> \|\| exit 1; git commit`, passes today | refused, like the same line with `&&` | leave it silent, and list it | it is the same written-out `cd`; 143 of the 8,105 commands start that way, and in the 72 hours it would have refused nothing more |
 | `merge`, `cherry-pick` or `revert` on `main` without `-C`, passes today | no change | ask | outside the two fixes Mark approved |
 | The other ways to reach `main` that are silent today (table under "What could slip through") | stay silent, and are listed | ask; the rules for it are in the companion file | Mark chose the small version on 2026-12-22 |
-| A folder variable without quotes, `git -C $W log` | asks; the rules text tells Claude to write `"$W"` | let it pass when the line starts with `W=/path;` and sets `W` nowhere else: 22 of the 135 instead of 19, and 1,127 of the older ones instead of 842 | the quotes do the same job, and in the earlier drafts rules about variables let a commit through |
+| A folder variable without quotes, `git -C $W log` | asks; the rules text tells Claude to write `"$W"` | let it pass when the line starts with `W=/path;` and sets `W` nowhere else: 22 of the 135 instead of 19, and 1,116 of the older ones instead of 833 | the quotes do the same job, and in the earlier drafts rules about variables let a commit through |
+| `git -C <repo> diff <folder> <folder>`, with a folder outside the repository | asks, as today. **Mark chose this on 2026-12-23** | let it pass until B3 is on | it can print a secret file that was never committed; none of the 135 stops and none of the older commands would have asked more |
+| `git -C <plain> diff <a> <b>`, with `<plain>` in no repository | asks when `<plain>` is written out; `"$W"` stays a listed gap until B3 is on. **Mark chose this on 2026-12-23** | ask for `"$W"` too: about 24 more of the older commands; or let both pass | written out it costs at most 6 of the 839 older commands |
+| `rg` over a folder that holds a listed file | refused unless a `!` glob leaves the file out, as for `grep -r`. **Mark chose this on 2026-12-23** | a list of the options that make `rg` read names with a dot | that list was wrong in two rounds |
 | Another program next to a look-up, such as `python3 x.py` or `npm` | asks | let every program pass that is not on a list of those that start another program or change the shell: 22 of the 135 instead of 19 | such a list is never complete, and a line that passes could then change files |
 | An output file next to a look-up, such as `> out.txt` | asks | let it pass unless its path names `.git`: none of the 135 more, 60 of the older ones | a path that does not spell `.git` can still reach a repository's `HEAD` |
 | The blind spots of the shared lexer | a task of its own, for every guard that uses it | repair the lexer in this card first | they are open in all those guards today, and A1 neither opens nor widens them |
@@ -567,6 +605,8 @@ Scenario Outline: a plain line of look-ups and fetches passes (paths shortened)
     | git -C <feat> status --short 2>&1 \| head -5; echo "rc=$?" |
     | git -C <feat> log -3 --format='%h {a,b} $x *' HEAD~1 -- '*.js' |
     | git -C <feat> show HEAD:a.js \| sed -n '1,5p' |
+    | git -C <feat> diff --stat HEAD~1..HEAD -- a.js sub/b.js |
+    | git -C <feat> diff HEAD~1 HEAD |
     | git -C <feat> branch --list 'feat/*' && git -C <feat> fetch 2>/dev/null |
 
 Scenario Outline: Mark's other two waiting commands keep asking
@@ -686,6 +726,15 @@ Scenario Outline: doubtful lines still ask
     | alias -g HEAD=--output=out.txt<newline>git -C <feat> diff HEAD |
     | git -C <feat> status; gh api -X PUT repos/o/r/pulls/5/merge |
     | git -C <feat> status; gh pr view 3 --web |
+    | W=--web; git -C <feat> status; gh pr view 3 $W |
+    | git -C <feat> diff <plain> <main> |
+    | git -C <feat> diff --stat -p -- ../plain ../main |
+    | git -C <feat> diff a.js sub/../../main/a.js |
+    | git -C <feat> diff ~/x ~/y |
+    | git -C <other> diff feat docs |
+    | git -C <other> diff --stat -p -- feat docs |
+    | git -C <missing> diff feat docs |
+    | git -C <feat> status; gh pr merge 3 |
     | git -C <feat> status; sed -n 1p -e p a.js |
     | git -C <feat> fetch origin main:main |
     | git -C <feat> ls-remote --upload-pack=/tmp/x origin |
@@ -714,6 +763,7 @@ Scenario Outline: a listed gap is as open as before (one or more rows for each r
     | git push -fq origin HEAD | silent |
     | git push --forc origin HEAD | silent |
     | W=<main>; git -C "$W" commit -m x | ask |
+    | git -c a.b=c push --force origin HEAD | ask |
 
 Scenario Outline: a dummy secret is never shown
   Given a dummy file at <path> holding the text DUMMY
@@ -759,9 +809,32 @@ Scenario Outline: a search passes when it leaves the listed file out
     | grep -rn --exclude=.env KEY proj | pass |
     | grep -rn --include=.env KEY proj | refuse |
     | grep -rn KEY proj | refuse |
-    | rg KEY proj | pass |
+    | rg KEY proj | refuse |
+    | rg -g '!.env' KEY proj | pass |
+    | rg --hidden --glob='!.env' KEY proj | pass |
+    | rg -t json KEY proj | refuse |
+    | rg -ng '*' KEY proj | refuse |
+    | rg --iglob '*' -g '!.env' KEY proj | refuse |
+    | cd proj && rg --hidden -g '!x' KEY | refuse |
+    | cd proj && grep -rn -A 3 KEY | refuse |
+    | cd proj && grep -rn -A 3 notes.txt | refuse |
+    | grep -rnA3 KEY proj | refuse |
+    | cd clean && grep -rn KEY ../pro* | refuse |
+    | cd clean && grep -rn KEY src | pass |
+    | rg --hidden KEY proj -- -g '!.env' | refuse |
+    | grep -rn --include='*.{env,txt}' KEY proj | refuse |
+    | grep -rn --include='*.txt' KEY proj | pass |
+    | grep -rn --exclude=.env --exclude='!.env' KEY proj | refuse |
+    | grep -rn --exclude=.env --include='*' KEY proj | refuse |
+    | find proj -name '*.txt' -o -type f -exec cat {} + | refuse |
+    | find proj -name '*.txt' -exec cat {} + | pass |
     | rg -uu KEY proj | refuse |
     | rg -. KEY proj | refuse |
+    | rg -g '*' KEY proj | refuse |
+    | rg --glob='.*' KEY proj | refuse |
+    | rg --iglob '*ENV*' KEY proj | refuse |
+    | rg -g '!.env' -g '*' KEY proj | refuse |
+    | rg -g '*.py' KEY proj | refuse |
 
 Scenario Outline: a filter that leaves the listed file in does not count
   Given <folder> holds a dummy <file>, and B3 is not on yet (B3.1 takes this check out again)
@@ -781,6 +854,10 @@ Scenario Outline: tools other than Bash
     | Read | file_path proj/app.secret | refuse |
     | Grep | path proj | refuse |
     | Grep | path proj, glob !.env | pass |
+    | Grep | path proj, glob *.py | pass |
+    | Grep | path proj, glob **/*.py | pass |
+    | Grep | path proj, glob **/* | refuse |
+    | Grep | path proj, glob *.{env,py} | refuse |
     | Monitor | command "tail -f proj/.env" | refuse |
     | any-tool | files[0].path proj/prod.env | refuse |
     | any-tool | args ["-c", "cat proj/.env"] | refuse |
@@ -828,16 +905,16 @@ Scenario: a template file stays readable by commands
 - Part A, four tests of the pattern and the lists:
   1. **Replay** the 135 stops and the older `-C` commands, and list every result that changed.
   2. **A sweep with real git** over every listed command with every listed option, before every kind of ending, on
-     throwaway repositories. Nothing on disk may change, except what `fetch` brings.
+     throwaway repositories. Nothing on disk may change, except what `fetch` brings and git's own refresh of its index.
   3. **Made-up lines with real git:** odd quotes, comments, brackets, redirections, variables and hidden commits.
      Every line that passes runs in bash and in zsh, with the options of Claude's shell and with `extendedglob`. Again
-     nothing on disk may change. The test compares files; it does not use the lists of this card. A share of the lines
+     nothing else on disk may change. The test compares files; it does not use the lists of this card. A share of the lines
      hides a command in a variable that exists and reads it with any sign behind the name (`"$W[X]"`, `$W:s/a/$X/`),
      beside folders named `5` and `1` that hold a planted `git` and `.gitconfig`: with a name that is not set, zsh never
      runs the command, and the test stays blind.
   4. **Written lines,** at least one for each rule, the attack lines of all reads among them. None may pass.
 - Tests 3 and 4 must first be seen failing: with each rule taken out of the check in turn, one of them must find the
-  hole.
+  hole. A rule that only keeps the pattern small is named as such in the test.
 - The two refusals run against real repositories: `main`, a feature branch, documentation only, nothing staged, a
   detached HEAD, a rebase, a folder behind a link. One test for each row of "What could slip through" pins its answer.
 - Part B: every name against every way of reading it, live, because the guard and the settings rules gave different
@@ -855,14 +932,14 @@ Scenario: a template file stays readable by commands
   that `gh` can fail on macOS.
 - All existing hook suites pass, with no assertion loosened. The known-gap assertions in
   `hooks/secret-command-guard.test.sh` that B1 closes are inverted, not deleted.
-- **Stop rule:** a separate Opus reviewer attacks each part. Part A has already fallen back twice: to look-ups and
+- **Stop rule:** a separate Opus reviewer attacks each part once it is built. Only those reviews count here, not the
+  rounds on this plan. Part A has already fallen back twice: to look-ups and
   fetches (step A2 is parked), and then to one plain pattern. If a second round still finds a way through A1, its
   look-ups and fetches do not ship: every `-C` line keeps today's question, and only the refusals of A-R6 and A-R7
   ship, because they open nothing. If a second round still finds a way through Part B, it stops adding text checks and
   relies on the lock. B1 still ships then, with the checks that held, because A1 needs it (A-R5). If Mark drops the
   lock after B3.0, Part B stays at B1 and B2, and this card then says plainly that "never" is not met. In that case
-  these stay open: a script that opens the file itself, a copy or archive of its whole folder (`cp -r`, `tar`), a name
-  put together at run time.
+  these stay open: a script that opens the file itself, and every way listed for Part B under "What could slip through".
 
 ## Toolchain
 
@@ -887,9 +964,12 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
 | B2 | `feature/secret-path-check` | |
 | B3 | `feature/secret-read-lock` | |
 
-- [ ] 0 — Compliance and observability judges on this card (Opus high); fix findings; commit the card and its
+- [x] 0 — Compliance and observability judges on this card (Opus high); fix findings; commit the card and its
   companion, so that there is a copy to go back to (documentation may go straight to `main`); Mark reads it;
   `gate confirmed`.
+  - Mark typed `gate confirmed` on 2026-12-23. Compliance passed in round 9 (blob c4537484). The small corrections that
+    both judges then asked for (search folders, filters, two sentences on gaps) came after that pass. Mark chose on
+    2026-12-24 to skip another round on them. They were tested on the prototype only.
 - [ ] B1.1 — Shared secret-name list, tests first, with the test that compares it with `settings.json`
 - [ ] B1.2 — Settings rules, checked live with dummies, upper case included
 - [ ] B1.3 — `secret-command-guard`: redirects, variables, quoted text, wildcards, `cd`, git, recursive search. With
