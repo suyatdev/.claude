@@ -970,7 +970,7 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   - Mark typed `gate confirmed` on 2026-12-23. Compliance passed in round 9 (blob c4537484). The small corrections that
     both judges then asked for (search folders, filters, two sentences on gaps) came after that pass. Mark chose on
     2026-12-24 to skip another round on them. They were tested on the prototype only.
-- [ ] B1.1 — Shared secret-name list, tests first, with the test that compares it with `settings.json`
+- [x] B1.1 — Shared secret-name list, tests first, with the test that compares it with `settings.json`
 - [ ] B1.2 — Settings rules, checked live with dummies, upper case included
 - [ ] B1.3 — `secret-command-guard`: redirects, variables, quoted text, wildcards, `cd`, git, recursive search. With
   the new `hooks/lib/secret_reads.py`, on the shared lexer, and `hooks/lib/secret_folder_search.py`; tests first,
