@@ -971,7 +971,10 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     both judges then asked for (search folders, filters, two sentences on gaps) came after that pass. Mark chose on
     2026-12-24 to skip another round on them. They were tested on the prototype only.
 - [x] B1.1 — Shared secret-name list, tests first, with the test that compares it with `settings.json`
-- [ ] B1.2 — Settings rules, checked live with dummies, upper case included
+- [x] B1.2 — Settings rules, checked live with dummies, upper case included
+  - Tried live 2026-12-24 on Claude Code 2.1.358 with the same rules, headless, in default and in bypass mode: of 43 reads
+    with the Read tool only the 6 of ordinary files opened; without the new rules 34 did. Not tried: files under the home
+    folder, `NotebookEdit`, interactive sessions.
 - [ ] B1.3 — `secret-command-guard`: redirects, variables, quoted text, wildcards, `cd`, git, recursive search. With
   the new `hooks/lib/secret_reads.py`, on the shared lexer, and `hooks/lib/secret_folder_search.py`; tests first,
   among them that a filter which names a folder, or differs in letter case, does not count as leaving the listed file
