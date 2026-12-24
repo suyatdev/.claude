@@ -1,7 +1,7 @@
 ---
-phase: planning
-model_tier: high
-branch: none
+phase: implementation
+model_tier: low
+branch: feature/secret-names-and-command-check
 ---
 
 # git-guard judges the folder a command points at, and secret files cannot be read in any folder
