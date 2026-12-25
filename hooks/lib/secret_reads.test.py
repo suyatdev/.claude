@@ -290,6 +290,9 @@ REFUSED = {
     "accepted false refusal: a backticked listed name in a single-quoted commit message (Mark, rule 4)": (
         ("clean", "git commit -m 'load `.env` once'"),
     ),
+    "accepted false refusal: a quoted `$(`, then a message with a `)` and a listed name (judge, on 2e94e10)": (
+        ("clean", """grep -n '$(' notes.txt; git commit -m "fix(hooks): do not read .env files" """),
+    ),
     "unclear folder, `env` or `secret` anywhere in the wildcard's path (review round 2, O1)": (
         ("clean", 'cat "$PWD"/env/*'),
         ("clean", 'D=$(pwd); cat "$D"/env/*'),
@@ -310,6 +313,7 @@ REFUSED = {
         # A quoted parenthesis or backtick in a later word hides the one that closes (found by the judge).
         ("keys", """echo "$(grep "a b\\|KEY" app.secret | sed 's/(/x/')" """),
         ("keys", "echo `cat app.secret | tr -d '\\`'`"),
+        ("keys", "echo `cat app.s* | tr -d '\\`'`"),
         ("clean", "echo '`'; D=../keys; cat $D/*; echo '``' "),   # a lone backtick does not stop $D being learned
         ("keys", 'cat < "$(pwd)/app.secret"'),
         ("proj", 'cat "${A:-${B:-.env}}"'),
@@ -508,6 +512,9 @@ PASSED = {
 
 # One row or more for each way that still gets through B1. These PASS today and must keep passing.
 STILL_GETS_THROUGH = {
+    "a quoted parenthesis inside a quoted substitution, in front of the listed name (judge, on 2e94e10)": (
+        ("clean", """echo "$(sed 's/(/x/' ../keys/app.secret)" """),
+    ),
     "the folder is in a variable the check does not fill, or in a loop": (
         ("keys", 'cat "$PWD"/*'),
         ("", 'for d in */; do cat "$d"*; done'),

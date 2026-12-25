@@ -543,7 +543,9 @@ Part B, after B1 to B3:
   - it stands in a heredoc that no shell or interpreter reads, as in `cat <<E` with `$(cat app.secret)` in the body,
     or behind a `<<'X'` that is only text in quotes;
   - the shared lexer misses the step (fifth row of the table above), or a search or a wildcard stands inside
-    `"$(...)"` or backticks: `echo "$(grep -rn KEY proj)"`. A listed name written out there is refused;
+    `"$(...)"` or backticks: `echo "$(grep -rn KEY proj)"`. A listed name written out there is refused, but for the next line;
+  - a quoted `(` inside a quoted substitution, in front of the listed name: `echo "$(sed 's/(/x/' ../keys/app.secret)"`
+    (found by the judge on 2e94e10; `main` passes it too);
   - the command takes a whole folder, or a link, and never names the file: `diff -r proj other`,
     `git diff --no-index proj other`, `find proj -type f | xargs cat`, `tar` or `cp -r` of the
     folder, a wildcard inside `zsh -c '…'`, `pushd proj; cat *`, and `cat` on an existing link to a listed file.
@@ -1079,7 +1081,13 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     let through and 87c9933 had refused: a quoted `(` or backtick in a later word hides the closing one. That is repaired,
     test first, and so is the message for an unclear folder, which now says first to write the folder out. All four suites
     pass after it (reads 435 with one more row, folder search 358, names 565, shell 295), and the replay stays at 52.
-  - Before B2 starts: carry the four rules of 2026-12-24 into B-R2, which still has the older text.
+  - 2026-12-25, second observability judge (Opus xhigh, on 2e94e10): nothing fails, low risk. Two points, both reproduced and
+    left as they are by the stop rule. (1) The repair of the lone quoted `$(` holds only while no later word has a `)`:
+    `grep -n '$(' run.sh; git commit -m "fix(hooks): do not read .env files"` is refused, and `main` passes it. Run the
+    two steps as separate commands. (2) A quoted `(` in front of the name inside `"$(...)"` gets through; it is on the gap list
+    now. Each has a test row. The code repair of this round is in 2e94e10, whose message names only a test row.
+  - Before B2 starts: carry the four rules of 2026-12-24 into B-R2, which still has the older text. The same goes for the
+    advice in "Contract, Part B" on an unclear folder: the guard now says first to write the folder out.
 - [x] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [x] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on

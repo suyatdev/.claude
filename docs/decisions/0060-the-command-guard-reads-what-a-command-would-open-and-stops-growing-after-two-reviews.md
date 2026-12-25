@@ -38,7 +38,7 @@ file at all and prints one all the same: `cat .e*`, or `grep -rn KEY .` in a fol
    50,000 entries or 2 seconds is refused.
 7. **After two reviews the check stops growing.** A separate reviewer attacked the built code twice, and the second round
    still found ways through. By the stop rule on the card only what the first round of repairs had broken was fixed after
-   that. Every other way is written on the card, and most are pinned by a test row named "still gets through B1".
+   that. Every other way found so far is written on the card, and most are pinned by a test row named "still gets through B1".
 
 ## Why stop, when more gaps are known
 
