@@ -1077,7 +1077,8 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     of a dot no longer makes a dot name, so `cat $X.e*` passes, and reads a dot file when `X` is empty.
   - 2026-12-25, observability judge (Opus xhigh, on 560f9fe): nothing fails, low risk. It found one more shape that 1df25b8
     let through and 87c9933 had refused: a quoted `(` or backtick in a later word hides the closing one. That is repaired,
-    test first, and so is the message for an unclear folder, which now says first to write the folder out.
+    test first, and so is the message for an unclear folder, which now says first to write the folder out. All four suites
+    pass after it (reads 435 with one more row, folder search 358, names 565, shell 295), and the replay stays at 52.
   - Before B2 starts: carry the four rules of 2026-12-24 into B-R2, which still has the older text.
 - [x] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [x] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the

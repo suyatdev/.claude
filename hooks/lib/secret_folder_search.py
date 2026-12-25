@@ -33,7 +33,8 @@ FILE, TEXT, PROGRAM, PICK, LEAVE = "file", "text", "program", "pick", "leave"
 GO_ON = "name a smaller folder or add an exclude"
 GIT_GO_ON = "drop --untracked or --no-index, or name a smaller folder"   # git grep has no exclude of its own
 TOO_BIG = "too many files to check for secret names: " + GO_ON
-UNCLEAR_FOLDER = "the folder of this search is not clear from the text: " + GO_ON
+UNCLEAR_FOLDER = ("the folder of this search is not clear from the text: write the folder out; if it is still "
+                  "refused, " + GO_ON)
 UNCLEAR_FILTER = "a filter of this search is not clear from the text: " + GO_ON + " written as a plain name"
 TOO_MANY_BRACES = "too many brace alternatives to check for secret names: write the files out"
 

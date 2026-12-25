@@ -406,8 +406,8 @@ class Variables:
             self.known.popitem()
 
 
-def _closers(tokens):
-    """What the tokens could close: `$(` takes more `)` than `(`, a backtick an odd number of them."""
+def _clear_closers(tokens):
+    """The closers that show as such: more `)` than `(` in a word, or an odd number of backticks."""
     for token in tokens:
         if token.count(")") > token.count("("):
             yield ")"
@@ -415,19 +415,29 @@ def _closers(tokens):
             yield "`"
 
 
-class OpenSubstitution:
-    """A `$(` or backtick that a word opened and no later word has closed. One that no later word could close,
-    as in `grep '$('`, is quoted text and opens nothing."""
+def _possible_closers(tokens):
+    """Every word that could close: it holds a `)` or a backtick. A quoted one beside the closing one hides
+    it from the count above, and with the quotes gone the two cannot be told apart."""
+    for token in tokens:
+        if ")" in token:
+            yield ")"
+        if "`" in token:
+            yield "`"
 
-    def __init__(self, tokens):
-        self.depth, self.ticked = 0, False
-        self.ahead = collections.Counter(_closers(tokens))   # counted once, so that the line is read once
+
+class OpenSubstitution:
+    """A `$(` or backtick that a word opened and no later word has closed. One with nothing behind it that
+    `closers` counts, as in `grep '$('`, is quoted text and opens nothing."""
+
+    def __init__(self, tokens, closers):
+        self.depth, self.ticked, self.closers = 0, False, closers
+        self.ahead = collections.Counter(closers(tokens))   # counted once, so that the line is read once
 
     def is_open(self):
         return self.depth > 0 or self.ticked
 
     def passed(self, tokens):
-        self.ahead.subtract(_closers(tokens))
+        self.ahead.subtract(self.closers(tokens))
 
     def read(self, word):
         was_open = self.is_open()
@@ -445,9 +455,11 @@ class OpenSubstitution:
 
 
 class Line:
-    def __init__(self, folder, budget, variables, substitution):
+    def __init__(self, folder, budget, variables, closers):
         self.folder, self.budget, self.variables = folder, budget, variables
-        self.substitution = substitution
+        self.substitution = OpenSubstitution(closers, _clear_closers)
+        # Errs towards refusing, so it only adds checks: variables are still learned by `substitution`.
+        self.possible = OpenSubstitution(closers, _possible_closers)
         self.here = []   # here-strings of the pipeline so far
 
 
@@ -653,13 +665,17 @@ def _after_cd(command, line):
 
 def _check_word(word, role, line, assigned):
     opened_earlier = line.substitution.is_open()
+    may_be_inside = opened_earlier or line.possible.is_open()
     line.substitution.read(word)
+    line.possible.read(word)
     substitution = _is_substitution(word)
-    if substitution or opened_earlier or role == PROGRAM:
+    if substitution or may_be_inside or role == PROGRAM:
         _check_program(word, line.budget)
-    if opened_earlier:  # a command word of that substitution, whatever this step takes it for
+    if may_be_inside:  # a command word of that substitution, whatever this step takes it for
         _check_file(word.strip("`)"), line)
-    elif role == PICK and not substitution:
+    if opened_earlier:
+        return
+    if role == PICK and not substitution:
         _check_name(word)
     elif role == FILE:
         _check_file(word.partition("=")[2] if assigned else word, line)
@@ -710,7 +726,8 @@ def _check_step(step, line):
         _check_word(word, role, line, i < head and bool(ASSIGN_RE.match(word)))
         if role == FILE and i in step.glued:
             _check_file("$()" + word, line)
-    line.substitution.passed(step.other_tokens())
+    for tracked in (line.substitution, line.possible):
+        tracked.passed(step.other_tokens())
     if "eval" in words[:head]:
         _check_program(" ".join(words[head:]), line.budget)
     if search:
@@ -720,8 +737,8 @@ def _check_step(step, line):
 
 
 def _unlexed_closers(text, tokens):
-    """The closers the text holds and the tokens do not. The lexer can take for a comment what bash reads as
-    a quoted `#` inside `$(...)`, so one lost there may close anything."""
+    """A closer for each of `)` and backtick that the text holds more often than the tokens do. The lexer can
+    take for a comment what bash reads as a quoted `#` inside `$(...)`, so one lost there may close anything."""
     return [closer for closer in (")", "`") if text.count(closer) > sum(token.count(closer) for token in tokens)]
 
 
@@ -729,8 +746,8 @@ def _check_line(text, tokens, folder, budget):
     events = list(_steps(tokens))
     steps = [step for event, step in events if event == STEP]
     written = (token for step in steps for token in step.words + step.other_tokens())
-    closers = itertools.chain(written, _unlexed_closers(text, tokens))
-    line = Line(folder, budget, Variables(steps), OpenSubstitution(closers))
+    closers = list(itertools.chain(written, _unlexed_closers(text, tokens)))
+    line = Line(folder, budget, Variables(steps), closers)
     saved = []
     for event, step in events:
         if event == OPEN:

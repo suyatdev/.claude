@@ -310,6 +310,7 @@ REFUSED = {
         # A quoted parenthesis or backtick in a later word hides the one that closes (found by the judge).
         ("keys", """echo "$(grep "a b\\|KEY" app.secret | sed 's/(/x/')" """),
         ("keys", "echo `cat app.secret | tr -d '\\`'`"),
+        ("clean", "echo '`'; D=../keys; cat $D/*; echo '``' "),   # a lone backtick does not stop $D being learned
         ("keys", 'cat < "$(pwd)/app.secret"'),
         ("proj", 'cat "${A:-${B:-.env}}"'),
         ("keys", 'cat "${F:+app.secret}"'),
