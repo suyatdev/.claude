@@ -989,6 +989,18 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     by the reviewer or replayed. Where this card left room, the code refuses: two `!` globs in one `rg` both do not
     count; an unclear filter is refused even over a folder with no listed file; a `cd` into a folder that is not on disk
     counts as unknown. It does not look at the target of an output redirection.
+  - 2026-12-24, reviewer round 1 (Opus xhigh, on f2217bd): "ship after named fixes". It counts as round 1 of the stop rule.
+    Open, each reproduced on dummies: braces and `${X:-.env}` as a file word; `"$(pwd)"/.env*`; words behind a backtick
+    substitution; a `find` filter behind the first `-exec`; a here-string fed to a shell; `..` behind a link;
+    `/usr/bin/time` in front of a search; a crash on about 1,100 nested `-exec find`; 3 s on 20,000 commas in one brace.
+    50 of its 68 mutations left all suites green, so the tests get more rows first.
+  - Replay of the 8,105 commands on f2217bd: 72 newly refused. 2 would read a listed file, 33 are refused by the rules here,
+    7 are not meant to be (6 prose in a Python heredoc, 1 `gh --jq`), 30 cannot be judged because the path is gone.
+  - Mark, 2026-12-24, on four rules, all changes to B-R2: (1) close the gaps, and also refuse a plain `grep` without `-r` that is
+    given a folder holding a listed file (one level deep), because Claude's own `grep` reads the folder, hidden files too;
+    (2) follow `$HOME` and a variable the same line sets to a plain value when a search or wildcard names its folder;
+    (3) `rg` that reads a pipe, and `rg --files`, pass; (4) prose in a Python heredoc, and a backticked name in a commit
+    message, stay refused.
 - [ ] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [ ] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on
