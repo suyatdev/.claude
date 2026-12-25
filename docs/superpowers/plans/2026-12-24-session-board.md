@@ -533,10 +533,10 @@ The log takes numbers and words of letters, digits, `_` and `.`; anything else i
 **Break on purpose:** skip `os.fchmod` → "the folder is 0700 …"; overwrite instead of setting aside → "is set aside …";
 accept `true` as a number → "each wrong or missing field …"; write any word to the log → "everything else is bad".
 
-- [ ] **Tests only.** Red: `ModuleNotFoundError: No module named 'store'`.
-- [ ] **Code only.** Green on both Pythons.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] **Main session.** Checked, receipts, card. Commit `feat(session-board): private files and the log`.
+- [x] **Tests only.** Red: `ModuleNotFoundError: No module named 'store'`.
+- [x] **Code only.** Green on both Pythons.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): private files and the log`.
 
 #### Part 4B: `links.py`
 
