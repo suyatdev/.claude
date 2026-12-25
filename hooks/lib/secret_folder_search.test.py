@@ -588,6 +588,12 @@ def test_messages(refusal, search, root):
     says_how("unclear-filter refusal", "grep -rn --exclude=.env --exclude='[ab]' KEY proj", root)
     says_how("unclear-folder refusal", 'grep -rn KEY "$D"', os.path.join(root, "clean"))
 
+    # An exclude alone does not help there, so the first advice is the one that does.
+    ran, got = ask(refusal, "unclear folder reason", "grep -rn KEY $(pwd)/src", os.path.join(root, "clean"))
+    if ran:
+        check("the reason for an unclear folder says to write the folder out",
+              is_reason(got) and "write the folder out" in got, "got {!r}".format(got))
+
     # `git grep` has no exclude of its own; grep, rg and find do.
     ran, got = ask(refusal, "git grep reason", "git grep --untracked KEY proj", root)
     if ran:

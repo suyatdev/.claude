@@ -6,8 +6,8 @@ branch: feature/secret-names-and-command-check
 
 # git-guard judges the folder a command points at, and secret files cannot be read in any folder
 
-Planned 2026-12-21 at Mark's request. **Nothing here is built.** No hook, switch or setting changes until Mark types
-`gate confirmed`. Each part below ships as its own pull request, in the order B1, A1, B2, B3.
+Planned 2026-12-21 at Mark's request. **Part B1 is built (2026-12-25) and not merged; nothing else here is built.** For
+the other parts no hook, switch or setting changes until Mark types `gate confirmed`. Each part below ships as its own pull request, in the order B1, A1, B2, B3.
 
 - **Part A (git):** approved by Mark 2026-12-21. This card builds step A1 in the small version he chose on 2026-12-22:
   a very plain line of look-ups and fetches passes in any folder, and everything else keeps today's answer. It also
@@ -1075,6 +1075,10 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   - 2026-12-25: the repairs are in and all four suites pass (reads 429, or 432 with three more gap rows, folder search 357, names 565, shell 295). They were
     checked by the main session and by comparing with 87c9933; there was no third review round. A variable directly in front
     of a dot no longer makes a dot name, so `cat $X.e*` passes, and reads a dot file when `X` is empty.
+  - 2026-12-25, observability judge (Opus xhigh, on 560f9fe): nothing fails, low risk. It found one more shape that 1df25b8
+    let through and 87c9933 had refused: a quoted `(` or backtick in a later word hides the closing one. That is repaired,
+    test first, and so is the message for an unclear folder, which now says first to write the folder out.
+  - Before B2 starts: carry the four rules of 2026-12-24 into B-R2, which still has the older text.
 - [x] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [x] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on

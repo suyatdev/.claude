@@ -307,6 +307,9 @@ REFUSED = {
     "words, defaults and braces the round 2 mutations showed untested": (
         ("keys", "echo `cat app.s*`"),      # also: a later word really closes this substitution
         ("keys", 'echo "$(grep "K E" app.secret)"'),
+        # A quoted parenthesis or backtick in a later word hides the one that closes (found by the judge).
+        ("keys", """echo "$(grep "a b\\|KEY" app.secret | sed 's/(/x/')" """),
+        ("keys", "echo `cat app.secret | tr -d '\\`'`"),
         ("keys", 'cat < "$(pwd)/app.secret"'),
         ("proj", 'cat "${A:-${B:-.env}}"'),
         ("keys", 'cat "${F:+app.secret}"'),
