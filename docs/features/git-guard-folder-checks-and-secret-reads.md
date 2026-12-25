@@ -1001,6 +1001,10 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     (2) follow `$HOME` and a variable the same line sets to a plain value when a search or wildcard names its folder;
     (3) `rg` that reads a pipe, and `rg --files`, pass; (4) prose in a Python heredoc, and a backticked name in a commit
     message, stay refused.
+  - 2026-12-25, how the tests read those four, where the wording left room: a plain `grep` on a word the text does not make
+    clear (`grep KEY "$F"`) passes; a variable counts only when the line sets it once, to plain text, in a step of its own
+    before the use, and a `cd "$W"` in front of the search is followed too; `x | rg KEY <folder>` and `x || rg KEY` stay
+    refused.
 - [ ] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [ ] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on
