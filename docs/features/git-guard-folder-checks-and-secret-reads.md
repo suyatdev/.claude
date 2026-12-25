@@ -1009,6 +1009,14 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     failed; folder search 232 passed, 75 failed; shell 295 passed). The test helper reports that 42 of the 50 mutations that
     survived round 1 now turn a row red. Rule (1) is for the word `grep` only: `egrep`, `fgrep` and `/usr/bin/grep`
     answer "Is a directory" (measured). `grep -d recurse` counts as `grep -r`.
+  - 2026-12-25: the code for review round 1 and the four rules is in; all four suites pass (reads 341, folder search 307,
+    names 565, shell 295). The slow and crashing inputs of round 1 now take under 0.7 s each. Not yet seen by a reviewer,
+    and not replayed. Where the card left room, the code does this: braces have one size budget for the whole line, and
+    past it a search, or a word that could hold a listed name, is refused; more than 64 `-exec` commands in one `find` are
+    refused; `find -exec` of `rm`, `rmdir`, `unlink`, `chmod`, `chown`, `chgrp`, `ls`, `du`, `stat` or `touch` counts as no
+    read; no variable is learned inside `{ }`, backticks, an `if` or a loop, or on a line with `eval` or `source`.
+  - Reported by the code helper as still getting through, for the gap list (B1.4): `grep {KEY,app.secret}`;
+    a search inside backticks (`` echo `grep -rn KEY proj` ``); `ls | rg KEY <&-`.
 - [ ] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [ ] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on

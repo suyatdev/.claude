@@ -1,5 +1,6 @@
 """Wildcard look-ups and recursive searches for secret_reads.py. Reads names on disk and never opens a file.
 
+    brace_words(word, budget)                  ->  the words the shell makes of `{a,b}` and `{1..3}`
     wildcard_hit(word, folder, budget)         ->  a listed path the wildcard matches, or None
     grep_words(argv, at), find_words(argv, at) ->  (roles of the words, Search or None)
     search_hit(search, folder, budget)         ->  a listed file the search would read, or None
@@ -18,9 +19,13 @@ import re
 import time
 
 from secret_names import is_listed
+from shell_segments import program
 
 MAX_ENTRIES = 50000   # both read at call time, one budget for the whole command line
 MAX_SECONDS = 2.0
+BRACE_BUDGET = 2000000    # characters written out of braces, for the whole command line
+BRACE_STEP_COST = 100     # added for each word, so that many short words count too
+MAX_SEQUENCE_TEXT = 40    # a longer `{..}` is not a sequence
 
 # What a word of a step is to the secret check. A word without a role is a file word.
 FILE, TEXT, PROGRAM, PICK, LEAVE = "file", "text", "program", "pick", "leave"
@@ -29,6 +34,7 @@ GO_ON = "name a smaller folder or add an exclude"
 TOO_BIG = "too many files to check for secret names: " + GO_ON
 UNCLEAR_FOLDER = "the folder of this search is not clear from the text: " + GO_ON
 UNCLEAR_FILTER = "a filter of this search is not clear from the text: " + GO_ON + " written as a plain name"
+TOO_MANY_BRACES = "too many brace alternatives to check for secret names: write the files out"
 
 GREP_SHORT = "efABCmdD"
 GREP_LONG = ("--regexp", "--file", "--after-context", "--before-context", "--context", "--max-count",
@@ -41,7 +47,19 @@ RG_LONG = ("--regexp", "--file", "--glob", "--iglob", "--type", "--type-not", "-
            "--ignore-file", "--pre", "--pre-glob", "--context-separator", "--field-match-separator",
            "--field-context-separator", "--path-separator", "--colors", "--color", "--engine",
            "--dfa-size-limit", "--regex-size-limit", "--hostname-bin", "--hyperlink-format", "--generate")
-RG_NO_SEARCH = ("--version", "-V", "--help", "-h", "--type-list")
+RG_NO_SEARCH = ("--version", "-V", "--help", "-h", "--type-list", "--files")   # none prints file text
+# Every long option of grep: it accepts any start of a name that fits only one of them.
+GREP_LONG_NAMES = GREP_LONG + (
+    "--recursive", "--dereference-recursive", "--basic-regexp", "--extended-regexp", "--fixed-strings",
+    "--perl-regexp", "--ignore-case", "--invert-match", "--word-regexp", "--line-regexp", "--count",
+    "--color", "--colour", "--files-with-matches", "--files-without-match", "--only-matching", "--quiet",
+    "--silent", "--no-messages", "--byte-offset", "--with-filename", "--no-filename", "--line-number",
+    "--line-buffered", "--initial-tab", "--null", "--null-data", "--text", "--decompress", "--mmap",
+    "--help", "--version")
+GREP_NUMBER_ONLY = ("--context",)   # its value is optional, so only a number is taken as one
+GREP_RECURSIVE = ("-r", "-R", "--recursive", "--dereference-recursive")
+GREP_DIRECTORIES = ("-d", "--directories")
+KNOWN_VALUES = ("-e", "--regexp", "-f", "--file")   # their separate value is never a folder
 GIT_GREP_SHORT = "efABCm"
 GIT_GREP_LONG = ("--max-count", "--max-depth", "--threads", "--context", "--after-context",
                  "--before-context")
@@ -49,20 +67,29 @@ FIND_LEADING = ("-H", "-L", "-P", "-E", "-X", "-d", "-s", "-x")
 FIND_EXEC = ("-exec", "-execdir", "-ok", "-okdir")
 FIND_NOT = ("!", "-not")
 FIND_OR = ("-o", "-or", ",")
+FIND_NEVER_READS = ("rm", "rmdir", "unlink", "chmod", "chown", "chgrp", "ls", "du", "stat", "touch")
+RECURSE_WORDS = ("recurse", "--directories=recurse", "-drecurse")
 
-VAR_REF_RE = re.compile(r"\$\{[^}]*\}|\$[\w?*#@!$-]")
+VAR_REF_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_]\w*|\$[0-9?*#@!$-]")
 WILDCARD_RE = re.compile(r"[*?]|\[[^\]/]+\]")
-BRACES_RE = re.compile(r"(?<!\$)\{([^{}]*,[^{}]*)\}")
-MAX_BRACE_WORDS = 64
+SEQUENCE_RE = re.compile(r"^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")
+BRACE_CHOICE_RE = re.compile(r"[{,]([^{},]*)")
+# A bracket expression; `[[:alpha:]]` holds a second pair that fnmatch does not read.
+BRACKET_RE = re.compile(r"\[[!^]?\]?(?:[^\[\]]|\[[:.=]\w+[:.=]\])*\]")
+QUERY_RE = re.compile(r"\?[\w.%+\[\]-]+=.*")            # `?name=value` of a web address
+PATHSPEC_RE = re.compile(r"^:(?:\(([^)]*)\)|([!^/]*):?)(.*)$", re.DOTALL)
 RECURSIVE_FLAG_RE = re.compile(r"^(-[A-Za-z]*[rR][A-Za-z]*|--recursive)$")
 UNCLEAR_CHARS = frozenset("{[\\, $`")
 
 # flag: "-x" or "--long"; value: its value or None; at: index of the word that holds the value;
 # raw: the option word without a joined `=value`; separate: the value is a word of its own
 Option = collections.namedtuple("Option", "flag value at raw separate")
-# paths: the folder words; add_current: the current folder may be searched too; reads/skips: what the
-# filters leave; base: the folder word of `git -C`
-Search = collections.namedtuple("Search", "paths add_current reads skips base")
+# paths: the folder words; add_current: the current folder may be searched too; reads(name, path as typed)
+# and skips(name): what the filters leave; base: the folder word of `git -C`; shallow: plain grep, which
+# reads only the folders it is given, one level of them; pipes: with no folder it reads a pipe (rg);
+# git: the words are git pathspecs
+Search = collections.namedtuple("Search", "paths add_current reads skips base shallow pipes git",
+                                defaults=(False, False, False))
 
 
 class Refused(Exception):
@@ -72,6 +99,7 @@ class Refused(Exception):
 class Budget:
     def __init__(self):
         self.left = MAX_ENTRIES
+        self.brace_left = BRACE_BUDGET
         self.deadline = time.monotonic() + MAX_SECONDS
 
     def spend(self):
@@ -91,7 +119,109 @@ def _entries(folder, budget):
         return
 
 
+# ------------------------------------------------------------------ braces
+
+def _sequence(body):
+    """The choices of `1..9` or `a..c`, or None when the body is no sequence."""
+    found = SEQUENCE_RE.match(body)
+    if not found:
+        return None
+    first, last, step = found.groups()
+    letters = first.isalpha()
+    if letters != last.isalpha():
+        return None
+    start, stop = (ord(first), ord(last)) if letters else (int(first), int(last))
+    size, way = abs(int(step or 1)) or 1, 1 if stop >= start else -1
+    numbers = range(start, stop + way, size * way)
+    if letters:
+        return (chr(number) for number in numbers)
+    padded = any(re.match(r"-?0\d", end) for end in (first, last))
+    width = max(len(first), len(last)) if padded else 0
+    return (str(number).zfill(width) for number in numbers)
+
+
+def _choices(word, start, end, commas):
+    """What the group from `{` at start to `}` at end stands for, or None when the shell leaves it as it is."""
+    if commas:
+        edges = [start] + commas + [end]
+        return (word[left + 1:right] for left, right in zip(edges, edges[1:]))
+    return _sequence(word[start + 1:end]) if end - start <= MAX_SEQUENCE_TEXT else None
+
+
+def _first_group(word):
+    """(start, end, choices) of the first group that closes and expands, or None. One pass over the word."""
+    opened, last_space = [], -1
+    for i, ch in enumerate(word):
+        if ch == "{":
+            opened.append((i, []))
+        elif ch == "," and opened:
+            opened[-1][1].append(i)
+        elif ch.isspace():
+            last_space = i
+        elif ch == "}" and opened:
+            start, commas = opened.pop()
+            # A space inside means the braces were quoted; `${x}` is a variable.
+            if last_space > start or word[start - 1:start] == "$":
+                continue
+            choices = _choices(word, start, i, commas)
+            if choices is not None:
+                return start, i + 1, choices
+    return None
+
+
+def _filled_in(word, start, end, choices):
+    return (word[:start] + choice + word[end:] for choice in choices)
+
+
+def _could_be_secret(word):
+    lowered = word.lower()
+    hidden = any(part.startswith(".") and part not in (".", "..") for part in word.split("/"))
+    return hidden or "env" in lowered or "secret" in lowered
+
+
+def brace_words(word, budget, strict=False):
+    """The words the shell makes of a word with braces. Past the budget the rest is not written out: that
+    refuses a search (strict), and any other word only when it could hold a listed name."""
+    if "{" not in word:
+        yield word
+        return
+    waiting = [iter((word,))]   # one level per group, so nothing recurses
+    while waiting:
+        current = next(waiting[-1], None)
+        if current is None:
+            waiting.pop()
+            continue
+        budget.brace_left -= len(current) + BRACE_STEP_COST
+        if budget.brace_left < 0:
+            if strict or any(_could_be_secret(part) for part in [word] + BRACE_CHOICE_RE.findall(word)):
+                raise Refused(TOO_MANY_BRACES)
+            return
+        group = _first_group(current)
+        if group is None:
+            yield current
+        else:
+            waiting.append(_filled_in(current, *group))
+
+
 # ------------------------------------------------------------------ paths and wildcards
+
+def without_substitutions(word):
+    """The word with every `$(...)` and backtick substitution taken out."""
+    kept, depth, ticked, i = [], 0, False, 0
+    while i < len(word):
+        ch = word[i]
+        if ch == "`":
+            ticked = not ticked
+        elif word.startswith("$(", i):
+            depth += 1
+            i += 1
+        elif depth:
+            depth += {"(": 1, ")": -1}.get(ch, 0)
+        elif not ticked:
+            kept.append(ch)
+        i += 1
+    return "".join(kept)
+
 
 def has_wildcard(word):
     return bool(WILDCARD_RE.search(VAR_REF_RE.sub("", word)))
@@ -111,19 +241,6 @@ def resolve(word, folder):
     return None if folder is None else os.path.join(folder, path)
 
 
-def _braces(word):
-    words, done = [word], []
-    while words and len(words) + len(done) <= MAX_BRACE_WORDS:
-        current = words.pop()
-        found = BRACES_RE.search(current)
-        if not found:
-            done.append(current)
-            continue
-        head, tail = current[:found.start()], current[found.end():]
-        words.extend(head + choice + tail for choice in found.group(1).split(","))
-    return done + words
-
-
 def _below(folders, budget):
     """The folders and every folder under them, hidden ones left out, as `**/` matches."""
     found = list(folders)
@@ -133,11 +250,17 @@ def _below(folders, budget):
     return found
 
 
+def _fnmatch_part(part):
+    """A path part as fnmatch reads it: a `[[:alpha:]]` class counts as any one character."""
+    part = BRACKET_RE.sub(lambda found: "?" if "[:" in found.group(0) else found.group(0), part)
+    return part.replace("[^", "[!")
+
+
 def _fill(folders, part, budget):
     if not has_wildcard(part):
         return [path for path in (os.path.join(f, part) for f in folders) if os.path.lexists(path)]
     try:
-        pattern = re.compile(fnmatch.translate(part.replace("[^", "[!")), re.IGNORECASE)
+        pattern = re.compile(fnmatch.translate(_fnmatch_part(part)), re.IGNORECASE)
     except re.error:  # a range such as [z-a]: the shell matches no name with it either
         return []
     return [entry.path
@@ -146,28 +269,31 @@ def _fill(folders, part, budget):
 
 
 def expand(word, folder, budget):
-    """The paths on disk that a wildcard word matches."""
-    matches = []
-    for alternative in _braces(word):
-        path = os.path.expanduser(alternative)
-        found = ["/" if os.path.isabs(path) else folder]
-        parts = [part for part in path.split("/") if part]
-        for number, part in enumerate(parts):
-            deep = part == "**" and number + 1 < len(parts)
-            found = _below(found, budget) if deep else _fill(found, part, budget)
-        matches.extend(os.path.normpath(match) for match in found)
-    return matches
+    """The paths on disk that a wildcard word matches, its braces already written out. A `..` is left in, so
+    that it means what it means to the system behind a link."""
+    path = os.path.expanduser(word)
+    found = ["/" if os.path.isabs(path) else folder]
+    parts = [part for part in path.split("/") if part]
+    for number, part in enumerate(parts):
+        deep = part == "**" and number + 1 < len(parts)
+        found = _below(found, budget) if deep else _fill(found, part, budget)
+    return found
 
 
-def _could_be_secret(word):
-    lowered = word.lower()
-    hidden = any(part.startswith(".") and part not in (".", "..") for part in word.split("/"))
-    return hidden or "env" in lowered or "secret" in lowered
+def _wildcard_parts(word):
+    """The path parts that hold the wildcard: what a word with an unclear folder is judged by. Spaces split
+    too, so that the `*` of a query or a sentence stands alone."""
+    outside = VAR_REF_RE.sub("", without_substitutions(word))
+    for piece in outside.split():
+        for part in piece.split("/"):
+            part = QUERY_RE.sub("", part)
+            if WILDCARD_RE.search(part):
+                yield part
 
 
 def wildcard_hit(word, folder, budget):
-    if _is_unclear_path(word) or resolve(word, folder) is None:
-        if _could_be_secret(word):
+    if resolve(word, folder) is None:
+        if any(_could_be_secret(part) for part in _wildcard_parts(word)):
             raise Refused("the folder of a wildcard that could match a secret file is not clear from the "
                           "text: write the folder out")
         return None
@@ -176,7 +302,15 @@ def wildcard_hit(word, folder, budget):
 
 # ------------------------------------------------------------------ the options of a search
 
-def read_options(argv, start, short_values, long_values):
+def _full_flag(flag, long_names):
+    """grep takes the start of a long option for the whole name, when only one fits."""
+    if flag in long_names:
+        return flag
+    fitting = [name for name in long_names if name.startswith(flag)]
+    return fitting[0] if len(fitting) == 1 else flag
+
+
+def read_options(argv, start, short_values, long_values, long_names=(), number_only=()):
     """(options, indexes of the other words). A value may be joined to its option or be the next word."""
     options, others = [], []
     i = start
@@ -186,12 +320,14 @@ def read_options(argv, start, short_values, long_values):
             others.extend(range(i + 1, len(argv)))
             break
         if word.startswith("--"):
-            flag, equals, value = word.partition("=")
-            separate = not equals and flag in long_values and i + 1 < len(argv)
+            typed, equals, value = word.partition("=")
+            flag = _full_flag(typed, long_names)
+            separate = (not equals and flag in long_values and i + 1 < len(argv)
+                        and (flag not in number_only or argv[i + 1].isdigit()))
             if separate:
                 i += 1
                 value = argv[i]
-            options.append(Option(flag, value if equals or separate else None, i, flag, separate))
+            options.append(Option(flag, value if equals or separate else None, i, typed, separate))
         elif word.startswith("-") and len(word) > 1:
             i = _read_short(argv, i, short_values, options)
         else:
@@ -251,10 +387,16 @@ def _grep_filters(options):
     # The two greps on this Mac answer --include next to --exclude differently.
     if values["--include"] and values["--exclude"]:
         raise Refused(UNCLEAR_FILTER)
-    picks = [_picked(pattern) for pattern in values["--include"]]
+    includes = values["--include"]
+    picks = [_picked(pattern) for pattern in includes]
     files, folders = _leaving(values["--exclude"]), _leaving(values["--exclude-dir"])
-    return (lambda name: (not picks or _any_match_folded(name, picks)) and not _any_match(name, files),
-            lambda name: _any_match(name, folders))
+
+    def reads(name, typed):
+        # The Mac's grep also matches --include against the whole path as it was typed.
+        picked = not picks or _any_match_folded(name, picks) or _any_match_folded(typed, includes)
+        return picked and not _any_match(name, files)
+
+    return reads, lambda name: _any_match(name, folders)
 
 
 def _rg_filters(options):
@@ -268,13 +410,13 @@ def _rg_filters(options):
     if len(globs) == 1 and not other and globs[0].value.startswith("!"):
         left_out = _leaving([globs[0].value[1:]])
     # rg's glob drops folders of that name as well as files.
-    return (lambda name: not _any_match(name, left_out)), (lambda name: _any_match(name, left_out))
+    return (lambda name, typed: not _any_match(name, left_out)), (lambda name: _any_match(name, left_out))
 
 
-def _adds_current(options):
+def _adds_current(options, known_values=KNOWN_VALUES):
     """True when an option has its value as a separate word, which can look like a folder."""
     for option in options:
-        known = option.flag in ("-e", "--regexp", "-f", "--file") or (
+        known = option.flag in known_values or (
             option.flag in ("-g", "--glob") and (option.value or "").startswith("!"))
         if option.separate and not known:
             return True
@@ -297,23 +439,50 @@ def _search_roles(options, others, has_pattern):
     return roles
 
 
+def _read_all(name, typed):
+    return True
+
+
+def _skip_none(name):
+    return False
+
+
+def _rg_words(argv, at):
+    options, others = read_options(argv, at + 1, RG_SHORT, RG_LONG)
+    flags = {option.flag for option in options}
+    roles = _search_roles(options, others, "--files" not in flags)
+    if flags.intersection(RG_NO_SEARCH):
+        return roles, None
+    reads, skips = _rg_filters(options)
+    paths = [argv[i] for i in others]
+    return roles, Search(paths, _adds_current(options), reads, skips, None, pipes=True)
+
+
 def grep_words(argv, at):
     """Roles and search of a grep, egrep, fgrep, rgrep or rg step whose command word is argv[at]."""
-    name = argv[at].rsplit("/", 1)[-1].lower()
-    is_rg = name == "rg"
-    options, others = read_options(argv, at + 1, RG_SHORT if is_rg else GREP_SHORT,
-                                   RG_LONG if is_rg else GREP_LONG)
+    command = argv[at]
+    name = command.rsplit("/", 1)[-1].lower()
+    if name == "rg":
+        return _rg_words(argv, at)
+    options, others = read_options(argv, at + 1, GREP_SHORT, GREP_LONG, GREP_LONG_NAMES, GREP_NUMBER_ONLY)
     flags = {option.flag for option in options}
-    roles = _search_roles(options, others, not (is_rg and "--files" in flags))
-    if is_rg:
-        searches = not flags.intersection(RG_NO_SEARCH)
-    else:
-        searches = name == "rgrep" or bool(flags & {"-r", "-R", "--recursive", "--dereference-recursive"})
-    if not searches:
+    roles = _search_roles(options, others, True)
+    directories = {option.value for option in options if option.flag in GREP_DIRECTORIES}
+    recursive = name == "rgrep" or bool(flags.intersection(GREP_RECURSIVE)) or "recurse" in directories
+    # Only the bare word is Claude's own `grep`, which reads a folder without -r; the others say
+    # "Is a directory".
+    shallow = not recursive and command == "grep" and "skip" not in directories
+    if not (recursive or shallow):
         return roles, None
-    reads, skips = (_rg_filters if is_rg else _grep_filters)(options)
+    try:
+        reads, skips = _grep_filters(options)
+    except Refused:
+        if recursive:
+            raise
+        reads, skips = _read_all, _skip_none   # a plain grep of files is not refused for its filters
     paths = [argv[i] for i in others]
-    return roles, Search(paths, _adds_current(options), reads, skips, None)
+    add_current = recursive and _adds_current(options, KNOWN_VALUES + GREP_DIRECTORIES)
+    return roles, Search(paths, add_current, reads, skips, None, shallow=shallow)
 
 
 def git_grep_words(argv, at, base):
@@ -323,7 +492,7 @@ def git_grep_words(argv, at, base):
     if not any(option.flag in ("--no-index", "--untracked") for option in options):
         return roles, None
     paths = [argv[i] for i in others]
-    return roles, Search(paths, _adds_current(options), lambda name: True, lambda name: False, base)
+    return roles, Search(paths, _adds_current(options), _read_all, _skip_none, base, git=True)
 
 
 # ------------------------------------------------------------------ find
@@ -340,8 +509,8 @@ def _find_filters(picks, left_out):
         _plain(pattern)
     picks = [_picked(pattern) for pattern in picks]
     left_out = _leaving(left_out)
-    return lambda name: (all(_any_match_folded(name, [pick]) for pick in picks)
-                         and not _any_match(name, left_out))
+    return lambda name, typed: (all(_any_match_folded(name, [pick]) for pick in picks)
+                                and not _any_match(name, left_out))
 
 
 def find_words(argv, at):
@@ -365,61 +534,109 @@ def find_words(argv, at):
             counts = False
         if word in ("-name", "-iname") and i + 1 < len(argv):
             roles[i + 1] = LEAVE if negated else PICK
-            if not negated:
+            # Behind the first -exec a filter no longer decides what that command is handed.
+            if not spans and not negated:
                 picks.append(argv[i + 1])
-            elif word == "-name":
+            elif not spans and word == "-name":
                 left_out.append(argv[i + 1])
             i += 1
         negated = not negated if word in FIND_NOT else False
         i += 1
-    if not spans:
+    readers = [(start, end) for start, end in spans
+               if start < end and program(argv[start]) not in FIND_NEVER_READS]
+    if not readers:
         return roles, None, spans
     # A command that walks folders itself reads what find's filters did not hand to it.
-    walks = any(RECURSIVE_FLAG_RE.match(argv[j]) or argv[j] in ("rg", "find", "tar")
-                for start, end in spans for j in range(start, end))
-    reads = _find_filters(picks, left_out) if counts and not walks else lambda name: True
-    return roles, Search(paths, False, reads, lambda name: False, None), spans
+    walks = any(RECURSIVE_FLAG_RE.match(argv[j]) or argv[j] in RECURSE_WORDS + ("rg", "find", "tar")
+                for start, end in readers for j in range(start, end))
+    reads = _find_filters(picks, left_out) if counts and not walks else _read_all
+    return roles, Search(paths, False, reads, _skip_none, None), spans
 
 
 # ------------------------------------------------------------------ the search itself
 
-def _walk(root, search, budget):
-    if os.path.isfile(root):
-        return root if is_listed(root) and search.reads(os.path.basename(root)) else None
-    if is_listed(root):
-        return root
-    folders = collections.deque([root])
-    while folders:
-        for entry in _entries(folders.popleft(), budget):
-            if entry.is_dir(follow_symlinks=False):
-                if not search.skips(entry.name):
-                    folders.append(entry.path)
-            elif is_listed(entry.path) and search.reads(entry.name):
-                return entry.path
+def pathspec(word):
+    """(leaves files out, counted from the repository top, the path) of a git word that starts with `:`."""
+    found = PATHSPEC_RE.match(word)
+    if not found:
+        return None
+    long_form, short_form, path = found.groups()
+    words, signs = (long_form or "").split(","), short_form or ""
+    return "exclude" in words or "!" in signs or "^" in signs, "top" in words or "/" in signs, path
+
+
+def _repository_top(folder):
+    while folder:
+        if os.path.exists(os.path.join(folder, ".git")):
+            return folder
+        parent = os.path.dirname(folder)
+        folder = parent if parent != folder else None
     return None
+
+
+def _roots_of(word, search, base, budget):
+    """[(path, path as typed)] that one folder word of a search stands for."""
+    spec = pathspec(word) if search.git else None
+    if spec:
+        leaves_out, from_top, word = spec
+        if leaves_out:
+            return []
+        if from_top:
+            base = _repository_top(base)
+            if base is None:
+                raise Refused(UNCLEAR_FOLDER)
+        word = word or "."
+    full = resolve(word, base)
+    if full is None:
+        # A plain grep reads an unclear word as one file, unless it can only be a folder.
+        folder_for_sure = not _is_unclear_path(word) and (word in (".", "..") or word.endswith("/"))
+        if search.shallow and not folder_for_sure:
+            return []
+        raise Refused(UNCLEAR_FOLDER)
+    if has_wildcard(word):
+        absolute = os.path.isabs(os.path.expanduser(word))
+        return [(match, match if absolute else os.path.relpath(match, base))
+                for match in expand(word, base, budget)]
+    return [(full, word)] if os.path.exists(full) else []
 
 
 def _search_roots(search, folder, budget):
     base = folder if search.base is None else resolve(search.base, folder)
     roots = []
     for word in search.paths:
-        full = resolve(word, base)
-        if full is None:
-            raise Refused(UNCLEAR_FOLDER)
-        if has_wildcard(word):
-            roots.extend(expand(word, base, budget))
-        elif os.path.exists(full):
-            roots.append(full)
-    if search.add_current or not roots:
+        for alternative in brace_words(word, budget, strict=True):
+            roots.extend(_roots_of(alternative, search, base, budget))
+    if not search.shallow and (search.add_current or not roots):
         if base is None:
             raise Refused(UNCLEAR_FOLDER)
-        roots.append(base)
-    return list(dict.fromkeys(os.path.normpath(root) for root in roots))
+        roots.append((base, "."))
+    # realpath, not normpath: behind a link `..` is the parent of the link's target.
+    return list(dict.fromkeys((os.path.realpath(path), typed) for path, typed in roots))
+
+
+def _walk(root, typed, search, budget):
+    if os.path.isfile(root):
+        return root if is_listed(root) and search.reads(os.path.basename(root), typed) else None
+    if is_listed(root):
+        return root
+    folders = collections.deque([(root, typed.rstrip("/"))])
+    while folders:
+        folder, shown = folders.popleft()
+        for entry in _entries(folder, budget):
+            path = shown + "/" + entry.name
+            if entry.is_dir(follow_symlinks=False):
+                if not search.shallow and not search.skips(entry.name):
+                    folders.append((entry.path, path))
+            elif is_listed(entry.path) and search.reads(entry.name, path):
+                return entry.path
+    return None
 
 
 def search_hit(search, folder, budget):
-    for root in _search_roots(search, folder, budget):
-        hit = _walk(root, search, budget)
+    for root, typed in _search_roots(search, folder, budget):
+        if search.shallow and not os.path.isdir(root):
+            continue   # a file a plain grep names is checked by its name
+        hit = _walk(root, typed, search, budget)
         if hit:
             return hit
     return None
