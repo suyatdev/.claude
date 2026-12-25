@@ -64,6 +64,8 @@ FILES = (
     "tmpl/.env.example", "tmpl/a.py",
     "upper/APP.Secret",
     "folded/my.secrets/key",
+    "nest/.env", "nest/low/notes.txt",              # shortcut/in is a link to nest/low
+    "repo/proj/.env", "repo/sub/notes.txt",         # repo holds a bare .git
 )
 
 
@@ -76,6 +78,12 @@ def build(root):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as handle:
             handle.write("KEY DUMMY\n")
+    os.makedirs(os.path.join(root, "shortcut"))
+    os.symlink(os.path.join(root, "nest", "low"), os.path.join(root, "shortcut", "in"))
+    for name in ("objects", "refs"):
+        os.makedirs(os.path.join(root, "repo", ".git", name))
+    with open(os.path.join(root, "repo", ".git", "HEAD"), "w") as handle:
+        handle.write("ref: refs/heads/main\n")
 
 
 # ------------------------------------------------------------------ rows: (folder, command)
@@ -204,6 +212,119 @@ REFUSED = {
         ("", "find proj -name '*.{py,txt}' -exec cat {} +"),
         ("", "find proj -name '[an]*' -exec cat {} +"),
     ),
+    "plain grep reads the folder it is given, one level deep (Mark, rule 1)": (
+        ("proj", "grep -n KEY ."),
+        ("", "grep -n KEY *"),
+        ("", "grep KEY proj"),
+        ("", "grep -n KEY clean proj"),
+        ("", "grep -n KEY proj/"),
+        ("", "grep -n -e KEY proj"),
+        ("", "grep -n -f clean/notes.txt proj"),
+        ("", "grep -n KEY upper"),
+        ("clean", "grep -n KEY ../proj"),
+        ("clean", "grep -n KEY <root>/proj"),
+        ("", "cd proj && grep -n KEY ."),
+        ("", "grep -n KEY pro*"),
+        ("clean", "grep -n KEY ../pro*"),
+        ("", "grep -n KEY many/*"),
+        ("proj", "ls | grep KEY ."),
+        ("", "grep -n --exclude=.env KEY proj3"),
+        ("", "grep -n --exclude=.env KEY proj4"),
+        ("clean", 'W=<root>/proj; grep -n KEY "$W"'),
+        ("clean", 'grep -n KEY "$HOME/proj"'),
+        ("clean", 'cd "$D" && grep -n KEY .'),           # surely a folder, and not clear which
+    ),
+    "grep -d recurse is grep -r": (
+        ("", "grep -n -d recurse KEY deep"),
+        ("", "/usr/bin/grep -n -d recurse KEY deep"),
+        ("", "grep -n --directories=recurse KEY deep"),
+    ),
+    "braces in a search folder (review 2)": (
+        ("clean", "grep -rn KEY ../{proj,nosuch}"),
+        ("clean", "grep -rn KEY ../{clean,proj}"),
+        ("clean", "grep -n KEY ../{clean,proj}"),
+        ("clean", "rg KEY ../{clean,proj}"),
+        ("clean", "find ../{clean,proj} -type f -exec cat {} +"),
+    ),
+    "find: only a filter in front of the first -exec counts (review 4)": (
+        ("", "find proj -type f -exec cat {} + -name '*.txt'"),
+        ("", "find proj -type f -exec cat {} \\; -name '*.txt'"),
+        ("", "find proj -type f -exec cat {} + -not -name '.e*'"),
+    ),
+    "grep --include is also compared with the path as typed (review 5)": (
+        ("", "egrep -rn --include='*deep*' KEY deep"),
+        ("", "/usr/bin/grep -rn --include='*deep*' KEY deep"),
+        ("", "timeout 9 grep -rn --include='*deep*' KEY deep"),
+        ("clean", "/usr/bin/grep -rn --include='*deep*' KEY ../deep"),
+    ),
+    ".. behind a link is the parent of the link's target (review 8)": (
+        ("", "cd shortcut/in && grep -rn KEY .."),
+        ("", "cd shortcut/in && rg KEY .."),
+    ),
+    "a search behind a wrapper written as a path (review 9)": (
+        ("clean", "/usr/bin/time -l grep -rn KEY ../proj"),
+        ("clean", "/usr/bin/nohup grep -rn KEY ../proj"),
+    ),
+    "git grep from the top of the repository (review, contrived)": (
+        ("repo/sub", "git grep --untracked KEY -- ':/proj'"),
+    ),
+    "a folder filled in from $HOME or the line holds a listed file (Mark, rule 2)": (
+        ("clean", 'W=<root>/proj; grep -rn KEY "$W"'),
+        ("clean", 'W=<root>/proj; cd "$W" && grep -rn KEY'),
+        ("clean", 'grep -rn KEY "$HOME/proj"'),
+        ("clean", "grep -rn KEY ${HOME}/proj"),
+        ("clean", 'HOME=<root>/proj; grep -rn KEY "$HOME"'),
+    ),
+    "a variable that does not count as a plain value set on the line (Mark, rule 2)": (
+        ("clean", 'W=$(pwd); grep -rn KEY "$W"'),
+        ("clean", 'W="$(pwd)"; grep -rn KEY "$W"'),
+        ("clean", 'W=`pwd`; grep -rn KEY "$W"'),
+        ("clean", 'W=<root>/clean; W=<root>/clean/src; grep -rn KEY "$W"'),
+        ("clean", 'W=<root>/clean; read -r W; grep -rn KEY "$W"'),
+        ("clean", 'W=<root>/clean grep -rn KEY "$W"'),
+        ("clean", 'grep -rn KEY "$W"; W=<root>/clean'),
+        ("clean", 'for W in <root>/clean; do grep -rn KEY "$W"; done'),
+        ("clean", 'W=<root>/clea*; grep -rn KEY "$W"'),
+        ("clean", 'W=<root>/{clean,tmpl}; grep -rn KEY "$W"'),
+        ("clean", 'W=$OTHER/clean; grep -rn KEY "$W"'),
+        ("clean", 'W=$HOME/clean; grep -rn KEY "$W"'),
+        ("clean", 'grep -rn KEY "$HOME_DIR/clean"'),
+    ),
+    "rg that does not only read a pipe (Mark, rule 3)": (
+        ("", "ls | rg KEY proj"),
+        ("proj", "false || rg KEY"),
+        ("proj", "true && rg KEY"),
+        ("proj", "true; rg KEY"),
+        ("proj", "true\nrg KEY"),
+        ("proj", "true & rg KEY"),
+        ("proj", "rg KEY | head"),
+        ("proj", "ls | rg fix; rg KEY"),
+        ("proj", "ls | wc -l\nrg KEY"),
+        ("proj", "(ls | wc -l); rg KEY"),
+        ("proj", "echo 'a | b' && rg KEY"),
+        ("proj", "find . -type f | xargs rg KEY"),
+        ("proj", "rg --files; rg KEY"),
+        ("", "rg --files-with-matches KEY proj"),
+        ("", "rg --files-without-match KEY proj"),
+    ),
+    "find -exec of a command that reads": (
+        ("proj", "find . -exec grep -r KEY {} +"),
+        ("", "find . -name proj -exec grep -r KEY {} +"),
+        ("", "find . -name proj -exec grep -R KEY {} +"),
+        ("", "find . -name proj -exec rg KEY {} +"),
+        ("proj", "find . -name __pycache__ -exec rm -rf {} + -o -type f -exec cat {} +"),
+    ),
+    "searches the round 1 mutations showed untested": (
+        ("clean", "env grep -rn KEY ../proj"),
+        ("clean", "sudo -u nobody grep -rn KEY ../proj"),
+        ("clean", "if grep -rn KEY ../proj; then :; fi"),
+        ("clean", "rgrep KEY ../proj"),
+        ("clean", "grep -rn $(printf KEY) ../proj"),
+        ("", "rg -ug '!.env' KEY proj"),
+        ("", "find proj ! ! -name '.e*' -type f -exec cat {} +"),
+        ("", "find proj \\( -type f \\) -exec cat {} +"),
+        ("", "cat deep/**/app.*"),
+    ),
 }
 
 PASSED = {
@@ -257,6 +378,77 @@ PASSED = {
         ("", "find proj -name '*.py'"),
         ("proj", "git grep KEY"),
         ("proj", "git log --oneline"),
+    ),
+    "plain grep: what it does not read (Mark, rule 1)": (
+        ("", "grep -n KEY deep"),
+        ("", "grep -n KEY de*"),
+        ("", "grep -n KEY many"),
+        ("proj", "grep KEY"),
+        ("proj", "cat notes.txt | grep KEY"),
+        ("proj", "ls | grep -A 3 KEY"),
+        ("proj", "grep -n KEY notes.txt"),
+        ("proj", "grep -n -m 1 KEY notes.txt"),
+        ("proj", "grep -n KEY *"),
+        ("", "grep -n KEY clean"),
+        ("", "grep -n KEY tmpl"),
+        ("", "grep -n --exclude=.env KEY proj"),
+        ("proj", "grep -n --exclude=.env KEY ."),
+        ("", "grep -n proj clean/notes.txt"),
+        # Only Claude's own `grep` function reads a folder without -r; these say "Is a directory" (measured).
+        ("", "egrep -n KEY proj"),
+        ("", "fgrep -n KEY proj"),
+        ("", "/usr/bin/grep -n KEY proj"),
+    ),
+    "plain grep over a word the text does not make clear (Mark, rule 1)": (
+        ("proj", 'grep -n KEY "$F"'),
+        ("proj", 'grep -c KEY "$DIR/notes.txt"'),
+        ("proj", 'for f in notes.txt a.py; do grep -n KEY "$f"; done'),
+    ),
+    "braces in a search folder, no listed piece": (
+        ("", "grep -rn KEY {clean,tmpl}"),
+        ("", "grep -rn KEY {clean,clean/src}"),
+    ),
+    "find: -exec that reads nothing": (
+        ("proj", "find . -name __pycache__ -exec rm -rf {} +"),
+        ("proj", "find . -name __pycache__ -exec rm -r {} \\;"),
+        ("proj", "find . -type d -name node_modules -prune -exec rm -rf {} +"),
+        ("proj", "find . -name '*.pyc' -exec rm -f {} +"),
+    ),
+    "the folder filled in from $HOME or the line is clean (Mark, rule 2)": (
+        ("proj", 'W=<root>/clean; grep -rn KEY "$W"'),
+        ("proj", 'W="<root>/clean"; grep -rn KEY "${W}/src"'),
+        ("proj", 'grep -rn KEY "$HOME/clean"'),
+        ("proj", "grep -rn KEY ${HOME}/clean"),
+        ("proj", 'cd "$HOME/clean" && grep -rn KEY'),
+        ("proj", 'W=<root>/clean; cd "$W" && grep -rn KEY'),
+        ("proj", "W=<root>/clean && rg KEY $W"),
+        ("proj", 'W=<root>/clean\nrg KEY "$W"'),
+        ("proj", 'W=<root>/clean; find "$W" -type f -exec cat {} +'),
+    ),
+    "rg that reads a pipe, and rg --files (Mark, rule 3)": (
+        ("proj", "git log --oneline | rg fix"),
+        ("proj", "git log | rg -A 3 fix"),
+        ("proj", "ls | rg notes"),
+        ("proj", "cat notes.txt |& rg KEY"),
+        ("proj", "ls 2>&1 | rg -i -e KEY"),
+        ("proj", "ps aux | rg -m 5 -g '*.py' node"),
+        ("proj", "ls |\nrg KEY"),
+        ("proj", "ls | rg KEY | head"),
+        ("proj", "(cd src && ls) | rg fix"),
+        ("proj", "cd src && ls | rg b"),
+        ("proj", "rg --files"),
+        ("proj", "rg --files | head -50"),
+        ("proj", "rg --files -g '*.py'"),
+        ("", "rg --files proj"),
+        ("clean", "rg --files ../proj"),
+    ),
+    "searches the round 1 mutations showed untested": (
+        ("proj", "rg --version"),
+        ("proj", "find -L ../clean -type f -exec cat {} +"),
+        ("", "find proj -name '*.txt' -exec cat {} + -name notes.txt"),
+        ("", "cd shortcut/in && grep -rn KEY ."),
+        ("", "egrep -rn --include='*deep*' KEY clean"),
+        ("", "grep -rn 2>/dev/null proj clean"),
     ),
 }
 
@@ -363,7 +555,74 @@ def test_names_only(refusal, search, root):
               "result {!r}, opened {!r}".format(got, opened))
 
 
-SUITES = (test_tables, test_limits, test_messages, test_names_only)
+# ------------------------------------------------------------------ time, depth, long paths
+
+TIME_LIMIT_SECONDS = 2.0
+CHILD_TIMEOUT_SECONDS = 10
+# A child process, so that an input that hangs is one red check and not a hung suite.
+CHILD = """
+import sys, time
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+sys.path.append(sys.argv[2])
+import secret_reads
+command = sys.stdin.read()
+start = time.monotonic()
+secret_reads.refusal(command, sys.argv[3])
+print(time.monotonic() - start)
+"""
+SLOW_INPUTS = (
+    ("a brace word of 50,000 commas, never closed, with a *", "cat {" + "a," * 50000 + "*"),
+    ("a 100 KB JSON body as an argument",
+     "curl -d '{" + ",".join('"k{0}":{0}'.format(i) for i in range(8000)) +
+     ",\"z\":{\"q\":\"*\"}}' http://x.invalid"),
+    ("20,000 lines with an unclosed <<X", "\n".join("echo <<X{}".format(i) for i in range(20000))),
+)
+
+
+def test_time(refusal, search, root):
+    """The answer comes in time. Which answer is not asserted."""
+    args = [sys.executable, "-I", "-c", CHILD, MODULE_DIR, _HERE, os.path.join(root, "clean")]
+    for label, command in SLOW_INPUTS:
+        name = "answers in under 2 seconds: " + label
+        try:
+            done = subprocess.run(args, input=command, capture_output=True, text=True,
+                                  timeout=CHILD_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            check(name, False, "no answer within {} seconds".format(CHILD_TIMEOUT_SECONDS))
+            continue
+        if done.returncode != 0:
+            check(name, False, "the child failed: " + done.stderr.strip()[-300:])
+            continue
+        took = float(done.stdout)
+        check(name, took < TIME_LIMIT_SECONDS, "took {:.1f} seconds".format(took))
+
+
+def test_nested_exec(refusal, search, root):
+    name = "find with 1,100 nested -exec is refused and does not raise"
+    ran, got = ask(refusal, name, "find . " + "-exec find " * 1100, os.path.join(root, "proj"))
+    if ran:
+        check(name, is_reason(got), "want a one-line reason, got {!r}".format(got))
+
+
+def test_long_path(refusal, search, root):
+    """A reason that shortens a long path still shows the listed file's name."""
+    listed = "zz-needle.secret"
+    folder = os.path.join(root, "long", *["a-folder-with-a-fairly-long-name"] * 8)
+    os.makedirs(folder)
+    with open(os.path.join(folder, listed), "w") as handle:
+        handle.write("KEY DUMMY\n")
+    for label, command in (("a search", "grep -rn KEY " + folder),
+                           ("a wildcard", "cat " + folder + "/zz-*"),
+                           ("a named file", "cat " + os.path.join(folder, listed))):
+        name = "the reason for {} under a very long path names the file".format(label)
+        ran, got = ask(refusal, name, command, os.path.join(root, "clean"))
+        if ran:
+            check(name, is_reason(got) and listed in got, "got {!r}".format(got))
+
+
+SUITES = (test_tables, test_limits, test_messages, test_names_only, test_time, test_nested_exec,
+          test_long_path)
 
 
 def load():

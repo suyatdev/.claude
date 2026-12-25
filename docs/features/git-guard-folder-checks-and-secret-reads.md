@@ -1005,6 +1005,10 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     clear (`grep KEY "$F"`) passes; a variable counts only when the line sets it once, to plain text, in a step of its own
     before the use, and a `cd "$W"` in front of the search is followed too; `x | rg KEY <folder>` and `x || rg KEY` stay
     refused.
+  - 2026-12-25: the rows for review round 1 and the four rules are written, red until the code follows (reads 281 passed, 60
+    failed; folder search 232 passed, 75 failed; shell 295 passed). The test helper reports that 42 of the 50 mutations that
+    survived round 1 now turn a row red. Rule (1) is for the word `grep` only: `egrep`, `fgrep` and `/usr/bin/grep`
+    answer "Is a directory" (measured). `grep -d recurse` counts as `grep -r`.
 - [ ] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [ ] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on
