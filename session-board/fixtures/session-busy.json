@@ -1,0 +1,38 @@
+{
+ "pid": 4103,
+ "sessionId": "0b1f0c9e-1111-4222-8333-444455556663",
+ "cwd": "/tmp/home/.worktrees/watched-repo/d",
+ "startedAt": 1796227567582,
+ "procStart": "Wed Dec  2 16:06:07 2026",
+ "version": "x",
+ "peerProtocol": 1,
+ "peerFeatures": [
+  "x",
+  "x",
+  "x"
+ ],
+ "kind": "interactive",
+ "entrypoint": "x",
+ "pidDomain": "x",
+ "asksForConvertedSkills": false,
+ "messagingSocketPath": "x",
+ "name": "login page",
+ "nameSource": "x",
+ "nameSince": 1797885443720,
+ "status": "busy",
+ "updatedAt": 1798210441047,
+ "statusUpdatedAt": 1798210441047,
+ "bridgeSessionId": "x",
+ "formerNames": [
+  {
+   "name": "x",
+   "until": 1797885443720,
+   "sessionId": "x"
+  },
+  {
+   "name": "x",
+   "until": 1797027895225,
+   "sessionId": "x"
+  }
+ ]
+}

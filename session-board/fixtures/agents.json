@@ -1,0 +1,69 @@
+[
+ {
+  "pid": 4100,
+  "cwd": "/tmp/home/code/watched-repo",
+  "kind": "interactive",
+  "startedAt": 1796225800743,
+  "sessionId": "0b1f0c9e-1111-4222-8333-444455556660",
+  "name": "phone layout",
+  "status": "idle"
+ },
+ {
+  "pid": 4101,
+  "cwd": "/tmp/home/.worktrees/watched-repo/b",
+  "kind": "interactive",
+  "startedAt": 1798210124562,
+  "sessionId": "0b1f0c9e-1111-4222-8333-444455556661",
+  "name": "search filters",
+  "status": "waiting",
+  "waitingFor": "permission prompt"
+ },
+ {
+  "pid": 4102,
+  "cwd": "/tmp/home/.worktrees/watched-repo/c",
+  "kind": "interactive",
+  "startedAt": 1796241509118,
+  "sessionId": "0b1f0c9e-1111-4222-8333-444455556662",
+  "name": "photo upload",
+  "status": "waiting",
+  "waitingFor": "input needed"
+ },
+ {
+  "pid": 4103,
+  "cwd": "/tmp/home/.worktrees/watched-repo/d",
+  "kind": "interactive",
+  "startedAt": 1796227567582,
+  "sessionId": "0b1f0c9e-1111-4222-8333-444455556663",
+  "name": "login page",
+  "status": "busy"
+ },
+ {
+  "pid": 4104,
+  "cwd": "/tmp/home/.worktrees/watched-repo/e",
+  "kind": "interactive",
+  "startedAt": 1797317571022,
+  "sessionId": "0b1f0c9e-1111-4222-8333-444455556664",
+  "name": "export button",
+  "status": "busy"
+ },
+ {
+  "pid": 4105,
+  "id": "x",
+  "cwd": "/tmp/home/.worktrees/watched-repo/f",
+  "kind": "background",
+  "startedAt": 1796228307850,
+  "sessionId": "0b1f0c9e-1111-4222-8333-444455556665",
+  "name": "weekly digest",
+  "status": "idle",
+  "state": "blocked"
+ },
+ {
+  "id": "x",
+  "cwd": "/tmp/home/.worktrees/watched-repo/g",
+  "kind": "background",
+  "startedAt": 1787571695707,
+  "sessionId": "0b1f0c9e-1111-4222-8333-444455556666",
+  "name": "tag editor",
+  "state": "blocked"
+ }
+]

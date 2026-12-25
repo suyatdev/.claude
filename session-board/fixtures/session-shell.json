@@ -1,0 +1,27 @@
+{
+ "pid": 4104,
+ "sessionId": "0b1f0c9e-1111-4222-8333-444455556664",
+ "cwd": "/tmp/home/.worktrees/watched-repo/e",
+ "startedAt": 1797317571022,
+ "procStart": "Tue Dec 15 06:52:50 2026",
+ "version": "x",
+ "peerProtocol": 1,
+ "peerFeatures": [
+  "x",
+  "x",
+  "x"
+ ],
+ "kind": "interactive",
+ "entrypoint": "x",
+ "pidDomain": "x",
+ "asksForConvertedSkills": true,
+ "messagingSocketPath": "x",
+ "name": "export button",
+ "nameSource": "x",
+ "nameSince": 1797317611083,
+ "status": "shell",
+ "updatedAt": 1798210116710,
+ "statusUpdatedAt": 1798210116710,
+ "bridgeSessionId": "x",
+ "sessionSince": 1798171804260
+}

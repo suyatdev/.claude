@@ -1,0 +1,85 @@
+{
+ "BackendState": "Running",
+ "Self": {
+  "ID": "x",
+  "NodeID": 1,
+  "PublicKey": "x",
+  "HostName": "desk",
+  "DNSName": "desk.example.ts.net.",
+  "OS": "macOS",
+  "UserID": 1,
+  "TailscaleIPs": [
+   "100.64.0.1",
+   "fd7a:115c:a1e0::1"
+  ],
+  "AllowedIPs": [
+   "x",
+   "x"
+  ],
+  "Addrs": [
+   "x",
+   "x"
+  ],
+  "CurAddr": "",
+  "Relay": "x",
+  "PeerRelay": "",
+  "RxBytes": 0,
+  "TxBytes": 0,
+  "Created": "2026-07-12T15:57:20.432083589Z",
+  "LastWrite": "0001-01-01T00:00:00Z",
+  "LastSeen": "0001-01-01T00:00:00Z",
+  "LastHandshake": "0001-01-01T00:00:00Z",
+  "Online": true,
+  "ExitNode": false,
+  "ExitNodeOption": false,
+  "Active": false,
+  "PeerAPIURL": [
+   "x",
+   "x"
+  ],
+  "TaildropTarget": 0,
+  "NoFileSharingReason": "",
+  "Capabilities": [
+   "x",
+   "x",
+   "x",
+   "x",
+   "x",
+   "x",
+   "x",
+   "x",
+   "x",
+   "x",
+   "x",
+   "x"
+  ],
+  "CapMap": {
+   "default-auto-update": [
+    true
+   ],
+   "https://tailscale.com/cap/file-sharing": null,
+   "https://tailscale.com/cap/is-admin": null,
+   "https://tailscale.com/cap/is-owner": null,
+   "https://tailscale.com/cap/ssh": null,
+   "https://tailscale.com/cap/tailnet-lock": null,
+   "probe-udp-lifetime": null,
+   "ssh-behavior-v1": null,
+   "ssh-env-vars": null,
+   "store-appc-routes": null,
+   "tailnet-display-name": [
+    "x"
+   ]
+  },
+  "InNetworkMap": true,
+  "InMagicSock": false,
+  "InEngine": false
+ },
+ "User": {
+  "1": {
+   "ID": 1,
+   "LoginName": "you@example.com",
+   "DisplayName": "You",
+   "ProfilePicURL": "x"
+  }
+ }
+}

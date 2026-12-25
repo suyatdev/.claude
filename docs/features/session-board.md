@@ -1116,7 +1116,7 @@ Before Task 1: Mark approves this design, both judges read it, a build plan is w
 Tasks 1 and 2 it ships in three steps: Tasks 3 to 9, the board with links and pins, usable alone; Task 10, GitHub's bell;
 Task 11, Claude's ranking.
 
-- [ ] Task 1 — Throwaway spike; only its results are kept. A page with a stream behind `tailscale serve` and with the backup
+- [x] Task 1 — Throwaway spike; only its results are kept. A page with a stream behind `tailscale serve` and with the backup
   read, started by launchd: open it on both phones, change a file, lock the phone for 5 minutes, stop the server. Stop the
   session files changing while a page is open, and kill a throwaway terminal hard: record what the page shows, and when, and
   what `claude agents` still lists. Let a session finish while a background command still runs, and record what `claude
@@ -1144,3 +1144,32 @@ Task 11, Claude's ranking.
 - [ ] Task 10 — `ping.py`; the workflow as a pull request in the watched repo; live check with a real merge and with one turn
   that makes a branch and opens its pull request
 - [ ] Task 11 — `rank.py`; live check of a ranking, a drag during one, and a day's token count
+
+## Verification
+
+### Task 1 — the spike, 2026-12-25
+
+Claude Code 2.1.358. Pages: Safari on the iPhone and Chrome on the Android phone, both through `tailscale serve` over plain
+HTTP, and Chrome on the Mac on the loopback address. The spike and its raw answers are deleted; the scrubbed answers are in
+`session-board/fixtures/`. Seconds run from the event to the page's report that it had drawn the change.
+
+| # | What was measured | Result | |
+|---|---|---|---|
+| M1 | 10 changes of a watched file | All 10 on each. Slowest: iPhone 1.07, Android 1.07 (0.64 in a first run), Mac 0.41. 0.3 of it is the settling time | Pass |
+| M2 | Phones locked for 5 minutes, two changes meanwhile | Both came back untouched; the right list stood 0.1 after the new stream opened. The iPhone showed "Disconnected" for a moment | Pass |
+| M3 | Server stopped for 2 minutes with a normal stop | "Disconnected" after 0.1 (Android) and 0.9 (iPhone); back by itself 0.7 and 2.5 after the start | Pass |
+| M4 | Headers through `tailscale serve`, page load and `POST` | `Tailscale-User-Login` is there and equals the Mac's own login; `Host` is the `.ts.net` name; `Origin`, on the `POST`, is `http://` and that name; also `X-Forwarded-For` and `X-Forwarded-Host` | Pass |
+| M5 | What the browsers ask or warn | Nothing, on either phone | — |
+| M6 | Started by launchd: `gh api graphql`, `claude agents --json`, `claude -p` | Exit 0 for all three | Pass |
+| M7 | Rings ignored, a session starts | The old list stayed; the backup read put it right after 253 | Pass |
+| M8 | A session killed with `kill -9` | The exit bell rang within 0.01, both phones showed it after 0.54 or less. From the first look at 1 second to 300 the list had no line for it, and its file was gone | Pass |
+| M9 | A background command that outlives the turn | The field is `status` in the session's file: `shell` from the end of the turn until the command ended, while the list said `busy`. `updatedAt` and `statusUpdatedAt` change with it. Afterwards both said `idle` | Pass |
+| M10 | A pull request merged, and another closed, without a ping | Found by the backup read after 166 and 253 | Pass |
+| M11 | One empty ping from the Mac | 0.35 to the slower phone | Pass |
+| M12 | A ping from a draft pull request in the watched repo | 8 from its `createdAt` to the page, 10 until its pull request count was right | Pass |
+
+Not tested: the Mac losing power or its network, where no goodbye reaches the page and only the 60 seconds without a
+heartbeat (Contract 9) can show it. M7, M10 and M12 were read on the Mac's page, not on a phone.
+
+Chrome on the Mac did not open the `.ts.net` address, although `curl` on the Mac got the page there. The cause was not found.
+Both phones opened it at once.

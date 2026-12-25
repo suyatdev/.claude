@@ -1,0 +1,30 @@
+{
+ "pid": 4101,
+ "sessionId": "0b1f0c9e-1111-4222-8333-444455556661",
+ "cwd": "/tmp/home/.worktrees/watched-repo/b",
+ "startedAt": 1798210124562,
+ "procStart": "Fri Dec 25 14:48:23 2026",
+ "version": "x",
+ "peerProtocol": 1,
+ "peerFeatures": [
+  "x",
+  "x",
+  "x",
+  "x"
+ ],
+ "kind": "interactive",
+ "entrypoint": "x",
+ "pidDomain": "x",
+ "asksForConvertedSkills": null,
+ "tmux": "x",
+ "messagingSocketPath": "x",
+ "name": "search filters",
+ "nameSource": "x",
+ "nameSince": 1798210134933,
+ "status": "waiting",
+ "updatedAt": 1798210493434,
+ "statusUpdatedAt": 1798210493434,
+ "bridgeSessionId": "x",
+ "promptedAt": 1798210492608,
+ "waitingFor": "permission prompt"
+}

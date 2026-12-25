@@ -1,0 +1,25 @@
+{
+ "pid": 4100,
+ "sessionId": "0b1f0c9e-1111-4222-8333-444455556660",
+ "cwd": "/tmp/home/code/watched-repo",
+ "startedAt": 1796225800743,
+ "procStart": "Wed Dec  2 15:36:34 2026",
+ "version": "x",
+ "peerProtocol": 1,
+ "peerFeatures": [
+  "x",
+  "x",
+  "x"
+ ],
+ "kind": "interactive",
+ "entrypoint": "x",
+ "pidDomain": "x",
+ "asksForConvertedSkills": null,
+ "messagingSocketPath": "x",
+ "name": "phone layout",
+ "nameSource": "x",
+ "nameSince": 1796225800743,
+ "updatedAt": 1796225801793,
+ "status": "idle",
+ "statusUpdatedAt": 1796225801793
+}

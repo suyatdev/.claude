@@ -1,0 +1,16 @@
+{
+ "TCP": {
+  "80": {
+   "HTTP": true
+  }
+ },
+ "Web": {
+  "desk.example.ts.net:80": {
+   "Handlers": {
+    "/": {
+     "Proxy": "http://127.0.0.1:8424"
+    }
+   }
+  }
+ }
+}

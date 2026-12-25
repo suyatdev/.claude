@@ -1,0 +1,69 @@
+{
+ "iphone-safari": {
+  "page load": {
+   "Host": "desk.example.ts.net",
+   "User-Agent": "x",
+   "Accept": "x",
+   "Accept-Encoding": "x",
+   "Accept-Language": "x",
+   "Priority": "x",
+   "Tailscale-Headers-Info": "x",
+   "Tailscale-User-Login": "you@example.com",
+   "Tailscale-User-Name": "You",
+   "Tailscale-User-Profile-Pic": "x",
+   "Upgrade-Insecure-Requests": "x",
+   "X-Forwarded-For": "100.64.0.2",
+   "X-Forwarded-Host": "desk.example.ts.net"
+  },
+  "post": {
+   "Host": "desk.example.ts.net",
+   "User-Agent": "x",
+   "Content-Length": "x",
+   "Accept": "x",
+   "Accept-Encoding": "x",
+   "Accept-Language": "x",
+   "Origin": "http://desk.example.ts.net",
+   "Priority": "x",
+   "Referer": "http://desk.example.ts.net/",
+   "Tailscale-Headers-Info": "x",
+   "Tailscale-User-Login": "you@example.com",
+   "Tailscale-User-Name": "You",
+   "Tailscale-User-Profile-Pic": "x",
+   "X-Forwarded-For": "100.64.0.2",
+   "X-Forwarded-Host": "desk.example.ts.net"
+  }
+ },
+ "android-chrome": {
+  "page load": {
+   "Host": "desk.example.ts.net",
+   "User-Agent": "x",
+   "Accept": "x",
+   "Accept-Encoding": "x",
+   "Accept-Language": "x",
+   "Cache-Control": "x",
+   "Tailscale-Headers-Info": "x",
+   "Tailscale-User-Login": "you@example.com",
+   "Tailscale-User-Name": "You",
+   "Tailscale-User-Profile-Pic": "x",
+   "Upgrade-Insecure-Requests": "x",
+   "X-Forwarded-For": "100.64.0.2",
+   "X-Forwarded-Host": "desk.example.ts.net"
+  },
+  "post": {
+   "Host": "desk.example.ts.net",
+   "User-Agent": "x",
+   "Content-Length": "x",
+   "Accept": "x",
+   "Accept-Encoding": "x",
+   "Accept-Language": "x",
+   "Origin": "http://desk.example.ts.net",
+   "Referer": "http://desk.example.ts.net/",
+   "Tailscale-Headers-Info": "x",
+   "Tailscale-User-Login": "you@example.com",
+   "Tailscale-User-Name": "You",
+   "Tailscale-User-Profile-Pic": "x",
+   "X-Forwarded-For": "100.64.0.2",
+   "X-Forwarded-Host": "desk.example.ts.net"
+  }
+ }
+}

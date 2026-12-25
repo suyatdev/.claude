@@ -1,0 +1,86 @@
+{
+ "data": {
+  "repository": {
+   "open": {
+    "nodes": [
+     {
+      "state": "OPEN",
+      "isDraft": true,
+      "headRefName": "feat/example-1",
+      "createdAt": "2026-12-25T13:27:53Z",
+      "updatedAt": "2026-12-25T14:15:45Z",
+      "mergedAt": null,
+      "closedAt": null
+     },
+     {
+      "state": "OPEN",
+      "isDraft": true,
+      "headRefName": "feat/example-2",
+      "createdAt": "2026-12-22T22:28:00Z",
+      "updatedAt": "2026-12-23T20:25:29Z",
+      "mergedAt": null,
+      "closedAt": null
+     }
+    ]
+   },
+   "any": {
+    "nodes": [
+     {
+      "state": "OPEN",
+      "isDraft": true,
+      "headRefName": "feat/example-1",
+      "createdAt": "2026-12-25T13:27:53Z",
+      "updatedAt": "2026-12-25T14:15:45Z",
+      "mergedAt": null,
+      "closedAt": null
+     },
+     {
+      "state": "MERGED",
+      "isDraft": false,
+      "headRefName": "feat/example-3",
+      "createdAt": "2026-12-23T21:13:18Z",
+      "updatedAt": "2026-12-23T23:47:09Z",
+      "mergedAt": "2026-12-23T23:47:09Z",
+      "closedAt": "2026-12-23T23:47:09Z"
+     },
+     {
+      "state": "MERGED",
+      "isDraft": false,
+      "headRefName": "feat/example-4",
+      "createdAt": "2026-12-23T17:53:28Z",
+      "updatedAt": "2026-12-23T19:09:27Z",
+      "mergedAt": "2026-12-23T19:09:27Z",
+      "closedAt": "2026-12-23T19:09:27Z"
+     },
+     {
+      "state": "MERGED",
+      "isDraft": false,
+      "headRefName": "feat/example-5",
+      "createdAt": "2026-12-23T15:52:11Z",
+      "updatedAt": "2026-12-23T19:57:17Z",
+      "mergedAt": "2026-12-23T19:57:17Z",
+      "closedAt": "2026-12-23T19:57:17Z"
+     },
+     {
+      "state": "OPEN",
+      "isDraft": true,
+      "headRefName": "feat/example-2",
+      "createdAt": "2026-12-22T22:28:00Z",
+      "updatedAt": "2026-12-23T20:25:29Z",
+      "mergedAt": null,
+      "closedAt": null
+     },
+     {
+      "state": "CLOSED",
+      "isDraft": true,
+      "headRefName": "feat/example-6",
+      "createdAt": "2026-11-06T22:08:35Z",
+      "updatedAt": "2026-11-07T20:54:43Z",
+      "mergedAt": null,
+      "closedAt": "2026-11-07T20:54:41Z"
+     }
+    ]
+   }
+  }
+ }
+}
