@@ -61,6 +61,9 @@ def _run_one(name, fn):
     except Fail as failed:
         print("FAIL -- {}\n    {}".format(name, failed))
         return "fail"
+    except SystemExit as leaving:  # a test that ends the program would otherwise end the suite with no summary
+        print("FAIL -- {}\n    the test called sys.exit({!r})".format(name, leaving.code))
+        return "fail"
     except Exception:  # an unexpected error is red for this test only
         print("FAIL -- {}\n    raised:\n{}".format(name, _indent(traceback.format_exc())))
         return "fail"

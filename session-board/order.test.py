@@ -305,6 +305,28 @@ def _drop_returned_card():
     expect(order.next_free(4, {1, 2, 3}) == 4, "next_free(4, {1, 2, 3})")
     expect(order.next_free(3, {1, 3}) == 4, "next_free(3, {1, 3}) goes up from 3, not back to 2")
     expect(order.next_free(1, set()) == 1, "next_free(1, {})")
+    # the next free one UP from its own number, not one above the highest number in use:
+    # R (pin 1, not in his list) finds 1 taken by A; D is at 4 of his list; 2 is free, so R gets 2, not 5
+    d4 = slot("D", "building", pin=2)
+    r1 = slot("R", "building", pin=1)
+    cards_d = (r1, a, b, c, d4)
+    gap = order.drop(cards_d, ["A", "B", "C", "D", "R"], "A", ["A", "B", "C", "D"])
+    expect(gap.pins == {"A": 1, "D": 4, "R": 2}, "R takes the free 2 below the highest, not 5:", gap.pins)
+    expect(order.arrange(with_pins(cards_d, gap.pins), gap.ranked) == ["A", "R", "B", "D", "C"], "gap result")
+    # and counted up from R's own number, not from 1: R has 3, which C's place in his list takes; 4 is free
+    e = slot("E", "building")
+    r3 = slot("R", "building", pin=3)
+    c2 = c._replace(pin=2)
+    from_three = order.drop((r3, a, b, c2, d4._replace(pin=None), e), ["A", "B", "C", "D", "E", "R"], "A",
+                            ["A", "B", "C", "D", "E"])
+    expect(from_three.pins == {"A": 1, "C": 3, "R": 4}, "R counts up from its own number 3:", from_three.pins)
+    # two returned cards at once, neither in his list: R1's number 1 is taken by his list, R2's own number 2
+    # is free. R2 keeps 2, and R1 goes above it, to 3 (the free 2 must not be handed to R1 as well)
+    both_back = (a, b, c, slot("R1", "building", pin=1), slot("R2", "building", pin=2))
+    two = order.drop(both_back, ["A", "B", "C", "R1", "R2"], "A", ["A", "B", "C"])
+    expect(two.pins == {"A": 1, "R1": 3, "R2": 2}, "R2 keeps 2, R1 goes above it:", two.pins)
+    expect(len(set(two.pins.values())) == 3, "two pins share a number:", two.pins)
+    expect(order.arrange(with_pins(both_back, two.pins), two.ranked) == ["A", "R2", "R1", "B", "C"], "two result")
 
 
 @test("drop: the same order as on the board overwrites nothing")
@@ -334,6 +356,18 @@ def _drop_same_order():
     expect(shown.pins == {"A": 3, "C": 1}, "pins:", shown.pins)
     expect(shown.newer is False, "a pin alone is not a newer order:", shown.newer)
     expect(order.arrange(with_pins(abc_pinned, shown.pins), shown.ranked) == ["C", "B", "A"], "result")
+    # "newer" looks at active cards only: A has turned merged since he saw the list and stands elsewhere on
+    # the board (last, after the active ones) than in his list (second). B and C stand in the same order
+    # on both, so it is not a newer order. He drops D.
+    a_merged = slot("A", "merged", finish=70)
+    quad = (a_merged, slot("B", "building"), slot("C", "building"), slot("D", "building"))
+    expect(order.arrange(quad, ["B", "C", "D"]) == ["B", "C", "D", "A"], "the board shows B, C, D, A")
+    since = order.drop(quad, ["B", "C", "D"], "D", ["B", "A", "C", "D"])
+    expect(since.newer is False, "a card that turned merged does not make a newer order:", since.newer)
+    expect(since.pins == {"D": 4} and since.ranked == ["B", "A", "C", "D"], "since:", since)
+    # the same shape with the active ones really swapped is newer
+    swapped = order.drop(quad, ["B", "C", "D"], "D", ["C", "A", "B", "D"])
+    expect(swapped.newer is True, "B and C in another order is newer:", swapped.newer)
 
 
 # ---------------------------------------------------------------- the random test

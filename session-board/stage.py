@@ -21,11 +21,14 @@ HEADER_RULE = "---"
 COMMENT_RE = re.compile(r"(^|\s)#")
 QUOTES = "'\""
 # A fence opens with three or more backticks or tildes after any indentation; text may follow on that line.
-FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 # A closer is nothing but that sign, indented or followed by blanks.
 FENCE_RUN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*$")
-# The closing sign's text must be preceded by a space, so "# C#" keeps its #.
-HEADING_RE = re.compile(r"^#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
+BACKTICK = "`"
+NO_LIMIT = float("inf")
+HEADING_SIGN = "#"
+MAX_HEADING_SIGNS = 6
+BLANKS = " \t"
 BOX_RE = re.compile(r"\[([ xX])\]")
 EMPTY_BOX = " "
 
@@ -127,26 +130,51 @@ def _header_fields(lines: List[str], span: Optional[Tuple[int, int]]) -> Tuple[O
     return phase, branch
 
 
-def _closing_line(runs: List[Tuple[int, str]], opened: int, mark: str) -> Optional[int]:
-    for number, run in runs:
-        if number > opened and run[0] == mark[0] and len(run) >= len(mark):
+def _opening_mark(line: str) -> Optional[str]:
+    """The run of signs that opens a fence on this line, or None. A backtick opener may not have another backtick
+    later on its line: that is inline code."""
+    opener = FENCE_OPEN_RE.match(line)
+    if opener is None:
+        return None
+    mark, rest = opener.group(1), opener.group(2)
+    if mark[0] == BACKTICK and BACKTICK in rest:
+        return None
+    return mark
+
+
+def _closing_line(runs: List[Tuple[int, str]], first: int, mark: str) -> Optional[int]:
+    """The line of the first run, from index `first` on, that has the opener's sign and at least its length."""
+    for index in range(first, len(runs)):  # not a slice: a copy of the rest would make every search cost the file
+        number, run = runs[index]
+        if run[0] == mark[0] and len(run) >= len(mark):
             return number
     return None
 
 
 def _fenced_lines(lines: List[str]) -> Set[int]:
-    """Numbers of the lines from an opening fence to its closer. An opener with no closer is an ordinary line."""
+    """Numbers of the lines from an opening fence to its closer. An opener with no closer is an ordinary line.
+
+    Linear: the runs are walked forward and never from the start again, and once an opener of some length has
+    found no closer, no later opener of that sign and at least that length can find one."""
     runs = []
     for number, line in enumerate(lines):
         run = FENCE_RUN_RE.match(line)
         if run:
             runs.append((number, run.group(1)))
     hidden = set()  # type: Set[int]
+    shortest_unclosed = {}  # type: Dict[str, float]  # sign -> the shortest opener length with no closer
+    first_run = 0  # index of the first run below the current line
     number = 0
     while number < len(lines):
-        opener = FENCE_OPEN_RE.match(lines[number])
-        closer = _closing_line(runs, number, opener.group(1)) if opener else None
+        mark = _opening_mark(lines[number])
+        if mark is None or len(mark) >= shortest_unclosed.get(mark[0], NO_LIMIT):
+            number += 1
+            continue
+        while first_run < len(runs) and runs[first_run][0] <= number:
+            first_run += 1
+        closer = _closing_line(runs, first_run, mark)
         if closer is None:
+            shortest_unclosed[mark[0]] = len(mark)
             number += 1
             continue
         hidden.update(range(number, closer + 1))
@@ -154,13 +182,27 @@ def _fenced_lines(lines: List[str]) -> Set[int]:
     return hidden
 
 
+def _heading_text(line: str) -> Optional[str]:
+    """The text of an ATX heading without its signs, or None. Plain string work: a regex backtracks badly on
+    a heading with many blanks."""
+    signs = len(line) - len(line.lstrip(HEADING_SIGN))
+    if not 1 <= signs <= MAX_HEADING_SIGNS or signs == len(line) or line[signs] not in BLANKS:
+        return None
+    text = line[signs:].strip(BLANKS)
+    bare = text.rstrip(HEADING_SIGN)
+    # closing signs need a blank before them, so "# C#" keeps its #; a text of signs alone keeps them too
+    if bare and bare[-1] in BLANKS:
+        return bare.rstrip(BLANKS)
+    return text
+
+
 def _title_of(lines: List[str], skip: Set[int]) -> Optional[str]:
     for number, line in enumerate(lines):
         if number in skip:
             continue
-        heading = HEADING_RE.match(line)
-        if heading and heading.group(1):
-            return heading.group(1)
+        text = _heading_text(line)
+        if text:
+            return text
     return None
 
 

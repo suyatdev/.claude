@@ -416,7 +416,8 @@ Stage and line names are the ones in Contract 1's table (`pr_open` … `no_card`
 
 - Code fences: a line that begins, after any indentation, with at least three backticks or tildes opens one. The next line
   with the same sign, at least as many and nothing else, closes it. An opener without a closer is an ordinary line. Headings
-  and steps between two such lines do not count.
+  and steps between two such lines do not count. A line with another backtick behind its opening ones is inline code, not a
+  fence. (Added after the review of Task 3: the spec counts a step anywhere but between code fences.)
 - Places for pins: with N numbered cards, take the pinned ones from the highest number down; each gets
   `min(its number, the place above the last one given)`. The others fill the free places in group order. Two cards with the
   same finish stand by name, then by ID.
@@ -787,6 +788,7 @@ and `merge()`:
 |---|---|
 | `card: gone for 15 minutes the pin comes back, for longer only the link, after 30 days neither` | At 900 s, 901 s and 30 days and a second |
 | `card: a returned pin whose number is taken gets the next free one` | Two cards with 2 after the return → the returned one has 3 |
+| `card: two saved cards with the same number get different ones after a restart` | Both have pin 2 in `state.json`, because one was away when its number was given again; both sessions are there at the first read → 2 and 3. `order.arrange` relies on it (review of Task 3) |
 | `card: /clear, a rename and a restart of the board keep folder_said, link and named` | The same ID and the same three values after each, and in a new `Board` made from the saved state |
 | `time: the first read is no change, a later one is, and a card that appears later counts from then` | `none`, `at_least`, `at_least` |
 | `pull request: a second one with a remembered link, with a card named by a change, and with a picked one on another feature's branch` | open → S1 without a tag of the first; merged → the first one is back |
@@ -1462,6 +1464,10 @@ answer `unused` and empties `given` and `open`; "Keep this link" and a released 
 | `off: "ranking": false makes no call, and the page says so` | `ranking.state` is `off` |
 | `own call: its session file and its line in the list give no card, make nothing due and do not end the banner` | `health.bell.ok` false, then a ring and a list line with the call's folder → still false, same cards, no second call |
 | `no ranking is due: the scenarios of Contracts 1 and 2 that say it` | Every line of theirs that says that none is due |
+
+**Open, from the review of Task 3, to settle before this task's code:** `order.drop(...).newer` can be true without a newer
+order: when a card above a pin leaves or turns Done between what he saw and his drop, the others close up around the pin and
+so stand in another order. Contract 8 says that no card that leaves makes a ranking due. The cost is one extra call at most.
 
 **Break on purpose:** pass the whole environment → "only the six variables"; accept an answer with one letter less → "cannot
 be used"; save `calls` only at the end → "24 a day" with a call that dies; let keep throw an answer away → "keep and release

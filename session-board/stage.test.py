@@ -14,6 +14,7 @@ Must run on Python 3.9 (the system python3): no `match`, no `X | Y` types, no 3.
 
 import os
 import sys
+import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
@@ -173,6 +174,12 @@ def _():
         ("a closer followed by trailing blanks", "```\n- [ ] a\n```   \n- [ ] c\n", (1, 0)),
         ("a closer followed by a tab", "~~~\n- [ ] a\n~~~\t\n- [ ] c\n", (1, 0)),
         ("an indented closer with trailing blanks", "  ```\n- [ ] a\n  ```  \t \n- [x] c\n", (0, 1)),
+        # a backtick opener has no other backtick later on its line: this one is inline code, no fence at all
+        ("a line that begins with inline code is no fence", "```x``` is the word\n- [ ] last step\n```\ncode\n```\n", (1, 0)),
+        ("a backtick opener with a backtick behind it is no fence", "```a`\n- [ ] one\n```\n- [ ] two\n", (2, 0)),
+        ("a backtick opener with a word behind it is a fence", "```python x y\n- [ ] a\n```\n- [ ] c\n", (1, 0)),
+        ("a tilde opener may have backticks behind it", "~~~ `x` ```\n- [ ] a\n~~~\n- [ ] c\n", (1, 0)),
+        ("a tilde opener may have tildes behind it", "~~~x~~~\n- [ ] a\n~~~\n- [ ] c\n", (1, 0)),
         ("ticked ones inside hide too", "~~~\n- [x] a\n- [x] b\n~~~\n", (0, 0)),
         ("two fences in a row", "```\n- [ ] a\n```\n- [ ] b\n```\n- [ ] c\n```\n- [x] d\n", (1, 1)),
     ]
@@ -213,6 +220,49 @@ def _():
     expect(parse(after_header).title == "Phone layout", parse(after_header).title)
     expect(parse("## Second level\n# Top\n").title == "Second level", "the first heading of any level")
     expect(parse("no heading here\n- [ ] a\n").title is None, "no heading gives None")
+    # a comment line inside the header is never the title
+    commented = doc("phase: review", "# branch: to be cut later", body="# Phone layout\n")
+    expect(parse(commented).title == "Phone layout", "a # comment in the header", parse(commented).title)
+    expect(parse(doc("# only a comment", "phase: review")).title is None, "a header with only a comment")
+    # closing signs go only behind a blank; a heading of signs alone keeps them
+    expect(parse("# C#\n").title == "C#", parse("# C#\n").title)
+    expect(parse("# Phone layout ## \n").title == "Phone layout", parse("# Phone layout ## \n").title)
+    expect(parse("####### seven\n# six\n").title == "six", "seven signs are no heading")
+
+
+COST_LIMIT_SECONDS = 5  # generous on purpose: the reading takes well under a second
+ONE_MIB = 1024 * 1024
+
+
+def _timed(text):
+    began = time.monotonic()
+    got = parse(text)
+    return got, time.monotonic() - began
+
+
+@test("cost: a 1 MB card full of fences or blanks is read in seconds")
+def _():
+    # (a) about 1 MiB of closed fences, each with a hidden step inside, then one step that counts
+    unit = "```sh\n- [ ] hidden\n```\n"
+    text = "# Big card\n" + unit * (ONE_MIB // len(unit)) + "- [ ] end\n"
+    got, took = _timed(text)
+    expect(took < COST_LIMIT_SECONDS, "closed fences took", round(took, 1), "seconds")
+    expect((got.title, got.left, got.ticked) == ("Big card", 1, 0), "closed fences read wrong", got)
+    # (b) thousands of openers that never close, then thousands of closed pairs with a step between each
+    pair = "```\n- [ ] hidden\n```\n- [ ] seen\n"
+    pairs = (ONE_MIB - 4000 * len("````x\n")) // len(pair)
+    text = "````x\n" * 4000 + pair * pairs + "- [ ] end\n"
+    got, took = _timed(text)
+    expect(took < COST_LIMIT_SECONDS, "openers with no closer took", round(took, 1), "seconds")
+    expect((got.left, got.ticked) == (pairs + 1, 0), "openers with no closer read wrong", got.left, "wanted", pairs + 1)
+    # (c) one heading with 200,000 blanks in the middle and text at the end; then one with closing signs
+    blanks = " " * 200000
+    got, took = _timed("# Phone" + blanks + "layout x\n")
+    expect(took < COST_LIMIT_SECONDS, "a heading with many blanks took", round(took, 1), "seconds")
+    expect(got.title == "Phone" + blanks + "layout x", "the heading read wrong", len(got.title or ""))
+    got, took = _timed("#" + blanks + "Phone" + blanks + "layout ##" + blanks + "\n")
+    expect(took < COST_LIMIT_SECONDS, "a heading with many blanks and closing signs took", round(took, 1), "seconds")
+    expect(got.title == "Phone" + blanks + "layout", "the second heading read wrong", len(got.title or ""))
 
 
 # ------------------------------------------------------------------ line and since
@@ -332,8 +382,14 @@ def _wrong(combo, stage_name, steps, line, still, card_in, linked, pull_state, j
     if finished and line == "idle" and not left and not unreadable and phase not in ("planning", "implementation") \
             and stage_name != "done":
         return "a finished pull request, idle, nothing left, and the stage is {}".format(stage_name)
-    if finished and stage_name not in ("merged", "done", "planning", "building"):
-        return "a {} pull request shows nowhere: stage {}".format(pull_state, stage_name)
+    # beside any pull request that is not open, a Planning card stays Planning and a Building card stays Building,
+    # a finished one included (the tag shows the merge); every other card input shows a finished one as Done or Merged
+    if pull_state != "open" and phase == "planning" and stage_name != "planning":
+        return "a planning card beside a {} pull request is {}".format(pull_state, stage_name)
+    if pull_state != "open" and phase == "implementation" and stage_name != "building":
+        return "an implementation card beside a {} pull request is {}".format(pull_state, stage_name)
+    if finished and phase not in ("planning", "implementation") and stage_name not in ("merged", "done"):
+        return "a {} pull request, phase {!r}, and the stage is {}, not Done or Merged".format(pull_state, phase, stage_name)
     if pull_state == "open" and stage_name != "pr_open":
         return "an open ready pull request, and the stage is {}".format(stage_name)
     if pull_state != "open" and stage_name == "pr_open":
