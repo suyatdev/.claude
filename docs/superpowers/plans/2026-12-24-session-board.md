@@ -582,7 +582,7 @@ folders.
 | `pick: a card the folder named by a change before he picked does not end the pick on its own branch` | named B by a change, picks A, folder goes to B's branch → still A |
 | `pick: if the folder had named nothing, the first branch of a card ends it` | picks A, or "No card"; folder goes to B's branch → B, and `link` is null |
 | `pick: taken back, the folder's card now counts, or else the one from before` | The folder names P → P, and `folder_said` is P; it names nothing → the one from before; it never named one → None |
-| `check link: a rename asks about a picked and a remembered link, not after "No card", and not while the folder names the card, neither then nor later` | Picked → true; remembered → true; "No card" → false; renamed while the folder names the card, then the folder leaves → false |
+| `check link: a rename asks about a picked and a remembered link, not after "No card", and not while the folder names the card, neither then nor later` | Picked → true; remembered → true; "No card" → false; renamed while the folder names the card, then the folder leaves → false. "Not while the folder names the card" is about a link he did not pick (spec, Tests, "Check link"): on a picked card a rename asks then too |
 | `check link: planning under a pick or "No card" asks, no other phase does` | `implementation`, `review` and no phase → false; the picked card itself at `planning` → false |
 | `check link: kept or chosen, the same planning card is quiet; another one or a rename asks again` | Kept with P: P → false, Q → true, P under a new session name → true; the same with "No card" |
 | `check link: kept again while the folder names nothing, the same planning card asks again` | `over` is null afterwards |
@@ -595,10 +595,10 @@ folders.
 instead of `folder_said` → "before he picked …"; ignore `over` → "the same planning card is quiet …"; one pass instead of
 four → "a weaker sign …".
 
-- [ ] **Tests only.** Red: `ModuleNotFoundError: No module named 'links'`.
-- [ ] **Code only.** Green on both Pythons.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] **Main session.** Checked, receipts, card. Commit `feat(session-board): which session and which feature`.
+- [x] **Tests only.** Red: `ModuleNotFoundError: No module named 'links'`.
+- [x] **Code only.** Green on both Pythons.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): which session and which feature`.
 
 #### Part 4C: `watch.py` (time)
 
