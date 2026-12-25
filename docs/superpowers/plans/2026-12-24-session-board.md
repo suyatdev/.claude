@@ -621,6 +621,13 @@ EXTEND, DELETE and RENAME, **not** for ATTRIB: a read could then ring its own be
 is closed and forgotten, and the next `set_paths` opens it again. A process that is already gone (`ProcessLookupError`) rings
 once and is remembered, so that the next `set_pids` does not ring again.
 
+Measured on 2026-12-25 on both Pythons: two changes ring nothing by themselves. The folder above a watched file is renamed, or
+a file is replaced after it was opened and before it was registered. So `set_paths` compares each path with the file it holds
+(device and inode); if they differ it rings the path once and opens what is there now.
+
+For part 4F: `start()` comes before `set_paths`; `on_path` and `on_exit` run on the watcher's thread, must not raise and must
+not call `start` or `stop`.
+
 | Test | Given → expected |
 |---|---|
 | `files: rewritten in place, replaced, deleted; each rings with its path` | within 1 second |
@@ -636,10 +643,10 @@ once and is remembered, so that the next `set_pids` does not ring again.
 **Break on purpose:** forget the remembered dead process → "rings once …"; keep the old file open after a replace → "rings
 again after …"; do not raise the limit → "more than 256 …".
 
-- [ ] **Tests only.** Red: `ModuleNotFoundError: No module named 'watch'`.
-- [ ] **Code only.** Green on both Pythons, and ten times in a row.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] **Main session.** Checked, receipts, card. Commit `feat(session-board): the bell on this Mac`. Then the first review of
+- [x] **Tests only.** Red: `ModuleNotFoundError: No module named 'watch'`.
+- [x] **Code only.** Green on both Pythons, and ten times in a row.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): the bell on this Mac`. Then the first review of
   Task 4 (parts A to C).
 
 #### Part 4D: `collect.py` and `github.py` (time)
