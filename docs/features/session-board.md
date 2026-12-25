@@ -1141,8 +1141,8 @@ Task 11, Claude's ranking.
   ask Mark** if a phone misses updates or a ping takes over 60 seconds.
 - [x] Task 2 — Measure the ranking call three times with 11 invented cards: all four token figures, seconds, and whether a hook
   ran, a transcript was left or a card appeared. Replace the estimates in Contract 8. **Ask Mark** if a call is over 5,000 tokens.
-- [ ] Task 3 — `stage.py`, with the steps, both forms of Idle, the second pull request and the merge count, and `order.py`,
-  tests first
+- [x] Task 3 — `stage.py`, with the steps, both forms of Idle, the second pull request and the merge count, and `order.py`,
+  tests first. Suites: `session-board/stage.test.py` and `session-board/order.test.py`, on both Pythons
 - [ ] Task 4 — `store.py`, `watch.py`, `collect.py`, with the backup read, the word `shell`, all three kinds of link (picked,
   named by the folder now, and remembered), "No card" and "Check link" with both its reasons
 - [ ] Task 5 — `server.py` and its checks
