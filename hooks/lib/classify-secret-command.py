@@ -2,7 +2,9 @@
 """Decide whether a raw Bash command surfaces credential material via a known
 secret-bearing dotfile/path, or dumps a process's full environment.
 
-Two independent checks, either one blocks (docs/features/secret-command-guard.md):
+Two checks of its own, either one blocks (docs/features/secret-command-guard.md),
+and behind them the B1 checks of secret_reads.py
+(docs/features/git-guard-folder-checks-and-secret-reads.md):
 
   1. ENV DUMP -- `os.environ` / `process.env` anywhere in the RAW command text
      (not lexed: these are Python/JS expressions inside a -c/-e string, and
@@ -65,31 +67,18 @@ v1 shipped no bypass at all, on the reasoning that the hook "only fires on two
 narrow shapes, not ordinary work"; the .env.example measurements above proved
 that false.
 
-What this does NOT decide is written down in the card's Known-gaps table and
-pinned by ALLOW assertions in the test suite: variable indirection
-(`F=~/.zshrc; cat "$F"`), a path built by expansion, a read performed inside a
-script file, a secrets file not named .env (`config/prod.env`), and the
-full-environment dumps that are not bare env/printenv (`export -p`,
-`declare -p`, `set`, `env -0`, `ps eww`), and -- the shortest route of the lot --
-an INPUT REDIRECTION, which hides the path from this check entirely because the
-lexer drops the redirection target: `cat < ~/.zshrc` lexes to argv ['cat'] and
-matches nothing. Nine rows, not eight; that one was measured on 2026-08-30 and
-is pre-existing, neither introduced nor fixed by the approval gate. The ninth
-row -- an unquoted `#` truncating the shared lexer before a path -- was found
-the same day; see task 13 of docs/features/output-secret-redaction.md.
+The ten patterns below only see the words the shared lexer puts in a segment.
+What they miss by that -- an input redirection, a variable, quoted program text,
+a wildcard, a recursive search -- secret_reads.py checks after them. What still
+gets through is listed in the two cards and pinned by assertions in the suites.
 
 One boundary matters when reading "a token in any segment matches" above.
 SEVEN of the ORIGINAL eight patterns are anchored at BOTH ends -- `(^|/)`
 before the name and `$` after -- so for those the rule is "the path is a WHOLE
 TRAILING COMPONENT of a lexed token", which is narrower than "a suffix" in one
-direction and than "any mention" in the other. Both of these allow, measured:
-
-    cat foo.zshrc                      no `/` before the name -> not a component
-    bash -c "cat ~/.zshrc | head -5"   token does not END at the name
-
-while `cat ./foo/.zshrc` and `bash -c "cat ~/.zshrc"` both block. Pre-existing
-and deliberate -- widening it would mean matching paths inside arbitrary quoted
-program text, which is a different and much noisier problem.
+direction and than "any mention" in the other: `cat foo.zshrc` allows (no `/`
+before the name). A name in the middle of quoted program text is left to
+secret_reads.py.
 
 The ORIGINAL eighth -- `Application Support/[^/]*/credentials` -- is
 deliberately an unanchored substring match, so it is WIDER: it blocks a `.bak`
@@ -108,8 +97,9 @@ Segments come from shell_segments.segments(), the same lexer git-guard and
 doc-guard use, so a chained or piped command is judged per segment rather
 than by a regex anchored to the string's start.
 
-Usage: classify-secret-command.py <raw-command-text> [session-id]
-Exit 0 = allow (silent). Exit 2 = block, APPROVABLE (one-line reason on stderr).
+Usage: classify-secret-command.py <raw-command-text> [session-id] [cwd]
+Exit 0 = allow: silent, or with a warning on stderr when the B1 checks are broken
+and were skipped. Exit 2 = block, APPROVABLE (one-line reason on stderr).
 Exit 4 = block, NEVER approvable -- a full-environment dump.
 Exit 3 = allowed by an approved SECRET_EXEMPT (reason on stderr, to be logged).
 Any other exit (missing arg, internal error) means the caller should fail
@@ -180,6 +170,25 @@ def matches_dotfile(tok):
     return None
 
 
+def filter_hint(argv, index):
+    """For a bare name that is the value of a filter leaving files out: how to write it so that it passes."""
+    before = argv[index - 1] if index else ""
+    leaving = before in ("--exclude", "--exclude-dir") or (
+        before in ("-name", "-iname") and index >= 2 and argv[index - 2] in ("-not", "!"))
+    if not leaving:
+        return ""
+    return "; to leave it out, join it to the option with = or add a * to the name"
+
+
+def new_refusal(command, cwd):
+    """(reason, warning) from the B1 checks. A broken module skips them, never the checks above."""
+    try:
+        from secret_reads import refusal
+        return refusal(command, cwd), ""
+    except Exception as exc:  # noqa: BLE001 -- any failure: import, syntax or a crash
+        return None, "the new secret read checks are broken and were skipped (%s)" % type(exc).__name__
+
+
 def exempt_reason(parsed):
     """The first non-empty SECRET_EXEMPT assignment across all segments."""
     for assigns, _argv in parsed:
@@ -194,6 +203,7 @@ def main():
         return 0
     command = sys.argv[1]
     session = sys.argv[2] if len(sys.argv) > 2 else ""
+    cwd = sys.argv[3] if len(sys.argv) > 3 else ""
 
     parsed = segments(command)
 
@@ -227,13 +237,19 @@ def main():
             ignored_note = "; %s ignored -- no recorded approval for this command" % EXEMPT_VAR
 
     for _assigns, argv in parsed:
-        for tok in argv or []:
+        for index, tok in enumerate(argv or []):
             label = matches_dotfile(tok)
             if label:
-                print("mentions %s, which can surface credential material%s"
-                      % (label, ignored_note), file=sys.stderr)
+                print("mentions %s, which can surface credential material%s%s"
+                      % (label, filter_hint(argv, index), ignored_note), file=sys.stderr)
                 return 2
 
+    refused, warning = new_refusal(command, cwd)
+    if refused:
+        print("%s%s" % (refused, ignored_note), file=sys.stderr)
+        return 2
+    if warning:
+        print(warning, file=sys.stderr)
     return 0
 
 

@@ -183,3 +183,9 @@ refuses commands that never read the file. `jq .secrets f.json`, `gh api x --jq 
 `.secrets` name and `.env/` folder were not guarded). This is consistent with `jq .env f.json`,
 which `origin/main` already refused (measured 2026-11-24 against that file's copy). Each of the five is pinned as
 a block assertion in `hooks/secret-command-guard.test.sh`.
+
+## Amendment (2026-12-25) — see ADR 0060
+
+**ADR 0060** amends this record. The guard now also checks what a command would open: redirections, variables, program
+text, wildcards, `cd`, git paths and folder searches. It reverses the "trailing component" boundary of Decision 3 for
+quoted program text, and it closes some of the gaps listed there. The other decisions stand.

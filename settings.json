@@ -8,7 +8,24 @@
       "Read(~/.secret/**)",
       "Read(//**/.env)",
       "Read(//**/.env/**)",
-      "Read(//**/.env.*)"
+      "Read(//**/.env.*)",
+      "Read(//**/.env.*/**)",
+      "Read(//**/*.env)",
+      "Read(//**/*.env/**)",
+      "Read(//**/*.env.*)",
+      "Read(//**/*.env.*/**)",
+      "Read(//**/.secret)",
+      "Read(//**/.secret/**)",
+      "Read(//**/.secrets)",
+      "Read(//**/.secrets/**)",
+      "Read(//**/.secret.*)",
+      "Read(//**/.secret.*/**)",
+      "Read(//**/.secrets.*)",
+      "Read(//**/.secrets.*/**)",
+      "Read(//**/*.secret)",
+      "Read(//**/*.secret/**)",
+      "Read(//**/*.secrets)",
+      "Read(//**/*.secrets/**)"
     ]
   },
   "env": {
