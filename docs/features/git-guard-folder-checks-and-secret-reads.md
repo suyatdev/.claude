@@ -529,21 +529,65 @@ Also open in Part A:
 
 Part B, after B1 to B3:
 - B1 reads text, with the shared lexer. **Until B3 is on, these ways to read a file such as `app.secret` get through**
-  (each put to the prototype):
+  (each put to the prototype; what was added after B1 was built is pinned by rows, mostly "still gets through B1" ones, of
+  `hooks/lib/secret_reads.test.py`, which holds more examples, unless the line says otherwise):
+  - **Everyday:** `grep -5` in Claude's shell also searches the current folder and the folders below it, hidden files
+    too, even behind a pipe: `git log --oneline | grep -5 KEY`;
+  - **Everyday:** a default that holds another variable or `$(...)`: `cat "${1:-${PWD}/.env}"`;
+  - **Everyday:** a plain `grep` (no `-r`) on a folder that the text does not make clear: `grep KEY "$PWD"`;
+  - **Everyday:** a program that opens the file by itself, a script file among them: `make show` with `include .env` in
+    the Makefile;
   - the name is handed over as text: `echo app.secret | xargs cat`, `xargs cat <<< app.secret`,
     `ls | grep app.secret | xargs cat`, `cat $(printf %s app.secret)`;
-  - the name is put together at run time: `A=.en; cat ${A}v`, `cat .e{nv,x}`;
+  - the name is put together at run time: `A=.en; cat ${A}v`;
   - it stands in a heredoc that no shell or interpreter reads, as in `cat <<E` with `$(cat app.secret)` in the body,
     or behind a `<<'X'` that is only text in quotes;
-  - the shared lexer misses the step, or it stands inside `"$(...)"` (fifth and fourth row of the table above);
+  - the shared lexer misses the step (fifth row of the table above), or a search or a wildcard stands inside
+    `"$(...)"` or backticks: `echo "$(grep -rn KEY proj)"`. A listed name written out there is refused;
   - the command takes a whole folder, or a link, and never names the file: `diff -r proj other`,
-    `git diff --no-index proj other`, `grep -d recurse KEY proj`, `find proj -type f | xargs cat`, `tar` or `cp -r` of the
+    `git diff --no-index proj other`, `find proj -type f | xargs cat`, `tar` or `cp -r` of the
     folder, a wildcard inside `zsh -c '…'`, `pushd proj; cat *`, and `cat` on an existing link to a listed file.
     `git diff <empty folder> <proj>` without `-C` does the same, silently, as today. With `-C` it keeps asking (A-R2), but
     for two forms that **ask today and pass from A1 on**, both with `<plain>` in no repository, such as a folder that only
     holds projects, and `<a>` and `<b>` plain names in it: `W=<plain>; git -C "$W" diff <a> <b>`, and
     `cd <plain>; git -C <repo> status; git diff <a> <b>`, also with the `cd` further on in the line, or with none when the
     session is in `<plain>`.
+  - (`cat .e{nv,x}` and `grep -d recurse KEY proj`, listed above until B1 was built, are refused now.)
+  - the folder is in a variable the check does not fill, or in a loop: `cat "$PWD"/*`;
+  - a `cd` that is unknown, fails, or does not run in this shell: `cd nosuch; cat *`;
+  - a wildcard or a `find` folder behind a substitution: `cat < $(pwd)/.env*`;
+  - text becomes a program elsewhere on the line: `echo 'cat app.secret' | sh`;
+  - an option or a small language opens the file: `sed 'r app.secret' notes.txt` (also awk `getline`, sqlite3
+    `readfile`, `trap`, `env -S`, `make -f -`, `vim -c`, a git alias);
+  - program text that lists the folder itself: `python3 -c` with `glob.glob('.e*')` or `os.listdir('.')`;
+  - an interpreter or a runner the check does not know: `$PY -c "..."`, `uv run -`, `tmux new '...'`;
+  - a search inside `bash -c` or `eval`: `bash -c 'grep -rn KEY proj'`;
+  - other words in front of a search: `arch -arm64 grep -rn KEY proj` (also `xcrun`, `script -q`, `exec -a`,
+    `nocorrect`, `timeout $T`);
+  - the command or an option is in a variable or a function: `GREP=grep; $GREP -rn KEY proj`;
+  - a variable that the shell changes by itself or by an unusual command: `REPLY=src; read <<< ../proj; grep -rn KEY $REPLY`
+    (also `print -v`, `set -A`, `${W::=x}`, `OLDPWD`);
+  - a search that follows links: `rg -L KEY` (also `find -L`, `grep -S`, `grep -R`);
+  - dot files switched on for `*`: `shopt -s dotglob; cat *`, `setopt globdots`;
+  - zsh patterns with `(a|b)`: `cat *.(txt|secret)`;
+  - braces with a space inside, or braces where `grep` expects its pattern: `cat {"my notes.txt",app.secret}`,
+    `grep {KEY,app.secret}`;
+  - a git wildcard path, whose `*` matches dot files: `git grep --no-index KEY -- 'proj/*'`;
+  - the line itself puts the file there first: `cp -R keys k2 && cat k2/*` (also `ln -s`);
+  - `curl` with more behind the file name: `curl -F "f=@app.secret;type=text/plain" <url>`;
+  - grep over compressed files: `zgrep -rn KEY proj`, `bzgrep`;
+  - the shared lexer drops the quotes around an operator: `sort -t '>' .env`;
+  - `rg` behind a pipe whose input is closed: `ls | rg KEY <&-`;
+  - a wildcard right behind a variable that turns out empty: `cat $X.e*`;
+  - backticks inside double quotes that hold quoted spaces themselves:
+    ``echo "`cat "z " notes.txt "a " a.py ../keys/app.secret | tr -d ";"`"``;
+  - a listed name with a space in it, in quotes (see "Contract, Part B"): `cat "my keys.secret"`;
+  - contrived spellings: `find -LX`, `-f` or `-O3` before the folder, a folder behind the first test, a search after
+    `-exec rm {} ;` written without the backslash, `stdbuf -o L grep`, `git grep --untrack`, `perl -0e`,
+    `python3 -m timeit`, `curl file://...#x`, `cat ${:-app.secret}`, `cat [a[[:alpha:]]*`, `sed {p,app.secret}`,
+    `chdir`, `cd old new`, `case` inside brackets, a `-g` next to `grep --include`.
+- An approval (`secret-gate override`) is tied to the session and the exact text of a command, not to a folder. One given
+  for `cat *` clears one run of that text in any folder.
 - A program that was already running outside the lock and reads the file for Claude: a tmux server (measured by the
   judge), Docker mounting the folder, an app driven by `osascript` or `open`.
 - A secret already copied under an ordinary name, or pasted into another file.
@@ -551,6 +595,7 @@ Part B, after B1 to B3:
   `git grep`, `git diff` and `git show <commit>` print one without naming it. The lock does not help, because git
   reads its own store. With `-C` these ask today; from A1 on they pass.
 - The shell startup files, `credentials.json` and `Application Support` credentials, except when a command names them.
+  A folder search and a wildcard do not look for these names: `cat ~/.zsh*` passes (measured with the classifier).
 - What Mark types after `!` in Claude Code: it runs outside Claude Code's sandbox, and Claude sees the output.
 - MCP servers and hooks, which run outside the lock. B2 checks what they are asked for, not what they do.
 - Code handed to another tool in a field that B2 counts as prose, such as `script` or `code`.
@@ -975,7 +1020,7 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   - Tried live 2026-12-24 on Claude Code 2.1.358 with the same rules, headless, in default and in bypass mode: of 43 reads
     with the Read tool only the 6 of ordinary files opened; without the new rules 34 did. Not tried: files under the home
     folder, `NotebookEdit`, interactive sessions.
-- [ ] B1.3 — `secret-command-guard`: redirects, variables, quoted text, wildcards, `cd`, git, recursive search. With
+- [x] B1.3 — `secret-command-guard`: redirects, variables, quoted text, wildcards, `cd`, git, recursive search. With
   the new `hooks/lib/secret_reads.py`, on the shared lexer, and `hooks/lib/secret_folder_search.py`; tests first,
   among them that a filter which names a folder, or differs in letter case, does not count as leaving the listed file
   out, and one row for each way that still gets through (Part B of "What could slip through")
@@ -1027,9 +1072,14 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     line into program text; and the message for `git grep --untracked`, which advised an exclude that does not work there.
   - 2026-12-25: the rows for these are written, red until the code follows (reads 420 passed, 9 failed; folder search 349
     passed, 8 failed). The other added rows pin gaps and behaviour that the reviewer's mutations showed untested.
-- [ ] B1.4 — Update its card, `rules/gates.md` and the hooks guide
-- [ ] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
+  - 2026-12-25: the repairs are in and all four suites pass (reads 429, folder search 357, names 565, shell 295). They were
+    checked by the main session and by comparing with 87c9933; there was no third review round. A variable directly in front
+    of a dot no longer makes a dot name, so `cat $X.e*` passes, and reads a dot file when `X` is empty.
+- [x] B1.4 — Update its card, `rules/gates.md` and the hooks guide
+- [x] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on
+  - 2026-12-25, on the repaired code: 52 of the 8,105 are newly refused against `main` (53 on 87c9933; the one that is gone
+    is `ls tests/$f.test.ts*`). Nothing `main` refuses passes, and nothing crashed. ADR 0060.
 - [ ] A1.1 — `git_folder_check.py`: the pattern and the lists of A-R2 to A-R4, tests first (sweep, made-up lines,
   written lines)
 - [ ] A1.2 — The two main-branch fixes (A-R6, A-R7) and the call in `git-guard.sh`, tests first; among them that

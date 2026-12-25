@@ -20,9 +20,9 @@ import itertools
 import os
 import re
 
-from secret_folder_search import (FILE, LEAVE, PICK, PROGRAM, TEXT, Budget, Refused, brace_words, find_words,
-                                  git_grep_words, grep_words, has_wildcard, pathspec, read_options, resolve,
-                                  search_hit, wildcard_hit, without_substitutions)
+from secret_folder_search import (FILE, GIT_GO_ON, LEAVE, PICK, PROGRAM, TEXT, Budget, Refused, brace_words,
+                                  find_words, git_grep_words, grep_words, has_wildcard, pathspec, read_options,
+                                  resolve, search_hit, wildcard_hit, without_substitutions)
 from secret_names import is_listed
 from shell_segments import ASSIGN_RE, OPS, WRAPPERS, _is_redirect, _lex, program
 
@@ -58,6 +58,8 @@ MAX_NESTED_DEFAULTS = 8
 SETTER_RE = re.compile(r"^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=")
 NAME_RE = re.compile(r"^([A-Za-z_]\w*)(?:\?.*)?$")   # `read "name?prompt"` of zsh
 REFERENCE_RE = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+ZSH_SUFFIXES = (":", "[")   # `$W:h` is a modifier and `$W[1]` a subscript in zsh; `${W}:h` is neither
+MAX_FILLED_CHARS = 4096     # a word that would grow past this is not filled in: it stays unclear
 NOT_PLAIN = frozenset("$`*?[{ \t\n")
 SHELL_CODE_RE = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
 CODE_RE = re.compile(r"^-[A-Za-z]*[ceE]$")
@@ -144,11 +146,15 @@ class Step:
         self.inputs = []   # input redirection targets
         self.here = []     # here-strings
         self.dropped = []  # other redirect targets: not read, but may hold `$(`
+        self.parens = []   # each `)` of an operator: a quoted `")"` lexes the same
         self.before = ""   # the operator in front of the step, "" for the start, `;` or a new line
         self.after = ""    # the same behind it
         self.glued = set()  # words that start with `/` behind a substitution: their folder may come from it
         self.grouped = False  # inside a `{ }` group, a function body among them
         self.open_parens = 0
+
+    def other_tokens(self):
+        return self.inputs + self.here + self.dropped + self.parens
 
 
 def _unwrap(words):
@@ -236,6 +242,7 @@ def _steps(tokens):
                     step = Step()
                     yield OPEN, None
                 elif ch == ")":
+                    step.parens.append(ch)
                     step.after = joint
                     yield STEP, step
                     yield CLOSE, None
@@ -374,43 +381,83 @@ class Variables:
             return os.environ.get(name) or found.group(0)
         return found.group(0)
 
-    def fill(self, word):
-        """The word with `$HOME` and the known variables written out; anything else stays."""
+    def fill(self, word, as_bash=False):
+        """The word with `$HOME` and the known variables written out; anything else stays. So does a name that
+        zsh would read together with what follows it, unless the word is read as bash does."""
         if self.times["HOME"] and (word == "~" or word.startswith("~/")):
             word = "$HOME" + word[1:]
-        return REFERENCE_RE.sub(self._value, word)
+
+        def value(found):
+            if not as_bash and found.group(2) and word.startswith(ZSH_SUFFIXES, found.end()):
+                return found.group(0)
+            return self._value(found)
+
+        # Counted before anything is built: a short line can ask for gigabytes.
+        size = len(word) + sum(len(value(found)) - len(found.group(0)) for found in REFERENCE_RE.finditer(word))
+        return word if size > MAX_FILLED_CHARS else REFERENCE_RE.sub(value, word)
+
+    def readings(self, word):
+        """The word as zsh and as bash fill it in, for a look-up on disk; mostly they are the same."""
+        return dict.fromkeys((self.fill(word), self.fill(word, as_bash=True)))
+
+    def forget_after(self, count):
+        """Drop what was learned since `known` held count names. A name is learned once, so the newest go."""
+        while len(self.known) > count:
+            self.known.popitem()
+
+
+def _closers(tokens):
+    """What the tokens could close: `$(` takes more `)` than `(`, a backtick an odd number of them."""
+    for token in tokens:
+        if token.count(")") > token.count("("):
+            yield ")"
+        if token.count("`") % 2:
+            yield "`"
 
 
 class OpenSubstitution:
-    """A `$(` or backtick that a word opened and no later word has closed."""
+    """A `$(` or backtick that a word opened and no later word has closed. One that no later word could close,
+    as in `grep '$('`, is quoted text and opens nothing."""
 
-    def __init__(self):
+    def __init__(self, tokens):
         self.depth, self.ticked = 0, False
+        self.ahead = collections.Counter(_closers(tokens))   # counted once, so that the line is read once
 
     def is_open(self):
         return self.depth > 0 or self.ticked
 
+    def passed(self, tokens):
+        self.ahead.subtract(_closers(tokens))
+
     def read(self, word):
+        was_open = self.is_open()
+        self.passed((word,))
         if self.depth or "$(" in word:
             self.depth = max(0, self.depth + word.count("(") - word.count(")"))
         # A word with a space was quoted: a lone backtick in it is text.
         if word.count("`") % 2 and not any(ch.isspace() for ch in word):
             self.ticked = not self.ticked
+        if not was_open:
+            if not self.ahead[")"]:
+                self.depth = 0
+            if not self.ahead["`"]:
+                self.ticked = False
 
 
 class Line:
-    def __init__(self, folder, budget, variables):
+    def __init__(self, folder, budget, variables, substitution):
         self.folder, self.budget, self.variables = folder, budget, variables
-        self.substitution = OpenSubstitution()
+        self.substitution = substitution
         self.here = []   # here-strings of the pipeline so far
 
 
 # ------------------------------------------------------------------ one file word
 
 def _check_wildcard(word, line):
-    hit = wildcard_hit(line.variables.fill(word), line.folder, line.budget)
-    if hit:
-        raise Refused("a wildcard matches a secret file (%s)" % _show(hit))
+    for reading in line.variables.readings(word):
+        hit = wildcard_hit(reading, line.folder, line.budget)
+        if hit:
+            raise Refused("a wildcard matches a secret file (%s)" % _show(hit))
 
 
 def _check_file(word, line):
@@ -640,13 +687,12 @@ def _reads_pipe(step, head, search):
 def _check_search(step, head, search, line):
     if _reads_pipe(step, head, search):
         return
-    fill = line.variables.fill
-    search = search._replace(paths=[fill(path) for path in search.paths],
-                             base=search.base if search.base is None else fill(search.base))
-    hit = search_hit(search, line.folder, line.budget)
+    paths = [reading for path in search.paths for reading in line.variables.readings(path)]
+    base = search.base if search.base is None else line.variables.fill(search.base)
+    hit = search_hit(search._replace(paths=paths, base=base), line.folder, line.budget)
     if hit:
-        raise Refused("this search would read a secret file (%s): leave it out with an exclude, or name a "
-                      "smaller folder" % _show(hit))
+        advice = GIT_GO_ON if search.git else "leave it out with an exclude, or name a smaller folder"
+        raise Refused("this search would read a secret file (%s): %s" % (_show(hit), advice))
 
 
 def _check_step(step, line):
@@ -664,6 +710,7 @@ def _check_step(step, line):
         _check_word(word, role, line, i < head and bool(ASSIGN_RE.match(word)))
         if role == FILE and i in step.glued:
             _check_file("$()" + word, line)
+    line.substitution.passed(step.other_tokens())
     if "eval" in words[:head]:
         _check_program(" ".join(words[head:]), line.budget)
     if search:
@@ -672,16 +719,26 @@ def _check_step(step, line):
     line.variables.learn(step, line.substitution.ticked)
 
 
-def _check_line(tokens, folder, budget):
+def _unlexed_closers(text, tokens):
+    """The closers the text holds and the tokens do not. The lexer can take for a comment what bash reads as
+    a quoted `#` inside `$(...)`, so one lost there may close anything."""
+    return [closer for closer in (")", "`") if text.count(closer) > sum(token.count(closer) for token in tokens)]
+
+
+def _check_line(text, tokens, folder, budget):
     events = list(_steps(tokens))
-    line = Line(folder, budget, Variables([step for event, step in events if event == STEP]))
+    steps = [step for event, step in events if event == STEP]
+    written = (token for step in steps for token in step.words + step.other_tokens())
+    closers = itertools.chain(written, _unlexed_closers(text, tokens))
+    line = Line(folder, budget, Variables(steps), OpenSubstitution(closers))
     saved = []
     for event, step in events:
         if event == OPEN:
-            saved.append((line.folder, dict(line.variables.known)))
+            saved.append((line.folder, len(line.variables.known)))
         elif event == CLOSE:
             if saved:
-                line.folder, line.variables.known = saved.pop()
+                line.folder, known_before = saved.pop()
+                line.variables.forget_after(known_before)
         else:
             _check_step(step, line)
 
@@ -697,7 +754,7 @@ def refusal(command, cwd):
         if tokens is None:  # no words to be had: read all of it as program text, look nothing up
             _check_program(text, budget)
         else:
-            _check_line(tokens, cwd or os.getcwd(), budget)
+            _check_line(text, tokens, cwd or os.getcwd(), budget)
     except Refused as refused:
         return str(refused)
     return None

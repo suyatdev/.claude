@@ -31,6 +31,7 @@ MAX_SEQUENCE_TEXT = 40    # a longer `{..}` is not a sequence
 FILE, TEXT, PROGRAM, PICK, LEAVE = "file", "text", "program", "pick", "leave"
 
 GO_ON = "name a smaller folder or add an exclude"
+GIT_GO_ON = "drop --untracked or --no-index, or name a smaller folder"   # git grep has no exclude of its own
 TOO_BIG = "too many files to check for secret names: " + GO_ON
 UNCLEAR_FOLDER = "the folder of this search is not clear from the text: " + GO_ON
 UNCLEAR_FILTER = "a filter of this search is not clear from the text: " + GO_ON + " written as a plain name"
@@ -47,7 +48,8 @@ RG_LONG = ("--regexp", "--file", "--glob", "--iglob", "--type", "--type-not", "-
            "--ignore-file", "--pre", "--pre-glob", "--context-separator", "--field-match-separator",
            "--field-context-separator", "--path-separator", "--colors", "--color", "--engine",
            "--dfa-size-limit", "--regex-size-limit", "--hostname-bin", "--hyperlink-format", "--generate")
-RG_NO_SEARCH = ("--version", "-V", "--help", "-h", "--type-list", "--files")   # none prints file text
+# These print no file text. The exception: --files next to --json, where a later --json cancels --files.
+RG_NO_SEARCH = ("--version", "-V", "--help", "-h", "--type-list", "--files")
 # Every long option of grep: it accepts any start of a name that fits only one of them.
 GREP_LONG_NAMES = GREP_LONG + (
     "--recursive", "--dereference-recursive", "--basic-regexp", "--extended-regexp", "--fixed-strings",
@@ -71,6 +73,7 @@ FIND_NEVER_READS = ("rm", "rmdir", "unlink", "chmod", "chown", "chgrp", "ls", "d
 RECURSE_WORDS = ("recurse", "--directories=recurse", "-drecurse")
 
 VAR_REF_RE = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_]\w*|\$[0-9?*#@!$-]")
+VAR_BEFORE_DOT_RE = re.compile(r"(?:%s)(?=\.)" % VAR_REF_RE.pattern)
 WILDCARD_RE = re.compile(r"[*?]|\[[^\]/]+\]")
 SEQUENCE_RE = re.compile(r"^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")
 BRACE_CHOICE_RE = re.compile(r"[{,]([^{},]*)")
@@ -173,10 +176,17 @@ def _filled_in(word, start, end, choices):
     return (word[:start] + choice + word[end:] for choice in choices)
 
 
+def _is_hidden(path):
+    return any(part.startswith(".") and part not in (".", "..") for part in path.split("/"))
+
+
+def _says_env_or_secret(path):
+    lowered = path.lower()
+    return "env" in lowered or "secret" in lowered
+
+
 def _could_be_secret(word):
-    lowered = word.lower()
-    hidden = any(part.startswith(".") and part not in (".", "..") for part in word.split("/"))
-    return hidden or "env" in lowered or "secret" in lowered
+    return _is_hidden(word) or _says_env_or_secret(word)
 
 
 def brace_words(word, budget, strict=False):
@@ -280,20 +290,22 @@ def expand(word, folder, budget):
     return found
 
 
-def _wildcard_parts(word):
-    """The path parts that hold the wildcard: what a word with an unclear folder is judged by. Spaces split
-    too, so that the `*` of a query or a sentence stands alone."""
-    outside = VAR_REF_RE.sub("", without_substitutions(word))
-    for piece in outside.split():
-        for part in piece.split("/"):
-            part = QUERY_RE.sub("", part)
-            if WILDCARD_RE.search(part):
-                yield part
+def _wildcard_paths(word):
+    """(path, its parts that hold a wildcard) for each path written in a word with an unclear folder. Spaces
+    split too, so that the `*` of a query or a sentence stands alone."""
+    # A variable in front of a dot, as in `$f.test.ts`, stands for the start of the name: no dot file.
+    named = VAR_BEFORE_DOT_RE.sub("_", without_substitutions(word))
+    for piece in VAR_REF_RE.sub("", named).split():
+        parts = [QUERY_RE.sub("", part) for part in piece.split("/")]
+        wild = [part for part in parts if WILDCARD_RE.search(part)]
+        if wild:
+            yield "/".join(parts), wild
 
 
 def wildcard_hit(word, folder, budget):
     if resolve(word, folder) is None:
-        if any(_could_be_secret(part) for part in _wildcard_parts(word)):
+        # `env` or `secret` anywhere in the path counts; a leading dot only where the wildcard is.
+        if any(_says_env_or_secret(path) or any(map(_is_hidden, wild)) for path, wild in _wildcard_paths(word)):
             raise Refused("the folder of a wildcard that could match a secret file is not clear from the "
                           "text: write the folder out")
         return None
@@ -451,11 +463,14 @@ def _rg_words(argv, at):
     options, others = read_options(argv, at + 1, RG_SHORT, RG_LONG)
     flags = {option.flag for option in options}
     roles = _search_roles(options, others, "--files" not in flags)
-    if flags.intersection(RG_NO_SEARCH):
+    cancelled = "--files" in flags and "--json" in flags   # --files then no longer counts as printing no text
+    if flags.intersection(RG_NO_SEARCH) - ({"--files"} if cancelled else set()):
         return roles, None
     reads, skips = _rg_filters(options)
     paths = [argv[i] for i in others]
-    return roles, Search(paths, _adds_current(options), reads, skips, None, pipes=True)
+    # Cancelled, the first word is a pattern and no folder: the current folder may be searched as well.
+    add_current = cancelled or _adds_current(options)
+    return roles, Search(paths, add_current, reads, skips, None, pipes=True)
 
 
 def grep_words(argv, at):
@@ -633,6 +648,15 @@ def _walk(root, typed, search, budget):
 
 
 def search_hit(search, folder, budget):
+    try:
+        return _first_hit(search, folder, budget)
+    except Refused as refused:
+        if not search.git:
+            raise
+        raise Refused(str(refused).replace(GO_ON, GIT_GO_ON)) from None
+
+
+def _first_hit(search, folder, budget):
     for root, typed in _search_roots(search, folder, budget):
         if search.shallow and not os.path.isdir(root):
             continue   # a file a plain grep names is checked by its name
