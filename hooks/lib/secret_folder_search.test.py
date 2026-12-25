@@ -325,6 +325,44 @@ REFUSED = {
         ("", "find proj \\( -type f \\) -exec cat {} +"),
         ("", "cat deep/**/app.*"),
     ),
+    "rg: a later --json cancels --files and prints file text (review round 2, O2)": (
+        ("proj", "rg --hidden --files --json ."),
+        ("proj", "rg --hidden --json --files ."),
+    ),
+    "a variable followed by `:` or `[` is not filled in (review round 2, O3)": (
+        ("clean", "W=../proj/a.py; grep -rn KEY $W:h"),
+        ("clean", 'W=../proj/a.py; grep -rn KEY "$W:h"'),
+        ("clean", "W=../proj/a.py; grep -rn KEY $W[1,-1]"),
+    ),
+    "a variable the line does not surely give (round 2 mutations)": (
+        ("clean", 'W=src; for W in <root>/proj; do :; done; grep -rn KEY "$W"'),
+        ("clean", 'W=src; unset W; grep -rn KEY "$W"'),
+        ("clean", 'W=src; printf -v W %s <root>/proj; grep -rn KEY "$W"'),
+        ("clean", 'W=src; declare W=<root>/proj; grep -rn KEY "$W"'),
+        ("clean", 'W=src; export W="$X"; grep -rn KEY "$W"'),
+        ("clean", 'W=src; W+=/../../proj; grep -rn KEY "$W"'),
+        ("clean", 'W=src; W[1]=../proj; grep -rn KEY "$W"'),
+        ("clean", 'W=src; eval "$X"; grep -rn KEY "$W"'),
+        ("clean", 'W=src; . ./x.sh; grep -rn KEY "$W"'),
+        ("clean", '(W=src); grep -rn KEY "$W"'),
+        ("clean", 'if false; then\nW=src\nfi\ngrep -rn KEY "$W"'),
+        ("clean", 'f() { true; W=<root>/clean; }; grep -rn KEY "$W"'),
+        ("clean", 'echo `true; W=src; true`; grep -rn KEY "$W"'),
+        ("clean", 'false && W=src; grep -rn KEY "$W"'),
+        ("clean", 'W=src | cat; grep -rn KEY "$W"'),
+        ("clean", 'W=src & grep -rn KEY "$W"'),
+        ("clean", 'W=src true; grep -rn KEY "$W"'),
+        ("clean", 'HOME=$X; grep -rn KEY "$HOME/clean"'),
+    ),
+    "searches the round 2 mutations showed untested": (
+        ("proj", "ls | rg KEY < /dev/null"),
+        ("proj", "ls | grep -rn KEY"),
+        ("", "find . -maxdepth 1 -name proj -exec grep -d recurse KEY {} \\;"),
+        ("repo/sub", "git grep --untracked KEY -- ':(top)proj'"),
+        ("", "/usr/bin/grep -rn --include='dee*' KEY de*"),
+        ("clean", "grep -rn KEY " + "{a,b}" * 20),
+        ("clean", 'cd "$D" && grep -n KEY proj/'),
+    ),
 }
 
 PASSED = {
@@ -450,6 +488,24 @@ PASSED = {
         ("", "egrep -rn --include='*deep*' KEY clean"),
         ("", "grep -rn 2>/dev/null proj clean"),
     ),
+    "a filled variable with a path behind it is still followed (review round 2, O3)": (
+        ("proj", 'W=<root>/clean; grep -rn KEY "$W/src"'),
+    ),
+    "pipes, variables, filters and -exec the round 2 mutations showed untested": (
+        ("proj", "(ls)| rg fix"),
+        ("proj", "ls | \nrg fix"),
+        ("proj", "ls | rg $(echo fix)"),
+        ("proj", '{ ls; }; W=<root>/clean; grep -rn KEY "$W"'),
+        ("proj", 'export W=<root>/clean; grep -rn KEY "$W"'),
+        ("proj", 'if true; then :; fi; W=<root>/clean; grep -rn KEY "$W"'),
+        ("proj", 'W=<root>/clean; git -C "$W" grep --untracked KEY'),
+        ("", "grep -d skip KEY proj"),
+        ("clean", "grep --include='*.{ts,js}' KEY notes.txt"),
+        ("proj", "grep -d recurse KEY ../clean"),
+        ("proj", "find . -type f -exec ls -la {} +"),
+        ("proj", "find . -name '*.txt' -exec rm -r {} \\; -exec cat {} \\;"),
+        ("proj", "find . -type f -exec /bin/rm {} +"),
+    ),
 }
 
 
@@ -532,6 +588,19 @@ def test_messages(refusal, search, root):
     says_how("unclear-filter refusal", "grep -rn --exclude=.env --exclude='[ab]' KEY proj", root)
     says_how("unclear-folder refusal", 'grep -rn KEY "$D"', os.path.join(root, "clean"))
 
+    # `git grep` has no exclude of its own; grep, rg and find do.
+    ran, got = ask(refusal, "git grep reason", "git grep --untracked KEY proj", root)
+    if ran:
+        text = got if isinstance(got, str) else ""
+        check("the reason for git grep says: drop --untracked or --no-index, or a smaller folder",
+              is_reason(got) and "drop --untracked or --no-index" in text and "smaller folder" in text
+              and "with an exclude" not in text, "got {!r}".format(got))
+    for command in ("grep -rn KEY proj", "rg KEY proj", "find proj -type f -exec cat {} +"):
+        ran, got = ask(refusal, command, command, root)
+        if ran:
+            check("the reason still offers an exclude: {!r}".format(command),
+                  is_reason(got) and "with an exclude" in got, "got {!r}".format(got))
+
 
 def test_names_only(refusal, search, root):
     """The search reads names and never opens a file."""
@@ -559,9 +628,11 @@ def test_names_only(refusal, search, root):
 
 TIME_LIMIT_SECONDS = 2.0
 CHILD_TIMEOUT_SECONDS = 10
+MEMORY_LIMIT_MB = 150
+MAXRSS_PER_MB = 1024 * 1024 if sys.platform == "darwin" else 1024   # bytes on macOS, KB elsewhere
 # A child process, so that an input that hangs is one red check and not a hung suite.
 CHILD = """
-import sys, time
+import resource, sys, time
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1])
 sys.path.append(sys.argv[2])
@@ -569,7 +640,7 @@ import secret_reads
 command = sys.stdin.read()
 start = time.monotonic()
 secret_reads.refusal(command, sys.argv[3])
-print(time.monotonic() - start)
+print(time.monotonic() - start, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 """
 SLOW_INPUTS = (
     ("a brace word of 50,000 commas, never closed, with a *", "cat {" + "a," * 50000 + "*"),
@@ -578,13 +649,21 @@ SLOW_INPUTS = (
      ",\"z\":{\"q\":\"*\"}}' http://x.invalid"),
     ("20,000 lines with an unclosed <<X", "\n".join("echo <<X{}".format(i) for i in range(20000))),
 )
+# Small to type, large once the check writes it out (review round 2, O4): memory counts too.
+BIG_INPUTS = (
+    ("a 5 KB value filled in 600 times in one wildcard word", "A=" + "x" * 5000 + "; cat " + "$A" * 600 + "*"),
+    ("3,000 variables in front of 3,000 (",
+     "".join("A{}=x;".format(i) for i in range(3000)) + "(" * 3000 + "ls" + ")" * 3000),
+)
 
 
 def test_time(refusal, search, root):
     """The answer comes in time. Which answer is not asserted."""
     args = [sys.executable, "-I", "-c", CHILD, MODULE_DIR, _HERE, os.path.join(root, "clean")]
-    for label, command in SLOW_INPUTS:
-        name = "answers in under 2 seconds: " + label
+    rows = [(label, command, False) for label, command in SLOW_INPUTS]
+    for label, command, weigh in rows + [(label, command, True) for label, command in BIG_INPUTS]:
+        limits = "2 seconds and {} MB".format(MEMORY_LIMIT_MB) if weigh else "2 seconds"
+        name = "answers in under {}: {}".format(limits, label)
         try:
             done = subprocess.run(args, input=command, capture_output=True, text=True,
                                   timeout=CHILD_TIMEOUT_SECONDS)
@@ -594,8 +673,10 @@ def test_time(refusal, search, root):
         if done.returncode != 0:
             check(name, False, "the child failed: " + done.stderr.strip()[-300:])
             continue
-        took = float(done.stdout)
-        check(name, took < TIME_LIMIT_SECONDS, "took {:.1f} seconds".format(took))
+        took, peak = (float(part) for part in done.stdout.split())
+        peak /= MAXRSS_PER_MB
+        check(name, took < TIME_LIMIT_SECONDS and (not weigh or peak < MEMORY_LIMIT_MB),
+              "took {:.1f} seconds, peak memory {:.0f} MB".format(took, peak))
 
 
 def test_nested_exec(refusal, search, root):

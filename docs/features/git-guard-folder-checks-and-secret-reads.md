@@ -1017,6 +1017,16 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     read; no variable is learned inside `{ }`, backticks, an `if` or a loop, or on a line with `eval` or `source`.
   - Reported by the code helper as still getting through, for the gap list (B1.4): `grep {KEY,app.secret}`;
     a search inside backticks (`` echo `grep -rn KEY proj` ``); `ls | rg KEY <&-`.
+  - 2026-12-25, reviewer round 2 (Opus xhigh, on 87c9933): it still finds ways through, so the stop rule applies and no text
+    check is added from here on. Four things that 87c9933 itself broke are repaired: a wildcard whose unclear path holds
+    `env` or `secret` in an earlier part (`"$PWD"/env/*`); `rg --files --json`; a variable followed by `:` or `[` (`$W:h`);
+    no size limit on filled-in values. The ways that were open before go on the gap list (B1.4), with test rows.
+  - 2026-12-25, second replay (a helper's numbers, on 87c9933): 53 of the 8,105 newly refused, 72 before. 2 would read a
+    listed file, 20 are harmless but refused by the rules, 1 is not intended (`ls tests/$f.test.ts*`), 30 cannot be judged.
+    Nothing that `main` refuses passes. Repaired with the rest: that one; a lone quoted `$(` that turned the rest of the
+    line into program text; and the message for `git grep --untracked`, which advised an exclude that does not work there.
+  - 2026-12-25: the rows for these are written, red until the code follows (reads 420 passed, 9 failed; folder search 349
+    passed, 8 failed). The other added rows pin gaps and behaviour that the reviewer's mutations showed untested.
 - [ ] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [ ] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on
