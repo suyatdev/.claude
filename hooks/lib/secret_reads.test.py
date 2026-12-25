@@ -52,7 +52,7 @@ FILES = (
     "keys/app.secret", "keys/notes.txt",
     "tmpl/.env.example",
     "vault/my.secrets/key",
-    "home/notes.txt", "home/keys/app.secret", "home/clean/notes.txt",
+    "home/notes.txt", "home/keys/app.secret", "home/clean/notes.txt", "home/.zshrc",
     "dots/.env", "dots/.secret",                    # nothing but dot files
 )
 
@@ -693,6 +693,13 @@ STILL_GETS_THROUGH = {
         ("proj", "ls | rg KEY <&-"),
         ("keys", "grep {KEY,app.secret}"),
         ("", "echo `grep -rn KEY proj`"),
+        ("clean", 'echo "`cat "z " notes.txt "a " a.py ../keys/app.secret | tr -d ";"`"'),
+    ),
+    "a wildcard right behind a variable that turns out empty": (
+        ("proj", "cat $X.e*"),
+    ),
+    "a wildcard looks for the names of the shared list only, not for the older ones": (
+        ("clean", "cat ~/.zsh*"),
     ),
 }
 

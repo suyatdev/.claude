@@ -1072,7 +1072,7 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     line into program text; and the message for `git grep --untracked`, which advised an exclude that does not work there.
   - 2026-12-25: the rows for these are written, red until the code follows (reads 420 passed, 9 failed; folder search 349
     passed, 8 failed). The other added rows pin gaps and behaviour that the reviewer's mutations showed untested.
-  - 2026-12-25: the repairs are in and all four suites pass (reads 429, folder search 357, names 565, shell 295). They were
+  - 2026-12-25: the repairs are in and all four suites pass (reads 429, or 432 with three more gap rows, folder search 357, names 565, shell 295). They were
     checked by the main session and by comparing with 87c9933; there was no third review round. A variable directly in front
     of a dot no longer makes a dot name, so `cat $X.e*` passes, and reads a dot file when `X` is empty.
 - [x] B1.4 — Update its card, `rules/gates.md` and the hooks guide
