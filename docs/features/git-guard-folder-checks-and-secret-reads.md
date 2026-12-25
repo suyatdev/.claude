@@ -985,6 +985,10 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     stay protected only when a command names them, also in a redirect, a variable or program text.
   - 2026-12-24: the tests are written and read against this card; red until the two modules exist (shell suite 250 passed,
     47 failed). The code comes next, in a commit of its own.
+  - 2026-12-24: the code is in and the suites pass (reads 191, folder search 157, names 565, shell 295). Not yet attacked
+    by the reviewer or replayed. Where this card left room, the code refuses: two `!` globs in one `rg` both do not
+    count; an unclear filter is refused even over a folder with no listed file; a `cd` into a folder that is not on disk
+    counts as unknown. It does not look at the target of an output redirection.
 - [ ] B1.4 — Update its card, `rules/gates.md` and the hooks guide
 - [ ] B1.5 — Replay for Part B; ADR. It amends ADR 0039 and reverses a boundary recorded there: a listed path in the
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on

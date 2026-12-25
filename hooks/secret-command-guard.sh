@@ -20,6 +20,13 @@
 # hooks/lib/classify-secret-command.py does the analysis; this wrapper only
 # reads the PreToolUse payload and reports its verdict.
 #
+# The classifier then runs the B1 checks (hooks/lib/secret_reads.py and
+# secret_folder_search.py): redirects, variables, quoted program text,
+# wildcards, `cd`, git paths and recursive searches, judged in the payload's
+# `cwd`. Card: docs/features/git-guard-folder-checks-and-secret-reads.md. When
+# those are broken the command passes on the older checks alone, and a
+# `systemMessage` says so.
+#
 # There is no permitted read shape. v1 allowed a grep -o call on the theory
 # that -o echoes only the matched substring; the caller picks the pattern, so
 # `grep -o 'export .*'` reproduced the incident verbatim. Carve-out removed
@@ -49,21 +56,19 @@
 # constrains, so it is forgeable. It states that an approval was claimed; it
 # does not prove one was given. The typed phrase is the load-bearing control.
 #
-# NOT a security boundary, and this file must not imply otherwise: the card's
-# Known-gaps table lists measured ALLOW shapes (NINE when this was written; count the rows in the card, not here), incl. variable indirection,
-# any read performed inside a script file, and -- the shortest of them -- an INPUT
-# REDIRECTION: `cat < ~/.zshrc` lexes to argv ['cat'], matches nothing, and is
-# allowed, because the lexer drops the redirection target. Note especially that "any
-# mention" means, for 7 of the 10 patterns, "the path is a WHOLE TRAILING
-# COMPONENT of a lexed token" (the Application Support pattern is an unanchored
-# substring match, and so is wider; the `.secrets` and `.env/` folder patterns are
-# anchored at the front only and match a whole component ANYWHERE in the token, so
-# a file inside such a folder blocks too):
-# `bash -c "cat ~/.zshrc"` blocks but `bash -c "cat ~/.zshrc | head -5"` does
-# not (the token no longer ends there), and `cat foo.zshrc` does not either
-# (no `/` before the name).
+# NOT a security boundary, and this file must not imply otherwise: it reads the
+# text of a command, never what the command does. A read inside a script file, a
+# name put together at run time and other shapes get through; the lists are in
+# the two cards named above, pinned by assertions in the suites (count them
+# there, not here). Note also that "any mention" means, for 7 of the 10 older
+# patterns, "the path is a WHOLE TRAILING COMPONENT of a lexed token" (the
+# Application Support pattern is an unanchored substring match, and so is wider;
+# the `.secrets` and `.env/` folder patterns are anchored at the front only and
+# match a whole component ANYWHERE in the token), so `cat foo.zshrc` does not
+# block (no `/` before the name).
 #
-# Exit 0 = allow / silent. Exit 2 = blocked, reason on stderr.
+# Exit 0 = allow: silent, or one JSON systemMessage on stdout when the new checks
+# were skipped. Exit 2 = blocked, reason on stderr.
 
 set -u
 
@@ -111,20 +116,37 @@ if isinstance(ti, dict):
 # reads $CLAUDE_CODE_SESSION_ID instead. Fall back to that here so the two agree
 # when the payload omits the field, and to the same "nosession" literal the
 # other guards use when neither is available.
-session_id=$(printf '%s' "$payload" | "$py" -c '
+#
+# The same read gets the folder Claude Code reports, which the classifier needs
+# for wildcards and searches: the session id on the first line, the folder behind
+# it (one python start instead of two, on a hook that runs before every command).
+context=$(printf '%s' "$payload" | "$py" -c '
 import json, sys
 try:
     p = json.load(sys.stdin)
 except ValueError:
     sys.exit(0)
-v = p.get("session_id")
-if isinstance(v, str):
-    sys.stdout.write(v)
+s, c = p.get("session_id"), p.get("cwd")
+sys.stdout.write("%s\n%s" % (s if isinstance(s, str) else "", c if isinstance(c, str) else ""))
 ' 2>/dev/null)
+session_id=${context%%$'\n'*}
+cwd=""
+case "$context" in
+  *$'\n'*) cwd=${context#*$'\n'} ;;
+esac
 [ -n "$session_id" ] || session_id="${CLAUDE_CODE_SESSION_ID:-nosession}"
 
-reason=$("$py" "$CLASSIFIER" "$command_line" "$session_id" 2>&1 >/dev/null)
+reason=$("$py" "$CLASSIFIER" "$command_line" "$session_id" "$cwd" 2>&1 >/dev/null)
 status=$?
+
+# A pass with something on stderr: the new checks were skipped. stderr on a pass
+# only reaches the debug log, so tell Mark in the one field he is shown. The
+# JSON text is fixed, so nothing needs escaping; the detail stays on stderr.
+if [ "$status" -eq 0 ] && [ -n "$reason" ]; then
+  printf 'secret-command-guard: %s\n' "$reason" >&2
+  printf '{"systemMessage":"secret-command-guard: the new secret read checks are broken and were skipped for this command. The older checks still ran. Run the tests in hooks/lib to find out why."}\n'
+  exit 0
+fi
 
 # Exit 3 = an approved SECRET_EXEMPT was found and its approval spent. Allow,
 # but say so on stderr so the bypass leaves a trace rather than passing silently.
