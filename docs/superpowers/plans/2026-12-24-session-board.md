@@ -15,8 +15,8 @@ last, each on its own, after the board works without them.
 `/usr/bin/jq` 1.7.1-apple; `gh` 2.96.0; launchd; Tailscale serve; one `index.html` without a build step; headless Chrome for
 the page tests.
 
-**Spec:** `docs/features/session-board.md` (blob `d34f5be8`) with
-`docs/decisions/0059-the-session-board-wakes-only-on-change-and-github-rings-an-empty-bell.md` (blob `0bc65057`). Both are
+**Spec:** `docs/features/session-board.md` (blob `ec77bac6`) with
+`docs/decisions/0059-the-session-board-wakes-only-on-change-and-github-rings-an-empty-bell.md` (blob `cc70c601`). Both are
 final. "Contract 1" to "Contract 9" below are the spec's sections. Where this plan and the spec differ, the spec wins and the
 plan is the bug.
 
@@ -209,7 +209,8 @@ Each is Claude's pick. Mark can overrule any of them before Task 3 starts.
 | | ⏸ Say OK to the workflow's pull request in the watched repo, and merge it (about 50 cents a month from then on) |
 | | Merge one pull request with the page open |
 | | ⏸ Say OK to the push and the pull request here, merge it, and say OK to the pull |
-| Task 11 | Drag a card on a phone while a ranking runs |
+| Task 11 | ⏸ Say whether you still want Claude's ranking, after using the board for a while |
+| | Drag a card on a phone while a ranking runs |
 | | ⏸ Say OK to the push and the pull request, merge it, and say OK to the pull |
 
 ## What a measurement can still change
@@ -268,8 +269,8 @@ in `panes/`. Every new pair adds one passed line; the two failures must stay exa
 
 ### Task 1: Spike — can this work at all?
 
-Throwaway code. Only the results and the scrubbed answers are kept. Spec: Tasks, Task 1; "Not verified" under "What the
-design rests on".
+Throwaway code. Only the results and the scrubbed answers are kept. Spec: Tasks, Task 1; "Settled by
+Tasks 1 and 2" under "What the design rests on".
 
 **Files:**
 - Create: `session-board/fixtures/` with the files under "Produces"
@@ -865,7 +866,9 @@ place that reads:
    (`claude agents --json` itself leaves the sessions folder alone, looked at on 2026-12-24, so a read of the list does not
    ring.)
 6. A changed status, reason or word `shell` whose file has not rung since the last list waits 5 seconds for the ring. Then
-   `health.bell.ok` turns false, until any `<digits>.json` rings. It is also false if the sessions folder cannot be watched.
+   `health.bell.ok` turns false, until the `<digits>.json` of a session that has a card rings; whether it has one is decided
+   after the read which that ring causes. A file without a card, like that of Claude's own ranking call, does not end it. It
+   is also false if the sessions folder cannot be watched.
 7. One lock guards the model. No command, file read or listener runs under it. A thread calls `tick()` in a loop; an error is
    logged by type and place, and the loop goes on after 5 seconds.
 8. An object is new if anything but `now` differs. `health.*.at` is the last good read, or the last ring. Log lines: `read`,
@@ -877,7 +880,7 @@ place that reads:
 | `bell: five rings within 0.3 seconds are one read, a ring during a read is one more` | Five in 0.2 seconds → 1 read, at 0.3; a ring while the list is being read → exactly 1 more |
 | `bell: a card file reads branch, link and card of the sessions linked to it` | The card of two of three sessions → those two folders and their card, no list |
 | `bell: a judge file reads the list and the judge files` | 1 list, 1 look into the judges folder, no session's folder |
-| `bell: a changed status without a ring raises the banner after 5 seconds, a late ring prevents it, the next ring ends it` | `health.bell.ok` is true at 4.9 seconds and false at 5; with a ring at 4 it stays true; later any `<digits>.json` makes it true |
+| `bell: a changed status without a ring raises the banner after 5 seconds, a late ring prevents it, the next ring ends it` | `health.bell.ok` is true at 4.9 seconds and false at 5; with a ring at 4 it stays true; later the `<digits>.json` of a session with a card makes it true, one without a card does not |
 | `bell: the word shell that comes or goes without a ring raises the banner` | The list says `busy` both times → false after 5 seconds, in both directions |
 | `bell: a sessions folder that cannot be watched raises the banner` | The fake watcher does not return it → `health.bell.ok` false at once |
 | `page: opening one reads everything; without a page only bells read` | One hour without a page and a bell: no read |
@@ -1402,6 +1405,10 @@ not before"; count a change at once → "after a minute"; log the error's text �
 Spec: Contract 8, with Task 2's numbers; the ranking parts of Contracts 3, 5, 6 and 9; the "Ranking" line under Tests; every
 "ranking is due" and "no ranking is due" in the scenarios of Contracts 1 to 3.
 
+- [ ] **Before anything else:** ⏸ ask Mark whether he still wants this step (his decision of 2026-12-25). In Task 2 the
+  stages came in the same sequence as in the free order, apart from the card that the focus note named; whether a ranking is
+  better was not shown. If he says no, the card records it and the
+  project ends after Task 10.
 - [ ] **Step 0:** `git switch --no-track -c feat/session-board-ranking origin/main` after a fetch, and
   `branch: feat/session-board-ranking` in the card.
 
@@ -1435,7 +1442,7 @@ answer `unused` and empties `given` and `open`; "Keep this link" and a released 
 
 | Test (`rank.test.py`) | Given → expected |
 |---|---|
-| `call: the exact arguments, only the five variables, an empty folder that is gone afterwards, 60 seconds` | A fake `claude` that records them |
+| `call: the exact arguments, only the six variables, an empty folder that is gone afterwards, 60 seconds` | A fake `claude` that records them; `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` is `1` |
 | `call: RULES is the text of the spec` | Compared with the block in the spec file |
 | `input: names, stages, titles and the note, nothing else; a card without a title has no title field` | Merged and Done cards are never among them |
 | `answer: Task 2's recorded one gives the order and all four token figures added up` | Card IDs in the answer's order; the sum is the one in the card's table "Task 2" |
@@ -1453,9 +1460,10 @@ answer `unused` and empties `given` and `open`; "Keep this link" and a released 
 | `failed: it uses up a call, keeps the order and is not tried again until one is due` | `calls` 1, `last` `failed`, no call in the next hour; a new note → one |
 | `restart: due after a drop over a newer order and after an unused answer, not after a failed call` | A new engine on the saved state |
 | `off: "ranking": false makes no call, and the page says so` | `ranking.state` is `off` |
+| `own call: its session file and its line in the list give no card, make nothing due and do not end the banner` | `health.bell.ok` false, then a ring and a list line with the call's folder → still false, same cards, no second call |
 | `no ranking is due: the scenarios of Contracts 1 and 2 that say it` | Every line of theirs that says that none is due |
 
-**Break on purpose:** pass the whole environment → "only the five variables"; accept an answer with one letter less → "cannot
+**Break on purpose:** pass the whole environment → "only the six variables"; accept an answer with one letter less → "cannot
 be used"; save `calls` only at the end → "24 a day" with a call that dies; let keep throw an answer away → "keep and release
 do not".
 

@@ -73,6 +73,8 @@ The board only shows. It cannot approve anything, answer a question or send text
     command still runs" and counts as Idle everywhere;
   - "Keep mine, remind me": his pick, "No card" too, also stays when the session plans a different feature, but the card
     then says "Check link".
+- **Mark, 2026-12-25, after the results of Tasks 1 and 2:** the project goes on, with the board first, in its free order by
+  stage. He is asked again before Claude's ranking (Task 11) is built.
 - **Claude:** everything else, such as what ends that reminder and what brings it back (Contract 2).
 
 ### What the design rests on
@@ -97,8 +99,9 @@ Measured on this Mac on 2026-12-23 and 24, read-only:
 | An empty ping crosses ntfy.sh and leaves nothing behind | 0.2 s; no stored copy with `Cache: no`; a keepalive line every 45 s |
 | One request to GitHub brings the open pull requests and the newest 100 of any state | 3 calls: 0.44 to 0.49 s and 1 point each, the same as one list alone. The watched repo has more than 100, so the newest 100 can miss an old open one |
 
-**Not verified,** and settled by Tasks 1 and 2 before anything else is built: live updates through `tailscale serve` to a real
-phone, the sign-ins of `gh` and `claude` when launchd starts them, and the real size of a ranking call.
+**Settled by Tasks 1 and 2** on 2026-12-25, with the figures under Verification: live updates through `tailscale serve` to both
+phones, the sign-ins of `gh` and `claude` when launchd starts them, and the real size of a ranking call. **Not tried yet:** the
+judge hook (Task 7), the workflow with its real trigger and secret (Task 10), and what Verification lists as not tested.
 
 ### Approaches considered
 
@@ -549,7 +552,7 @@ because it never came from them, but for one word: "Idle, a command still runs" 
 times become "at least", and live updates stop. While a page just stays open, only the backup read or some other bell reads
 the list again, so an old state can stand there for about 5 minutes; that is why "Sessions last read at 2:09 PM" is always at
 the top. When a read finds a changed status that no bell announced within 5 seconds, or the folder cannot be watched, a
-banner says "Live updates are not working" until a session file rings again.
+banner says "Live updates are not working" until the file of a session that has a card rings again.
 
 | Read | Limit | When it fails |
 |---|---|---|
@@ -771,7 +774,9 @@ jobs:
   change that a read finds is counted if no ping came since the good read before it and none comes within a minute: the
   footer says "1 change came without a ping today". A change whose ping came, but whose read failed, does not count.
 - **Until the second step ships** nothing listens, no ping counts as missed, and the footer does not mention pings.
-- **Speed, an estimate:** 10 to 20 seconds from the click on GitHub to the page. Only the job's start and the ping were measured.
+- **Speed, an estimate:** 10 to 20 seconds from the click on GitHub to the page. A stand-in took 8 seconds to the page and 10
+  until the count was right (M12): an opened draft, with the trigger `pull_request`. The real trigger, and a merge with a
+  ping, are first tried in Task 10.
 - **Weak spot:** ntfy.sh allows 250 messages a day from one address, and GitHub's runners share addresses with strangers. A
   refused ping is a warning on that run and a missed ping on the board.
 
@@ -810,8 +815,8 @@ fewer than 24 calls today, and at least 2 cards are active.
 away, the footer says "Ranking at 2:10 PM not used", and a ranking is due again. "Keep this link" changes no link, so the
 answer still counts.
 
-**The call.** Started without a shell, from an empty folder, stopped after 60 seconds, with only `HOME`, `PATH`, `USER`, `TMPDIR`
-and `CLAUDE_CODE_MAX_OUTPUT_TOKENS=2000` in its environment:
+**The call.** Started without a shell, from an empty folder, stopped after 60 seconds, with only `HOME`, `PATH`, `USER`, `TMPDIR`,
+`CLAUDE_CODE_MAX_OUTPUT_TOKENS=2000` and `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` in its environment:
 
 ```sh
 claude -p "Order these cards." --model claude-haiku-5-5 --effort low --safe-mode --tools "" \
@@ -840,25 +845,30 @@ follow as cards Claude has not ranked, by stage and name (Contract 3):
 
 The answer counts only if `is_error` is false and `result` is exactly that one object with every sent letter once. Anything
 else, a timeout or a failed exit keeps the last order, says so in the footer, uses up one of the day's calls and is not
-retried until a ranking is due again. The call has no tools, so the worst a hostile session name can do is move cards.
+retried until a ranking is due again. The call has no tools: `--tools ""` takes away the built-in ones, and the last variable
+the advisor, through which the small model could ask a bigger one. So the worst a hostile session name can do is move cards.
 
 | Flag | What the docs say | Used? |
 |---|---|---|
 | `--bare` | Skips hooks, skills, MCP and CLAUDE.md, but takes only an API key, never the plan's sign-in | No: a key on disk and a second bill |
 | `--safe-mode` | Turns off CLAUDE.md, skills, plugins, hooks and MCP; sign-in works normally | Yes |
 | `--tools ""`, `--no-session-persistence` | No built-in tools; no saved transcript | Yes |
+| `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` (a variable) | Turns the advisor tool off; its tokens would come on top, at the bigger model's price | Yes: without it, the debug file says that the advisor is on (Task 2) |
 | `--system-prompt` | Replaces the long default prompt | Yes: likely the largest saving |
 | `--setting-sources` | Chooses which settings files load; says nothing of CLAUDE.md | No: it does not replace safe mode |
 | `--json-schema` | Adds a tool the model must call, with retries | No: more tokens, and a schema cannot say "each one once" |
 
 **Billing.** Signed in with his plan, `claude -p` draws on the plan's usage limits, not on a separate bill (Claude Help Center,
 article 15036540, page dated 2026-10-30). An API key in the environment would be used and billed instead, so none is passed on.
-The docs say that such a call shows up in session lists; it gets no card here, because its folder is outside the project.
+Such a call shows up in the session list while it runs; it gets no card here, because its folder is outside the project. If its
+session file rings the bell, that costs one more read of the list. It makes no ranking due and does not end the banner of
+Contract 4.
 
-**Size: every figure is an estimate until Task 2 measures it.** At 2.5 characters a token (Claude's model page), the rules (535
-characters) and 11 cards (1,414) make 780 tokens. What Claude Code adds is unknown; 1,000 is allowed. The answer is 22, plus
-400 allowed for thinking: about **2,200 tokens a call**, or 22,000 for ten. With 20 full cards and the longest answer allowed
-it is 2,824 in and 2,000 out: **4,824 a call, and 115,776 on a day of 24 calls**, about 3 cents at list prices.
+**Size, measured in Task 2 with 11 cards** (2026-12-25, six calls; the table is under Verification): 1,335 to 1,338 tokens in,
+cached ones included, and 257 to 433 out, about nine tenths of it thinking. That is 1,593 to 1,770, or about **1,700 tokens a
+call** and 17,000 for ten, in 2.4 to 3.4 seconds. With 20 full cards, the longest focus note and the longest answer allowed,
+calculated from those calls and not measured, it is about 2,250 in and 2,000 out: **4,250 a call, and about 102,000 on a day
+of 24 calls**, about 3 cents at list prices. No call came near the 2,000, so that limit was not seen at work.
 
 ```gherkin
 Scenario Outline: A ranking that cannot be used
@@ -1023,10 +1033,10 @@ state, such as switched off, with the reason `hook_state.py` gives, or the event
   exit). A problem that a restart cannot fix exits 0, so the board stays down and `status` says why.
 - **Off switch:** `~/.claude/session-board/board.sh off` stops it, keeps it off after a reboot, takes the address down
   (`tailscale serve --http=80 off`) and removes the judges folder. `board.sh on` brings it back with its pins and links.
-- **Rollout:** Task 1 decides whether to go on. Then three steps, each its own pull request and useful without the next: the
-  board with links and pins; GitHub's bell; Claude's ranking. Until the second, pull requests are read when he opens the page
-  and by the backup read. Until the third, free places go by stage and name. The `settings.json` change needs the back-up
-  steps in ADR 0058.
+- **Rollout:** three steps, each its own pull request and useful without the next: the board with links and pins; GitHub's
+  bell; Claude's ranking, if Mark still wants it then. Until the second, pull requests are read when he opens the page and by
+  the backup read. Until the third, free places go by stage and name. The `settings.json` change needs the back-up steps in
+  ADR 0058.
 - **Rollback:** `board.sh off`; remove the workflow and its secret from the watched repo; revert the pull requests here; delete
   `~/.local/state/session-board/`. No session depends on any of it.
 
@@ -1038,7 +1048,8 @@ state, such as switched off, with the reason `hook_state.py` gives, or the event
    Tailscale and makes the topic without printing it; then `board.sh on`. If Tailscale is not signed in or a folder does not
    exist, `setup` says which, changes nothing and exits 1. A second run writes `config.json` again but keeps the topic: a new
    one would no longer match the secret on GitHub, and the pings would stop without a word.
-3. Open the address on each phone, add it to the Home Screen, and link the sessions that say "No card linked".
+3. Open the address on each phone, add it to the Home Screen, and link the sessions that say "No card linked". On the Mac
+   itself, the page is at `http://127.0.0.1:8424`.
 4. For the second step: `gh secret set BOARD_PING_TOPIC --repo <owner/name> < ~/.local/state/session-board/ping-topic`; then merge
    the workflow.
 
@@ -1099,7 +1110,7 @@ setting, `inputNeededNotifEnabled`). Links to pull requests, checks, review comm
   whose link is picked or remembered.
 - A change that no bell announces can stand wrong on an open page for about 5 minutes, until the backup read; only the "last
   read" times tell.
-- **"Idle, a command still runs" rests on an undocumented word,** `shell`, and on one live case that was measured. If Claude
+- **"Idle, a command still runs" rests on an undocumented word,** `shell`, and on two live cases that were measured. If Claude
   Code drops or renames that word, such a card says "Working" again, and no banner comes. A session that waits for a long
   test in the background looks the same as one with a forgotten command: it counts as Idle too, and is gray while the test
   runs if its work is merged and no step is left.
@@ -1107,7 +1118,10 @@ setting, `inputNeededNotifEnabled`). Links to pull requests, checks, review comm
   would have to read what Claude wrote, and it never does. A pop-up question does ring.
 - Claude Code's docs say `--bare` will become the default for `-p`. Ranking would then fail visibly and keep the last order.
 - Chrome on Android, from version 154, asks once before opening a plain HTTP address and remembers the answer for 15 days
-  after each visit (Chromium's "ask before HTTP" guide).
+  after each visit (Chromium's "ask before HTTP" guide). On 2026-12-25 his phone did not ask (M5); its Chrome version was not
+  recorded.
+- Chrome on the Mac did not open the `.ts.net` address on 2026-12-25, and the cause was not found. The Mac's own address works.
+- Ranking needs Claude's sign-in on the Mac. When that ends, the footer says that the ranking failed, and the last order stays.
 - Nothing is reachable while the Mac is asleep, off or logged out, or while a phone uses another VPN.
 
 ## Tasks
@@ -1125,7 +1139,7 @@ Task 11, Claude's ranking.
   watched repo (trigger `pull_request`, because `pull_request_target` runs only from the default branch). Record seconds to
   the page, the login header, what each browser warns, and whether `claude` and `gh` are signed in under launchd. **Stop and
   ask Mark** if a phone misses updates or a ping takes over 60 seconds.
-- [ ] Task 2 — Measure the ranking call three times with 11 invented cards: all four token figures, seconds, and whether a hook
+- [x] Task 2 — Measure the ranking call three times with 11 invented cards: all four token figures, seconds, and whether a hook
   ran, a transcript was left or a card appeared. Replace the estimates in Contract 8. **Ask Mark** if a call is over 5,000 tokens.
 - [ ] Task 3 — `stage.py`, with the steps, both forms of Idle, the second pull request and the merge count, and `order.py`,
   tests first
@@ -1143,7 +1157,8 @@ Task 11, Claude's ranking.
   the steps in its feature card. Pull request
 - [ ] Task 10 — `ping.py`; the workflow as a pull request in the watched repo; live check with a real merge and with one turn
   that makes a branch and opens its pull request
-- [ ] Task 11 — `rank.py`; live check of a ranking, a drag during one, and a day's token count
+- [ ] Task 11 — Only after Mark has said yes to it again: `rank.py`; live check of a ranking, a drag during one, and a day's
+  token count
 
 ## Verification
 
@@ -1155,7 +1170,7 @@ HTTP, and Chrome on the Mac on the loopback address. The spike and its raw answe
 
 | # | What was measured | Result | |
 |---|---|---|---|
-| M1 | 10 changes of a watched file | All 10 on each. Slowest: iPhone 1.07, Android 1.07 (0.64 in a first run), Mac 0.41. 0.3 of it is the settling time | Pass |
+| M1 | 10 changes of a watched file | All 10 on each. Slowest: iPhone 1.07, Android 1.07 (0.64 in a first run), Mac 0.41. 0.3 of it is the settling time. In a first run the iPhone missed changes 1 to 5, most likely because the page was not in front; it came back by itself and showed the other 5 | Pass, on the repeat |
 | M2 | Phones locked for 5 minutes, two changes meanwhile | Both came back untouched; the right list stood 0.1 after the new stream opened. The iPhone showed "Disconnected" for a moment | Pass |
 | M3 | Server stopped for 2 minutes with a normal stop | "Disconnected" after 0.1 (Android) and 0.9 (iPhone); back by itself 0.7 and 2.5 after the start | Pass |
 | M4 | Headers through `tailscale serve`, page load and `POST` | `Tailscale-User-Login` is there and equals the Mac's own login; `Host` is the `.ts.net` name; `Origin`, on the `POST`, is `http://` and that name; also `X-Forwarded-For` and `X-Forwarded-Host` | Pass |
@@ -1166,10 +1181,44 @@ HTTP, and Chrome on the Mac on the loopback address. The spike and its raw answe
 | M9 | A background command that outlives the turn | The field is `status` in the session's file: `shell` from the end of the turn until the command ended, while the list said `busy`. `updatedAt` and `statusUpdatedAt` change with it. Afterwards both said `idle` | Pass |
 | M10 | A pull request merged, and another closed, without a ping | Found by the backup read after 166 and 253 | Pass |
 | M11 | One empty ping from the Mac | 0.35 to the slower phone | Pass |
-| M12 | A ping from a draft pull request in the watched repo | 8 from its `createdAt` to the page, 10 until its pull request count was right | Pass |
+| M12 | A ping from an opened draft pull request in the watched repo, with the trigger `pull_request` and the topic in the file | 8 from its `createdAt` to the page, 10 until its pull request count was right. The first read of GitHub after the ping already had it; the difference is that read, 1.5 | Pass |
 
 Not tested: the Mac losing power or its network, where no goodbye reaches the page and only the 60 seconds without a
-heartbeat (Contract 9) can show it. M7, M10 and M12 were read on the Mac's page, not on a phone.
+heartbeat (Contract 9) can show it; the real workflow, with `pull_request_target`, a secret and a merge (Task 10); the judge
+hook (Task 7); a restart of the Mac. M7, M10 and M12 were read on the Mac's page, not on a phone. Not recorded: which network
+the phones were on, and the versions of their browsers.
 
 Chrome on the Mac did not open the `.ts.net` address, although `curl` on the Mac got the page there. The cause was not found.
 Both phones opened it at once.
+
+### Task 2 — the ranking call, 2026-12-25
+
+Claude Code 2.1.358, model `claude-haiku-5-5`. The command and rules of Contract 8, each call from a new empty folder, with the
+same 11 invented cards (1,354 characters) and a focus note of 26. Seconds run from the start of the program to its end. Calls
+1 to 4 ran without the variable that turns the advisor off, calls 5 and 6 with it. Calls 1 to 5 went through a wrapper of the
+terminal app, call 6 straight to the program, as the board will. Calls 4 to 6 also had `--debug-file`. The scrubbed answer of
+call 6 is `session-board/fixtures/ranking-result.json`.
+
+| Call | Input | Cache write | Cache read | Output | Sum | Seconds | Usable answer |
+|---|---|---|---|---|---|---|---|
+| 1 | 2 | 1,336 | 0 | 343 | 1,681 | 2.95 | Yes |
+| 2 | 2 | 430 | 903 | 378 | 1,713 | 3.08 | Yes |
+| 3 | 2 | 431 | 903 | 257 | 1,593 | 2.57 | Yes |
+| 4 | 2 | 432 | 903 | 433 | 1,770 | 3.41 | Yes |
+| 5 | 2 | 433 | 903 | 337 | 1,675 | 2.38 | Yes |
+| 6 | 2 | 433 | 903 | 372 | 1,710 | 3.23 | Yes |
+
+All six put the card that the focus note asks for first, then the two open pull requests. Five gave the same order; call 2
+swapped those two pull requests. **Apart from the first card, the stages came in the same sequence as in the free order of
+Contract 3.** Inside a stage the cards did not: five answers kept the order in which they were sent, where the free order
+goes by name. So the calls show what a ranking costs, not that it is better than the free order.
+
+| What was checked | Result | |
+|---|---|---|
+| At most 5,000 tokens a call | At most 1,770 | Pass |
+| A hook ran (calls 4 to 6) | None of Mark's: each debug file says "Registered 0 hooks from 7 plugins" and names no `.sh` file of `~/.claude/hooks`. Only parts built into Claude Code itself ran | Pass |
+| The advisor, a tool with which the model can ask a bigger one | Call 4: the debug file says that it is on, for `claude-opus-5-5`. Calls 5 and 6, with the variable: no mention of it. No call used it: every answer names only the small model | Pass with the variable |
+| A transcript was left | No file with the session ID of any of the six under `~/.claude/projects` | Pass |
+| The session list shows the call (calls 4 to 6, two looks each) | Yes, as `interactive` and `busy`, with its own temporary folder, which is outside every configured one | Pass |
+
+Not tested: a ranking of 20 cards, and one started by launchd with these exact flags (M6 was a smaller `claude -p` call).

@@ -43,7 +43,8 @@ costs almost no tokens. Four things pull against each other:
    so it cannot end a pick either: the card keeps his pick and asks about it, as after a rename, until he keeps it or
    chooses again. The feature card's own branch finds the pull request, but an open one on the folder's current branch that
    is not a draft goes first, because merged work is sometimes followed by a second one. The model sees names, stages, titles
-   and his focus note, has no tools, and can only return the same cards in another order. A bad answer keeps the last order.
+   and his focus note, has no tools (the built-in ones and the advisor are both switched off), and can only return the same
+   cards in another order. A bad answer keeps the last order.
    Calls have a gap, a daily limit, and need an open page. The last two groups of point 4 are never sent.
 4. **A dragged card is pinned to a place number.** Only he, or the end of its work, releases it. A drop carries the list he was
    looking at, and that list wins over whatever the board had meanwhile. An active card's session can work, go idle or need
@@ -130,7 +131,7 @@ The card has the full tables. The ones that shaped the decision:
   a feature card then counts as active again, because nothing else finds its pull request.
 - **A pick can outlive the work too.** While it holds, a feature that is being planned shows only as "Check link", and not
   even that where the folder cannot name it, as in the main checkout.
-- **One undocumented word tells Idle from Working when a command still runs.** It was measured in one live case. A forgotten
+- **One undocumented word tells Idle from Working when a command still runs.** It was measured in two live cases. A forgotten
   command and a long test look the same, and both count as Idle. If Claude Code drops the word, both say "Working" again, and
   no banner comes.
 - **Four outside things can break it:** the undocumented files, the session list command, Tailscale and ntfy.sh. A failing
@@ -139,12 +140,16 @@ The card has the full tables. The ones that shaped the decision:
   stop a Claude session.
 - **The workflow uses `pull_request_target`,** which GitHub runs even when a pull request has a conflict. That trigger is safe
   only while the job checks out nothing. Nobody should ever add a checkout step to it.
-- **It costs** one Actions minute per pull request event and, by estimate, 2,200 tokens per ranking and at most about 116,000 a
-  day. Task 2 of the card replaces both estimates with measurements. The backup read costs no tokens, and at most 12 of
-  GitHub's 5,000 points an hour.
+- **It costs** one Actions minute per pull request event and about 1,700 tokens per ranking of 11 cards, measured on
+  2026-12-25. The most a day can take is about 102,000, calculated for 24 calls with 20 cards each. The backup read costs no
+  tokens, and at most 12 of GitHub's 5,000 points an hour.
 - **It is no wall against programs on the same Mac.** Anything running as Mark can read what the board reads.
-- **Still unproven:** live updates through `tailscale serve` to a real phone, the sign-ins under launchd, and the ranking
-  numbers. Tasks 1 and 2 test these first and can end the project. After them it ships in three steps, each useful alone:
-  the board with links and pins, GitHub's bell, Claude's ranking.
+- **Tested before anything was built,** on 2026-12-25: live updates through `tailscale serve` to both phones, the sign-ins under
+  launchd, and the ranking numbers. The figures are in the card, under Verification. **Still unproven,** among
+  others: the judge hook, the workflow with its real trigger and secret, the Mac losing power or its network while a page is
+  open, and a ranking of 20 cards or one started by launchd with these exact flags.
+- **It ships in three steps,** each useful alone: the board with links and pins, GitHub's bell, Claude's ranking. In the six
+  measured calls the stages came in the same sequence as in the free order, apart from the card that the focus note named.
+  They show what a ranking costs, not that it is better, so Mark is asked again before the third step is built.
 - **Look at this again** if Claude Code documents a way to be told about state changes, if pings are often refused, or when
   `--bare`, which cannot use his plan's sign-in, becomes the default for `claude -p`, as its docs announce.
