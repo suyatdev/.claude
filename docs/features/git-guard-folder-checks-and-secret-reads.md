@@ -1,12 +1,12 @@
 ---
 phase: implementation
 model_tier: low
-branch: feature/secret-names-and-command-check
+branch: feature/git-folder-lookups
 ---
 
 # git-guard judges the folder a command points at, and secret files cannot be read in any folder
 
-Planned 2026-12-21 at Mark's request. **Part B1 is built (2026-12-25) and not merged; nothing else here is built.** For
+Planned 2026-12-21 at Mark's request. **Part B1 is built and merged (2026-12-25, #136); nothing else here is built.** Mark typed `gate confirmed` for part A1 on 2026-12-26. For
 the other parts no hook, switch or setting changes until Mark types `gate confirmed`. Each part below ships as its own pull request, in the order B1, A1, B2, B3.
 
 - **Part A (git):** approved by Mark 2026-12-21. This card builds step A1 in the small version he chose on 2026-12-22:
@@ -1006,7 +1006,7 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
 
 | Part | Branch | Pull request |
 |---|---|---|
-| B1 | `feature/secret-names-and-command-check` | |
+| B1 | `feature/secret-names-and-command-check` | #136, merged 2026-12-25 |
 | A1 | `feature/git-folder-lookups` | |
 | B2 | `feature/secret-path-check` | |
 | B3 | `feature/secret-read-lock` | |
