@@ -1111,6 +1111,15 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     of 4,258 in session logs touched in the last 14 days. This changes A-R4, so Mark decides.
 - [ ] A1.2 — The two main-branch fixes (A-R6, A-R7) and the call in `git-guard.sh`, tests first; among them that
   `cd <link>/.. && git commit` is refused, and that every listed gap keeps today's answer
+  - 2026-12-26, tests written, red until the code follows: `git-guard.test.sh`, which now also runs the new
+    `git-guard-folders.test.py`, 663 passed and 222 failed; the module's written rows 2453 and 24. Against a trial version
+    outside the repository: 885 and 2477 passed, none failed.
+  - 49 older assertions fitted today's answers and not this card. 36 look-ups that will pass got another probe line; 12
+    expect a refusal now, with new rows for what they also proved about quiet mode; one limit went from 14 to 16 s,
+    because this check's 10 s now come before quiet mode's 3 s.
+  - How the tests read the card where it is silent or says two things: a forced push is refused with `-C "$W"` and
+    `-C .` too (A-R7, not the gap table's "asks"); quiet mode does not silence the question that the check is broken;
+    `cd <main> && git push --force-with-lease` is refused, because the guard runs again there, while the `-C` form asks.
 - [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
   among it that Claude writes the folder variable in quotes: `git -C "$W"`
 - [ ] A1.4 — Merge, then a few clean days: Mark reviews what passed and what asked

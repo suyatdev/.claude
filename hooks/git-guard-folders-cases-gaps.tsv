@@ -1,0 +1,136 @@
+# git-guard-folders-cases-gaps.tsv -- "What could slip through", Part A: what stays open, pinned as it is.
+# Same columns as git-guard-folders-cases-fixes.tsv. A row here that starts to fail means an answer moved:
+# that is a change of the card, not a row to edit in passing.
+# Card: docs/features/git-guard-folder-checks-and-secret-reads.md.
+@session feat
+
+# --- row 1: the folder is given in another way than by one written-out cd at the very start ----------
+silent	gap 1: a second cd	cd <main> && cd . && git commit -m x
+silent	gap 1: a cd behind another step	true && cd <main> && git commit -m x
+silent	gap 1: brackets	(cd <main> && git commit -m x)
+silent	gap 1: braces	{ cd <main> && git commit -m x; }
+silent	gap 1: an if	if cd <main>; then git commit -m x; fi
+silent	gap 1: cd -P	cd -P <main> && git commit -m x
+silent	gap 1: cd --	cd -- <main> && git commit -m x
+silent	gap 1: cd >/dev/null	cd <main> >/dev/null && git commit -m x
+silent	gap 1: a comment next to it	cd <main> # go<newline>git commit -m x
+silent	gap 1: pushd	pushd <main> && git commit -m x
+silent	gap 1: chdir	chdir <main> && git commit -m x
+silent	gap 1: a relative path	cd ../main && git commit -m x
+silent	gap 1: a variable	W=<main>; cd "$W" && git commit -m x
+silent	gap 1: a variable right after cd	cd $W && git commit -m x
+silent	gap 1: $(...)	cd $(echo <main>) && git commit -m x
+silent	gap 1: a path with a backslash	cd <spaced> && git commit -m x
+silent	gap 1: an accented letter outside quotes	cd <accented> && git commit -m x
+silent	gap 1: an apostrophe in double quotes	cd "<apos>" && git commit -m x
+silent	gap 1: HOME=other; cd ~/	HOME=<tmp>/home; cd ~/m && git commit -m x
+silent	gap 1: GIT_DIR=	GIT_DIR=<main>/.git git commit -m x
+
+# --- row 2: git stands behind another word, also with -C --------------------------------------------
+silent	gap 2: if	if git -C <main> commit -m x; then echo ok; fi
+silent	gap 2: while	while git -C <main> commit -m x; do break; done
+silent	gap 2: !	! git -C <main> commit -m x
+silent	gap 2: do in a loop	for F in <main>; do git -C $F commit -m x; done
+silent	gap 2: env	env git -C <main> commit -m x
+silent	gap 2: timeout	timeout 5 git -C <main> commit -m x
+silent	gap 2: time -p	time -p git -C <main> commit -m x
+silent	gap 2: command -p	command -p git -C <main> commit -m x
+silent	gap 2: noglob	noglob git -C <main> commit -m x
+silent	gap 2: exec -a	exec -a g git -C <main> commit -m x
+silent	gap 2: nice	nice git -C <main> commit -m x
+silent	gap 2: caffeinate	caffeinate git -C <main> commit -m x
+silent	gap 2: xargs	echo x | xargs git -C <main> commit -m
+silent	gap 2: find -exec	find . -maxdepth 0 -exec git -C <main> commit -m x ;
+silent	gap 2: bash -c	bash -c 'git -C <main> commit -m x'
+silent	gap 2: eval	eval 'git -C <main> commit -m x'
+silent	gap 2: trap	trap 'git -C <main> commit -m x' EXIT
+silent	gap 2: env behind a cd	cd <main> && env git commit -m x
+silent	gap 2: bash -c behind a cd	cd <main> && bash -c 'git commit -m x'
+
+# --- row 3: git or its command is not in the text ---------------------------------------------------
+silent	gap 3: $G	G=git; $G -C <main> commit -m x
+silent	gap 3: $(echo git)	cd <main> && $(echo git) commit -m x
+silent	gap 3: a wildcard for git	cd <main> && /usr/bin/gi? commit -m x
+silent	gap 3: git-commit	cd <main> && git-commit -m x
+silent	gap 3: git $S	S=commit; cd <main> && git $S -m x
+silent	gap 3: braces	cd <main> && git {commit,-mx}
+silent	gap 3: git $C <main> commit	C=-C; git $C <main> commit -m x
+silent	gap 3: git push $F	F=--force; git push $F origin HEAD
+ask	gap 3: the text shows git and -C	S=commit; git -C <main> $S -m x
+
+# --- row 4: the command stands inside "$(...)" or backticks, also with -C ---------------------------
+silent	gap 4: "$(...)"	echo "$(git -C <main> commit -m x)"
+silent	gap 4: backticks	echo `git -C <main> commit -m x`
+silent	gap 4: "$(...)" behind a cd	cd <main> && echo "$(git commit -m x)"
+silent	gap 4: a forced push in "$(...)"	echo "$(git -C <feat> push --force origin HEAD)"
+
+# --- row 5: the shared lexer misses it, also with -C ------------------------------------------------
+silent	gap 5: after a comment that ends in a backslash	echo a # note \<newline>git -C <main> commit -m x
+silent	gap 5: after a line that ends in two backslashes	echo a\\<newline>git -C <main> commit -m x
+silent	gap 5: after $'\''	echo $'\'' ; git -C <main> commit -m x #'
+silent	gap 5: a redirection starts the line	echo hi<newline>>/dev/null git -C <main> commit -m x
+silent	gap 5: the same behind a cd	cd <main> && echo hi<newline>>/dev/null git commit -m x
+
+# --- row 6: another command moves main: silent, asks when a step has -C ------------------------------
+silent	gap 6: merge	cd <main> && git merge feat/x
+silent	gap 6: cherry-pick	cd <main> && git cherry-pick abc1234
+silent	gap 6: revert	cd <main> && git revert HEAD
+silent	gap 6: rebase	cd <main> && git rebase feat/x
+silent	gap 6: pull	cd <main> && git pull
+silent	gap 6: push HEAD:main	git push origin HEAD:main
+silent	gap 6: push --mirror	git push --mirror origin
+silent	gap 6: switch main, then commit	git switch main && git commit -m x
+silent	gap 6: update-ref	git update-ref refs/heads/main HEAD
+silent	gap 6: an alias	cd <main> && git ci -m x
+silent	gap 6: a write into the git folder	echo 'ref: refs/heads/main' > "$D/HEAD"
+ask	gap 6: merge with -C	git -C <main> merge feat/x
+ask	gap 6: cherry-pick with -C	git -C <main> cherry-pick abc1234
+ask	gap 6: revert with -C	git -C <main> revert HEAD
+ask	gap 6: rebase with -C	git -C <main> rebase feat/x
+ask	gap 6: pull with -C	git -C <main> pull
+ask	gap 6: push HEAD:main with -C	git -C <feat> push origin HEAD:main
+ask	gap 6: push --mirror with -C	git -C <feat> push --mirror origin
+ask	gap 6: switch main, then commit, with -C	git -C <feat> switch main && git -C <feat> commit -m x
+ask	gap 6: update-ref with -C	git -C <feat> update-ref refs/heads/main HEAD
+ask	gap 6: an alias with -C	git -C <main> ci -m x
+
+# --- row 7: a forced push with joined or shortened options: silent, asks with -C ---------------------
+silent	gap 7: -fq	git push -fq origin HEAD
+silent	gap 7: --forc	git push --forc origin HEAD
+silent	gap 7: -fq behind a cd	cd <main> && git push -fq origin HEAD
+ask	gap 7: -fq with -C	git -C <feat> push -fq origin HEAD
+ask	gap 7: --forc with -C	git -C <feat> push --forc origin HEAD
+
+# --- row 8: -C with a variable or a relative path, or twice; --git-dir; another option --------------
+ask	gap 8: a variable	W=<main>; git -C "$W" commit -m x
+ask	gap 8: a relative path	git -C ../main commit -m x
+ask	gap 8: twice	git -C <feat> -C <main> commit -m x
+ask	gap 8: twice, the second relative	git -C <tmp> -C main commit -m x
+ask	gap 8: --git-dir	git --git-dir=<main>/.git commit -m x
+ask	gap 8: -c in front	git -c a.b=c push --force origin HEAD
+ask	gap 8: -c behind -C	git -C <main> -c a.b=c commit -m x
+ask	gap 8: -c in front of -C	git -c a.b=c -C <main> commit -m x
+refused	gap 8: --no-pager gets the refusal	git --no-pager push --force origin HEAD
+refused	gap 8: --no-pager and -C on main	git --no-pager -C <main> commit -m x
+
+# --- also open: a repository's own settings or hooks, a mirror --------------------------------------
+silent	also open: a setting that runs a program	git -C <hooked> status
+silent	also open: fetch in a mirror moves local branches	git -C <mirror> fetch
+
+# --- also open: a look-up behind do in a loop --------------------------------------------------------
+silent	also open: do in a loop	for O in --output=f; do git -C <feat> diff $O; done
+
+# --- also open: a commit made by a script or by text that is not shell -------------------------------
+silent	also open: a script file	sh ./commit.sh
+silent	also open: a script file behind a cd	cd <main> && bash ./commit.sh
+silent	also open: Python	python3 -c 'import os; os.system("git -C <main> commit -m x")'
+silent	also open: Node	node -e 'require("child_process").execSync("git -C <main> push --force")'
+
+# --- also open: without -C, what is added on the same line; with -C such lines ask ------------------
+silent	also open: add and commit on one line	git add a.js && git commit -m x
+silent	also open: a path named after --	git commit -m x -- a.js
+ask	also open: add and commit with -C	git -C <feat> add a.js && git -C <feat> commit -m x
+ask	also open: a path named after -- with -C	git -C <feat> commit -m x -- a.js
+
+# --- also open: a commit with no cd is judged in the folder the hook is run in ----------------------
+silent	also open: no cd on the line, the session on a feature branch	git commit -m x

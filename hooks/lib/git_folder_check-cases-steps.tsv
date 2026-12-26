@@ -125,6 +125,9 @@ ask	A-R2 diff, two names, folder in no repository	git -C <tmp> diff m o
 ask	A-R2 diff, two names, folder not starting with / or ~/	git -C . diff a.js sub/b.js
 ask	A-R2 diff, two names, folder not starting with / or ~/	git -C sub diff b.js c.js
 ask	A-R2 diff, two names, folder not starting with / or ~/	git -C docs diff a b
+# a quoted ~ is not expanded by the shell, so git gets a relative folder (~/feat is a repository here)
+ask	A-R2 diff, two names, a quoted ~ does not start with ~/	git -C '~/feat' diff HEAD~1 HEAD
+ask	A-R2 diff, two names, a quoted ~ does not start with ~/	git -C "~/feat" diff HEAD~1 HEAD
 
 pass	A-R2 diff, folder rule leaves these	git -C <plain> diff m
 pass	A-R2 diff, folder rule leaves these	git -C <plain> diff --stat

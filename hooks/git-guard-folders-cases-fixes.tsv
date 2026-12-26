@@ -1,0 +1,144 @@
+# git-guard-folders-cases-fixes.tsv -- what git-guard.sh answers once it calls the folder check: A-R6, A-R7.
+# Card: docs/features/git-guard-folder-checks-and-secret-reads.md. Read by hooks/git-guard-folders.test.py.
+#
+# want <TAB> rule <TAB> line            @session <name> : the folder of the session, for the rows below it
+#   refused : exit 2 with a reason, with quiet off AND on
+#   ask     : today's `-C` question (quiet off)
+#   silent  : exit 0 and nothing printed (quiet off)
+# <name> in a line is one of the folders of hooks/lib/git_guard_folders_rig.py; <newline> is a line break.
+@session feat
+
+# --- the table "today / new" -----------------------------------------------------------------------
+refused	today/new: cd to main, then commit	cd <main> && git commit -m x
+refused	today/new: -C on main	git -C <main> commit -m x
+refused	today/new: -C forced push	git -C <feat> push --force origin HEAD
+refused	today/new: +HEAD	git push origin +HEAD
+refused	today/new: lease beside --force	git push --force-with-lease --force origin HEAD
+refused	today/new: cd || exit, then commit	cd <main> || exit 1; git commit -m x
+refused	today/new: blocks already	cd <main> && git push --force
+
+# --- scenario "main and force pushes are refused" --------------------------------------------------
+refused	scenario: quoted cd, new line	cd "<main>"<newline>git commit -m x
+refused	scenario: .. behind a link, from the text	cd <link>/.. && git commit -m x
+refused	scenario: git by its path	cd <main> && /usr/bin/git commit -m x
+refused	scenario: detached HEAD	cd <detached> && git commit -m x
+refused	scenario: -C commit, cd behind it	git -C <main> commit -m x; cd <feat>
+refused	scenario: a commit inside $(( ))	echo $((echo hi); git -C <main> commit -qam x; (echo x))
+
+# --- A-R6: the opening cd --------------------------------------------------------------------------
+refused	A-R6 ;	cd <main>; git commit -m x
+refused	A-R6 ||	cd <main> || git commit -m x
+refused	A-R6 new line	cd <main><newline>git commit -m x
+refused	A-R6 no space before &&	cd <main>&&git commit -m x
+refused	A-R6 single quotes	cd '<main>' && git commit -m x
+refused	A-R6 ~/	cd ~/m && git commit -m x
+refused	A-R6 quoted name with a space	cd "<my repo>" && git commit -m x
+refused	A-R6 quoted accented name	cd "<accented>" && git commit -m x
+refused	A-R6 the folder is a link to main	cd <lmain> && git commit -m x
+refused	A-R6 a folder below the top	cd <main>/sub && git commit -m x
+refused	A-R6 git later on the line	cd <main> && git add a.js && git commit -m x -- a.js
+refused	A-R6 wrapper	cd <main> && rtk git commit -m x
+refused	A-R6 output joined	cd <main> && git commit -m x 2>&1 | tail -1
+refused	A-R6 the guard's detached rule, rebase of main	cd <rebmain> && git commit -m x
+refused	A-R6 nothing staged	cd <empty> && git commit -m x
+refused	A-R6 a lease push on main	cd <main> && git push --force-with-lease origin HEAD
+refused	A-R6 a lease push on a detached HEAD	cd <detached> && git push --force-with-lease origin HEAD
+refused	A-R6 docs/ but not .md	cd <docsh> && git commit -m x
+refused	A-R6 a ledger beside source	cd <ledgermix> && git commit -m x
+refused	A-R6 the rest switches away first, on main	cd <main> && git switch -c feat/y && git commit -m x
+refused	A-R6 and a -C commit behind it	cd <feat> && git commit -m x; git -C <main> commit -m y
+
+silent	A-R6 documentation only	cd <docs> && git commit -m x
+silent	A-R6 the judge ledgers only	cd <ledger> && git commit -m x
+silent	A-R6 paths after -- are read	cd <empty> && git commit -m x -- docs/a.md
+silent	A-R6 rebase of a feature branch	cd <rebfeat> && git commit -m x
+silent	A-R6 a merge on a detached HEAD	cd <merging> && git commit -m x
+silent	A-R6 a feature branch	cd <feat> && git commit -m x
+silent	A-R6 a feature branch below ~	cd ~/feat && git commit -m x
+silent	A-R6 .. behind a link, from the text	cd <rlink>/.. && git commit -m x
+silent	A-R6 an empty folder in no repository	cd <plain> && git init -q . && git commit -q --allow-empty -m x
+silent	A-R6 a folder that does not exist	cd <missing> && git commit -m x
+silent	A-R6 a folder that does not exist, ;	cd <missing>; git commit -m x
+silent	A-R6 a relative folder is not followed	cd ../main && git commit -m x
+silent	A-R6 & is not one of the four	cd <main> & git commit -m x
+silent	A-R6 | is not one of the four	cd <main> | git commit -m x
+silent	A-R6 a second cd	cd <feat> && cd <main> && git commit -m x
+silent	A-R6 a second cd behind the commit	cd <main> && git commit -m x; cd <feat>
+silent	A-R6 pushd	cd <main> && pushd . && git commit -m x
+silent	A-R6 popd	cd <main> && popd && git commit -m x
+silent	A-R6 chdir	cd <main> && chdir . && git commit -m x
+silent	A-R6 nothing that main refuses	cd <main> && git log -1
+
+ask	A-R6 a -C step behind the cd is judged in its own folder	cd <main> && git -C <feat> commit -m x
+
+# --- A-R7: -C --------------------------------------------------------------------------------------
+refused	A-R7 double quotes	git -C "<main>" commit -m x
+refused	A-R7 single quotes	git -C '<main>' commit -m x
+refused	A-R7 ~/	git -C ~/m commit -m x
+refused	A-R7 a folder below the top	git -C <main>/sub commit -m x
+refused	A-R7 the folder is a link to main	git -C <lmain> commit -m x
+refused	A-R7 .. behind a link, the folder git uses	git -C <rlink>/.. commit -m x
+refused	A-R7 --no-pager in front	git --no-pager -C <main> commit -m x
+refused	A-R7 git by its path	/usr/bin/git -C <main> commit -m x
+refused	A-R7 wrapper	rtk git -C <main> commit -m x
+refused	A-R7 time	time git -C <main> commit -m x
+refused	A-R7 behind a cd	cd <feat> && git -C <main> commit -m x
+refused	A-R7 the second -C step	git -C <feat> commit -m x && git -C <main> commit -m y
+refused	A-R7 add, then commit	git -C <main> add a.js && git -C <main> commit -m x -- a.js
+refused	A-R7 a new line before it	git -C <feat> status<newline>git -C <main> commit -m x
+refused	A-R7 output joined	git -C <main> commit -m x 2>&1 | tail -1
+refused	A-R7 a heredoc that only writes it	cat > <tmp>/x <<E<newline>git -C <main> commit -m x<newline>E
+refused	A-R7 nothing staged	git -C <empty> commit -m x
+refused	A-R7 detached HEAD	git -C <detached> commit -m x
+refused	A-R7 rebase of main	git -C <rebmain> commit -m x
+refused	A-R7 docs/ but not .md	git -C <docsh> commit -m x
+refused	A-R7 a ledger beside source	git -C <ledgermix> commit -m x
+
+ask	A-R7 a documentation commit still asks	git -C <docs> commit -m x
+ask	A-R7 a ledger commit still asks	git -C <ledger> commit -m x
+ask	A-R7 paths after -- are read	git -C <empty> commit -m x -- docs/a.md
+ask	A-R7 rebase of a feature branch	git -C <rebfeat> commit -m x
+ask	A-R7 a merge on a detached HEAD	git -C <merging> commit -m x
+ask	A-R7 a feature branch	git -C <feat> commit -m x
+ask	A-R7 .. behind a link, the folder git uses	git -C <link>/.. commit -m x
+ask	A-R7 a folder that does not exist	git -C <missing> commit -m x
+ask	A-R7 a folder in no repository	git -C <plain> commit -m x
+ask	A-R7 a relative folder keeps today's question	git -C ../main commit -m x
+ask	A-R7 a variable keeps today's question	W=<main>; git -C "$W" commit -m x
+
+# --- A-R7: forced pushes, on every branch ----------------------------------------------------------
+refused	A-R7 --force, -C	git -C <feat> push --force origin HEAD
+refused	A-R7 -f, -C	git -C <feat> push -f origin HEAD
+refused	A-R7 +HEAD, -C	git -C <feat> push origin +HEAD
+refused	A-R7 +ref:ref, -C	git -C <feat> push origin +refs/heads/feat/x:refs/heads/feat/x
+refused	A-R7 lease, then --force, -C	git -C <feat> push --force-with-lease --force origin HEAD
+refused	A-R7 --force, then lease=ref, -C	git -C <feat> push --force --force-with-lease=feat/x origin HEAD
+refused	A-R7 lease, then -f, -C	git -C <feat> push --force-with-lease -f origin HEAD
+refused	A-R7 lease, then +HEAD, -C	git -C <feat> push --force-with-lease origin +HEAD
+refused	A-R7 --force on main, -C	git -C <main> push --force origin HEAD
+refused	A-R7 --force, the folder does not exist	git -C <missing> push --force origin HEAD
+refused	A-R7 --force, a variable folder	git -C "$W" push --force origin HEAD
+refused	A-R7 +HEAD, a relative folder	git -C . push origin +HEAD
+refused	A-R7 --force, --no-pager in front	git --no-pager -C <feat> push --force origin HEAD
+refused	A-R7 --force without -C	git push --force origin HEAD
+refused	A-R7 -f without -C	git push -f origin HEAD
+refused	A-R7 +HEAD without -C	git push origin +HEAD
+refused	A-R7 +HEAD:main without -C	git push origin +HEAD:main
+refused	A-R7 lease beside --force without -C	git push --force --force-with-lease origin HEAD
+refused	A-R7 +HEAD behind another step	git add a.js && git push origin +HEAD
+refused	A-R7 +HEAD behind a cd	cd <feat> && git push origin +HEAD
+refused	A-R7 lease beside --force behind a cd	cd <feat> && git push --force-with-lease --force origin HEAD
+
+ask	A-R7 a lease alone, -C	git -C <feat> push --force-with-lease origin HEAD
+ask	A-R7 a lease alone on main, -C	git -C <main> push --force-with-lease origin HEAD
+ask	A-R7 a plain push on main, -C	git -C <main> push origin HEAD
+silent	A-R7 a lease alone, no -C	git push --force-with-lease origin HEAD
+silent	A-R7 a plain push	git push origin HEAD
+
+# --- the session's own folder is on main ------------------------------------------------------------
+@session main
+refused	a session on main gains no silent commit	cd <feat> && git commit -m x
+refused	a session on main, -C on main	git -C <main> commit -m x
+refused	a session on main, no cd	git commit -m x
+refused	a session on main, a folder in no repository	cd <plain> && git init -q . && git commit -q --allow-empty -m x
+ask	a session on main, -C on a feature branch	git -C <feat> commit -m x

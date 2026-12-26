@@ -7,7 +7,8 @@ Card: docs/features/git-guard-folder-checks-and-secret-reads.md, A-R1 to A-R4, "
 
 Four parts: the written rows (git_folder_check-cases-*.tsv), the table of A-R2 written out here,
 main() as a child process, and a small fixed-seed slice of the real-git tests (git_folder_check_live.py,
-which also runs them at full size by hand). The two refusals (A-R6, A-R7) are tested with task A1.2.
+which also runs them at full size by hand). The two refusals (A-R6, A-R7) are rows of their own,
+git_folder_check-cases-refusals.tsv, run through main().
 
 GIT_FOLDER_CHECK_UNDER_TEST=<path> loads another module (to run stand-ins and mutants against the tests).
 --written-only and --live-only run one half, --list also names every row that holds. None of these
@@ -22,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
 MARKER_SELF = os.path.abspath(__file__)
@@ -36,6 +38,7 @@ import git_folder_check_rig as rigs  # noqa: E402
 DEFAULT_MODULE = os.path.join(_HERE, "git_folder_check.py")
 MODULE_PATH = os.path.abspath(os.environ.get("GIT_FOLDER_CHECK_UNDER_TEST") or DEFAULT_MODULE)
 CASE_FILES = ["git_folder_check-cases-{}.tsv".format(name) for name in ("card", "pattern", "steps", "words")]
+REFUSAL_FILE = "git_folder_check-cases-refusals.tsv"
 STAND_IN = re.compile(r"<(feat|main|plain|other|missing|tmp|newline|tab|cr|nbsp)>")
 LIVE_LINES = 1200
 LIVE_SEED = 1
@@ -218,6 +221,53 @@ def check_child_process(rig, fill):
         check(got.stdout.strip() != b"pass", "[main] never pass: " + name, repr(got.stdout[:80]))
 
 
+def refusal_world(rig):
+    """The folders of git_folder_check-cases-refusals.tsv, and the text that stands for each."""
+    values = {"feat": rig.root + "/f", "main": rig.root + "/m", "plain": rig.root + "/plain",
+              "missing": rig.root + "/missing", "tmp": rig.root, "newline": "\n"}
+    for name in ("docs", "detached"):
+        values[name] = rig.root + "/" + name
+        shutil.copytree(values["main"], values[name], symlinks=True)
+        rig.setup_git(name, "reset", "-q", "--hard")
+    shutil.copytree(values["main"], rig.root + "/home/m", symlinks=True)
+    rig.setup_git("detached", "switch", "-q", "--detach", "HEAD")
+    for name, staged in (("docs", "docs/a.md"), ("detached", "a.js")):
+        with open(os.path.join(values[name], staged), "a") as handle:
+            handle.write("staged\n")
+        rig.setup_git(name, "add", staged)
+    values["link"] = values["main"] + "/link"       # <link>/.. is <main> in the text, <feat> on disk
+    os.symlink(values["feat"] + "/sub", values["link"])
+
+    def staged_in(name):
+        return rig.setup_git(name, "diff", "--cached", "--name-only").decode().split()
+
+    check(staged_in("m") == ["a.js"] and staged_in("docs") == ["docs/a.md"] and staged_in("detached") == ["a.js"]
+          and staged_in("home/m") == ["a.js"], "fixture: each refusal folder has the files staged that it should")
+    return lambda text: re.sub("<(" + "|".join(values) + ")>", lambda match: values[match[1]], text)
+
+
+def check_refusals(rig):
+    """main() on the two refusals: `refuse<TAB><reason>`, and `pass` or `same` on the lines beside them."""
+    fill = refusal_world(rig)
+    with open(os.path.join(_HERE, REFUSAL_FILE), encoding="utf-8") as handle:
+        rows = [(number, row.split("\t", 2)) for number, row in enumerate(handle.read().split("\n"), 1)
+                if row and not row.startswith("#")]
+
+    def run(row):
+        return subprocess.run([sys.executable, MODULE_PATH], input=fill(row[1][2]).encode("utf-8"),
+                              capture_output=True, timeout=60, cwd=rig.root + "/f")
+
+    with ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+        for (number, (want, rule, text)), got in zip(rows, pool.map(run, rows)):
+            out = got.stdout.decode("utf-8", "replace")
+            word, _tab, reason = out.partition("\t")
+            ok = got.returncode == 0 and (word == "refuse" and bool(reason.strip()) if want == "refuse"
+                                          else out.strip() == want)
+            check(ok, "refusals.tsv:{} [{}] {} {!r}".format(number, rule, want, text),
+                  "" if ok else "exit {}, stdout {!r}, stderr {!r}".format(got.returncode, out[:80],
+                                                                           got.stderr[-200:]))
+
+
 def first_changes(changed):
     shortest = sorted(changed, key=lambda item: len(item[1]))[:8]
     return "; ".join("{}: {!r} -> {}".format(shell, text[:160], bad) for shell, text, bad in shortest)
@@ -263,6 +313,7 @@ def main():
                 check_written_rows(module, fill)
                 check_table(module)
                 check_child_process(rig, fill)
+                check_refusals(rig)
             if "--written-only" not in sys.argv:
                 check_live_slice()
         except Exception as exc:  # a crashing check is a red check, never a silent skip

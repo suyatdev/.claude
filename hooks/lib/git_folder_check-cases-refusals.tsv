@@ -1,0 +1,59 @@
+# git_folder_check-cases-refusals.tsv -- what main() of git_folder_check.py prints for the two refusals,
+# A-R6 and A-R7, and for lines beside them. Run by git_folder_check.test.py, each line as a child process
+# in a repository on a feature branch. The guard-level rows are in ../git-guard-folders-cases-*.tsv.
+# Card: docs/features/git-guard-folder-checks-and-secret-reads.md.
+#
+# want <TAB> rule <TAB> line
+#   refuse : `refuse<TAB><reason>`     same : `same`     pass : `pass`      (all with exit 0)
+# Stand-ins: <feat> a repository on a feature branch, <main> one on main with source staged, <docs> one
+# on main with only docs/a.md staged, <detached> a detached HEAD with source staged, <plain> no
+# repository, <missing> no such folder, <link> a link inside <main> to a folder inside <feat>,
+# <newline> a line break. ~ holds <main> as ~/m.
+
+# --- A-R6: the opening cd ----------------------------------------------------------------------------
+refuse	A-R6 cd, &&	cd <main> && git commit -m x
+refuse	A-R6 cd, ||	cd <main> || exit 1; git commit -m x
+refuse	A-R6 cd, ;	cd <main>; git commit -m x
+refuse	A-R6 cd, new line	cd "<main>"<newline>git commit -m x
+refuse	A-R6 ~/	cd ~/m && git commit -m x
+refuse	A-R6 .. from the text	cd <link>/.. && git commit -m x
+refuse	A-R6 detached HEAD	cd <detached> && git commit -m x
+refuse	A-R6 the guard's own rules: a lease push on main	cd <main> && git push --force-with-lease origin HEAD
+same	A-R6 documentation only	cd <docs> && git commit -m x
+same	A-R6 a feature branch	cd <feat> && git commit -m x
+same	A-R6 a folder that does not exist	cd <missing> && git commit -m x
+same	A-R6 a folder in no repository	cd <plain> && git commit -m x
+same	A-R6 a second cd	cd <main> && cd . && git commit -m x
+same	A-R6 pushd	cd <main> && pushd . && git commit -m x
+same	A-R6 a variable	cd "$W" && git commit -m x
+same	A-R6 a relative path	cd ../m && git commit -m x
+same	A-R6 the cd is not at the start	true && cd <main> && git commit -m x
+pass	A-R6 nothing refused, a look-up	cd <main> && git log -1
+
+# --- A-R7: -C ----------------------------------------------------------------------------------------
+refuse	A-R7 -C	git -C <main> commit -m x
+refuse	A-R7 -C, ~/	git -C ~/m commit -m x
+refuse	A-R7 -C, quoted	git -C "<main>" commit -m x
+refuse	A-R7 -C, detached HEAD	git -C <detached> commit -m x
+refuse	A-R7 -C, a cd behind it	git -C <main> commit -m x; cd <feat>
+refuse	A-R7 -C, the second step	git -C <feat> commit -m x && git -C <main> commit -m y
+same	A-R7 documentation only	git -C <docs> commit -m x
+same	A-R7 a feature branch	git -C <feat> commit -m x
+same	A-R7 .. behind a link, the folder git uses	git -C <link>/.. commit -m x
+same	A-R7 a relative folder	git -C ../m commit -m x
+same	A-R7 a variable	W=<main>; git -C "$W" commit -m x
+same	A-R7 a folder that does not exist	git -C <missing> commit -m x
+same	A-R7 a folder in no repository	git -C <plain> commit -m x
+
+# --- A-R7: forced pushes -----------------------------------------------------------------------------
+refuse	A-R7 --force	git -C <feat> push --force origin HEAD
+refuse	A-R7 -f	git -C <feat> push -f origin HEAD
+refuse	A-R7 +HEAD with -C	git -C <feat> push origin +HEAD
+refuse	A-R7 +HEAD without -C	git push origin +HEAD
+refuse	A-R7 +ref:ref	git push origin +refs/heads/feat/x:refs/heads/feat/x
+refuse	A-R7 --force beside a lease	git push --force-with-lease --force origin HEAD
+refuse	A-R7 -f beside a lease	git -C <feat> push -f --force-with-lease origin HEAD
+refuse	A-R7 --force, no such folder	git -C <missing> push --force origin HEAD
+same	A-R7 a lease alone	git push --force-with-lease origin HEAD
+same	A-R7 a lease alone with -C, on main	git -C <main> push --force-with-lease origin HEAD
+same	A-R7 a plain push	git -C <feat> push origin HEAD
