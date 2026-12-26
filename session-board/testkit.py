@@ -255,3 +255,41 @@ class Repo:
         else:
             self.git(self.main, "worktree", "add", "-b", branch, path, base)
         return os.path.realpath(path)
+
+
+# ------------------------------------------------------------------ the spec's example object
+
+SPEC_PATH = os.path.join(os.path.dirname(_HERE), "docs", "features", "session-board.md")
+SPEC_OBJECT_MARK = "all that may ever reach a browser"
+JSON_FENCE = "```json"
+FENCE = "```"
+
+
+def spec_object(text=None):
+    """The `json` block that follows the words "all that may ever reach a browser" (Contract 6), parsed afresh. `text`
+    is the spec's text; None reads the spec file. A spec without that block is an error, never an empty object."""
+    if text is None:
+        with open(SPEC_PATH, encoding="utf-8") as handle:
+            text = handle.read()
+    mark = text.find(SPEC_OBJECT_MARK)
+    if mark < 0:
+        raise ValueError("the spec does not hold the words {!r}".format(SPEC_OBJECT_MARK))
+    fence = text.find(JSON_FENCE, mark)
+    line_end = text.find("\n", fence) if fence >= 0 else -1
+    if line_end < 0:
+        raise ValueError("no json block follows those words")
+    close = text.find("\n" + FENCE, line_end)
+    if close < 0:
+        raise ValueError("the json block is not closed")
+    parsed = json.loads(text[line_end + 1:close])
+    if type(parsed) is not dict or not parsed:
+        raise ValueError("the json block is not an object with keys")
+    return parsed
+
+
+def __getattr__(name):
+    """`kit.SPEC_OBJECT` reads the spec when it is used, not when this file is imported, so a suite that never asks
+    for it does not depend on it. Each use is a new copy that a test may change."""
+    if name == "SPEC_OBJECT":
+        return spec_object()
+    raise AttributeError("module {!r} has no attribute {!r}".format(__name__, name))

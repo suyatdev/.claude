@@ -138,9 +138,9 @@ five files are added; they are marked *(added)*.
 | `session-board/fixtures/*.json` | 1, 2, 7 | Real answers, scrubbed, that the tests build their fakes from |
 
 Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`. Suites without a partner file
-are `store_failures.test.py`, `watch_failures.test.py`, `collect_run.test.py`, `engine_live.test.py`, `page.test.py`,
-`page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard never asks for them, so run them by hand before every commit
-that touches their code.
+are `store_failures.test.py`, `watch_failures.test.py`, `collect_run.test.py`, `model_scenarios.test.py`,
+`engine_live.test.py`, `page.test.py`, `page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard
+never asks for them, so run them by hand before every commit that touches their code.
 
 Changed: `settings.json`, `hooks/switch-rules.conf`, `hooks/catalog.json`, `hooks/dashboard/catalog.test.py`,
 `hooks/run-hook.test.sh`, `docs/hooks-guide.md` (generated), `hooks/README.md`, `panes/inprocess-agents.conf`, `README.md`,
@@ -825,10 +825,14 @@ and `merge()`:
 minutes …"; clear `reset_at` on every choice → "reset notice …"; count only linked cards in the merge count → "The merge
 count covers the whole repo".
 
-- [ ] **Tests only.** Red: `No module named 'view'` and `'model'`.
-- [ ] **Code only.** Green on both Pythons.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] **Main session.** Checked, receipts, card. Commit `feat(session-board): the model and what a browser may see`.
+- [x] **Tests only.** Red: `No module named 'view'` and `'model'`.
+- [x] **Code only.** Green on both Pythons.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): the model and what a browser may see`.
+
+**Settled in part 4E:** the scenarios stand in `model_scenarios.test.py`, because one suite would pass 800 lines. A feature card
+that was read for another link does not count, so between a choice and the next read the card says that its steps are not known.
+`build` in `view.py` cleans the session names; the model hands them on as they are.
 
 #### Part 4F: `engine.py` (time)
 
@@ -865,6 +869,11 @@ class Engine:
     def choose(self, id: str, card: Union[str, bool, None]) -> None: ...  # also 500 write_failed
     def note(self, text: str) -> None: ...
 ```
+
+**On top of that block:** `Reads` also has `session_files`, the sessions folder and its `<digits>.json` (from
+`collect.session_files`, new), and `offered`, which is `collect.offered`. `Engine.begin()` is `start()` without the thread of the
+loop, for tests on a fake clock. `ERROR_PAUSE = 5` is the wait of the loop after an error. `health.bell.at` moves only with the
+`<digits>.json` of a session that has a card, like the end of the banner.
 
 **The algorithm** (tried on a fake clock on 2026-12-24). Bells and pages only write down what is wanted; `tick()` is the only
 place that reads:
