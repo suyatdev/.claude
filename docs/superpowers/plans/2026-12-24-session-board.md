@@ -138,8 +138,9 @@ five files are added; they are marked *(added)*.
 | `session-board/fixtures/*.json` | 1, 2, 7 | Real answers, scrubbed, that the tests build their fakes from |
 
 Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`. Suites without a partner file
-are `engine_live.test.py`, `page.test.py`, `page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit
-guard never asks for them, so run them by hand before every commit that touches their code.
+are `store_failures.test.py`, `watch_failures.test.py`, `engine_live.test.py`, `page.test.py`, `page_moves.test.py`,
+`judge_hook.test.py` and `rank_engine.test.py`: the commit guard never asks for them, so run them by hand before every commit
+that touches their code.
 
 Changed: `settings.json`, `hooks/switch-rules.conf`, `hooks/catalog.json`, `hooks/dashboard/catalog.test.py`,
 `hooks/run-hook.test.sh`, `docs/hooks-guide.md` (generated), `hooks/README.md`, `panes/inprocess-agents.conf`, `README.md`,
@@ -626,7 +627,15 @@ a file is replaced after it was opened and before it was registered. So `set_pat
 (device and inode); if they differ it rings the path once and opens what is there now.
 
 For part 4F: `start()` comes before `set_paths`; `on_path` and `on_exit` run on the watcher's thread, must not raise and must
-not call `start` or `stop`.
+not call `start` or `stop`. From the review of parts A to C, each with a test in 4F:
+
+- Call `set_paths` also when the read of the list failed: a file that was replaced is watched again only by that call.
+- `set_pids` raises on any error but a vanished process, and the processes after that one are then not watched. Catch it and log
+  its type, or one odd process stops every read.
+- A ring that was already on its way can come just after its path or process was dropped. Ignore one that is not known.
+- Never call `stop` under the model's lock: a callback may wait for that lock, and `stop` waits for the callback.
+- If the watcher's thread has died, `set_paths` answers with an empty set. That shows the banner "Live updates are not
+  working"; log it, then `stop()` and `start()` bring the watcher back.
 
 | Test | Given → expected |
 |---|---|

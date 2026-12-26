@@ -70,8 +70,10 @@ class Watcher:
 
     Both callbacks run only on the watcher's own thread, never while one of its locks is held, so a callback may call
     `set_paths` or `set_pids`. A callback must not raise, and must not call `start` or `stop`: `stop` waits for the thread
-    that is running the callback. Before `start` and after `stop`, `set_paths` answers with an empty set and `set_pids`
-    does nothing; when `stop` has returned, no callback comes any more.
+    that is running the callback, so `stop` must not be called under a lock that a callback takes (`set_paths` and
+    `set_pids` are safe under it). Before `start` and after `stop`, `set_paths` answers with an empty set and `set_pids`
+    does nothing; when `stop` has returned, no callback comes any more. If the thread has died, `set_paths` also answers
+    with an empty set and opens nothing, until `stop` and `start` bring the watcher back.
     """
 
     def __init__(self, on_path: Callable[[str], None], on_exit: Callable[[int], None]) -> None:
@@ -106,17 +108,17 @@ class Watcher:
                 thread = threading.Thread(target=self._loop, args=(kq, ends[0]), name="board-watch", daemon=True)
                 with self._lock:
                     self._kq, self._wake_r, self._wake_w, self._running = kq, ends[0], ends[1], True
+                    self._thread = thread
                 thread.start()
             except BaseException:
                 with self._lock:
                     self._running = False
                     self._forget_all()
-                    self._kq = None
+                    self._kq = self._thread = None
                 kq.close()
                 for end in ends:
                     _close(end)
                 raise
-            self._thread = thread
 
     def stop(self) -> None:
         with self._life:
@@ -151,7 +153,7 @@ class Watcher:
     def set_paths(self, paths: AbstractSet[str]) -> Set[str]:
         """Watches exactly `paths` and returns the ones that really are watched now."""
         with self._lock:
-            if not self._running:
+            if not self._running or self._thread is None or not self._thread.is_alive():
                 return set()
             self._owed = [ring for ring in self._owed if ring[0] != PATH_RING or ring[1] in paths]
             for path in [path for path in self._files if path not in paths]:

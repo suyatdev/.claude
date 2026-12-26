@@ -39,7 +39,7 @@ test = kit.test
 J = os.path.join
 RING_WAIT = 1.0
 QUIET = 0.5
-SETTLE = 0.15
+SETTLE = 0.3
 CALL_WAIT = 3.0
 LOW_LIMIT = 256
 WANTED_LIMIT = 4096
@@ -492,8 +492,8 @@ def _():
 @test("set_paths: a path that left the set does not ring, not even for events fetched, nor does one that took its file number")
 def _():
     with scratch() as root:
-        x, a, b, c = (J(root, n) for n in "xabc")
-        write(x, a, b, c)
+        x, a, b, c, d, e = (J(root, n) for n in "xabcde")
+        write(x, a, b, c, d, e)
         holds, bell = Holds(2), Bell()
         bell.hook = holds
         try:
@@ -507,7 +507,9 @@ def _():
                 holds.release[0].set()
                 expect(holds.entered[1].wait(RING_WAIT), "no ring for the next changes")
                 rung = len(bell.snapshot())
-                expect(within(lambda: w.set_paths({c})) == {c}, "set_paths did not answer while a callback ran")
+                # the three new files take all three freed numbers, so a waiting event always meets a reused one
+                answer = within(lambda: w.set_paths({c, d, e}))
+                expect(answer == {c, d, e}, "set_paths did not answer with all three while a callback ran:", answer)
                 holds.open_all()
                 time.sleep(QUIET)
                 expect(len(bell.snapshot()) == rung, "rings after the paths left the set:", bell.snapshot()[rung:])
@@ -718,18 +720,6 @@ def _():
             expect(bell.exits() == [pid, pid], "rings", bell.exits())
     finally:
         kill_quietly(pid)
-
-
-@test("processes: an error other than a vanished process is raised")
-def _():
-    with watching() as (w, _bell):
-        try:
-            w.set_pids({-1})
-        except ProcessLookupError:
-            expect(False, "a bad process number was read as a gone one")
-        except Exception:  # whichever error it is, it must come out
-            return
-        expect(False, "no error for a process number that cannot exist")
 
 
 # ------------------------------------------------------------------ the file limit

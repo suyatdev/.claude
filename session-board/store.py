@@ -5,6 +5,7 @@ judges folder is read and cleaned; board.log is appended to, one line per event,
 Every folder is 0700 and every file 0600 under any umask. Standard library only; Python 3.9.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -101,15 +102,17 @@ def _write_all(fd: int, data: bytes) -> None:
 
 
 def _write_private(folder: str, name: str, data: bytes) -> None:
-    """A random temporary name in the same folder, 0600, then renamed over `name`; nothing is left behind on failure."""
+    """A random temporary name in the same folder, 0600, synced, then renamed over `name`; nothing is left behind on failure.
+    os.fsync hands the bytes to the drive; the drive's own cache is out of reach."""
     _ensure_dir(folder)
     temporary = os.path.join(folder, ".{}.{}.tmp".format(name, secrets.token_hex(8)))
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
     try:
         os.fchmod(fd, FILE_MODE)
         _write_all(fd, data)
-        os.close(fd)
-        fd = -1
+        os.fsync(fd)
+        closing, fd = fd, -1  # a failing close must not be followed by a second close of the same number
+        os.close(closing)
         os.replace(temporary, os.path.join(folder, name))
     except BaseException:
         if fd >= 0:
@@ -236,15 +239,22 @@ def save_state(folder: str, state: Dict[str, Any]) -> None:
 
 
 def _set_aside(folder: str, now: int) -> Dict[str, Any]:
-    """state.json becomes state.json.bad (0600, an older one replaced), then a fresh state with the notice is saved."""
+    """state.json becomes state.json.bad (0600, an older one replaced), then a fresh state with the notice is saved.
+    Never raises; a failed save puts the damaged file back, so the next start sets it aside again."""
     path = os.path.join(folder, STATE_FILE)
     state = fresh(now)
     try:
         os.replace(path, path + BAD_SUFFIX)
-        os.chmod(path + BAD_SUFFIX, FILE_MODE)
+    except OSError:
+        return state
+    with contextlib.suppress(OSError):  # a link is left as it is, chmod would follow it; a failed chmod must not stop the save
+        if not os.path.islink(path + BAD_SUFFIX):
+            os.chmod(path + BAD_SUFFIX, FILE_MODE)
+    try:
         save_state(folder, state)
     except OSError:
-        pass
+        with contextlib.suppress(OSError):
+            os.replace(path + BAD_SUFFIX, path)
     return state
 
 
@@ -337,7 +347,7 @@ class Log:
         self._now = now
         self._lock = threading.Lock()
         self._marks: Dict[str, Any] = {}
-        self._due = False  # set by a changed mark, cleared when its line is written, so a failed write is tried again
+        self._due = False  # set by a changed mark, cleared when a health line is written whole, so a failed write is tried again
 
     def _format(self, event: str, fields: Dict[str, Any]) -> bytes:
         parts = [str(int(self._now())), _word(event)]
@@ -352,7 +362,8 @@ class Log:
         return True
 
     def _emit(self, data: bytes, is_health: bool) -> bool:
-        """One write to the end of board.log. False when the line was dropped or only partly written; the file is never rewritten."""
+        """One write to the end of board.log. False when the line was dropped or only partly written; the file is never rewritten.
+        A line that meets an empty or missing board.log, or one that was just renamed, gets the known marks in front."""
         try:
             _ensure_dir(self._folder)
             path = os.path.join(self._folder, LOG_FILE)
@@ -360,12 +371,16 @@ class Log:
                 size = os.stat(path).st_size
             except FileNotFoundError:
                 size = 0
-            if self._rotate(path, size, len(data)) and self._marks and not is_health:
+            front = (self._rotate(path, size, len(data)) or size == 0) and self._marks and not is_health
+            if front:
                 data = self._format(HEALTH_EVENT, self._marks) + data
             fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, FILE_MODE)
             try:
                 os.fchmod(fd, FILE_MODE)
-                return os.write(fd, data) == len(data)
+                if os.write(fd, data) != len(data):
+                    return False
+                self._due = self._due and not front  # a health line written in front of a line is a health line written
+                return True
             finally:
                 os.close(fd)
         except OSError:
