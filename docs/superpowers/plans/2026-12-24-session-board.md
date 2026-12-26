@@ -138,8 +138,8 @@ five files are added; they are marked *(added)*.
 | `session-board/fixtures/*.json` | 1, 2, 7 | Real answers, scrubbed, that the tests build their fakes from |
 
 Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`. Suites without a partner file
-are `store_failures.test.py`, `watch_failures.test.py`, `engine_live.test.py`, `page.test.py`, `page_moves.test.py`,
-`judge_hook.test.py` and `rank_engine.test.py`: the commit guard never asks for them, so run them by hand before every commit
+are `store_failures.test.py`, `watch_failures.test.py`, `collect_run.test.py`, `engine_live.test.py`, `page.test.py`,
+`page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard never asks for them, so run them by hand before every commit
 that touches their code.
 
 Changed: `settings.json`, `hooks/switch-rules.conf`, `hooks/catalog.json`, `hooks/dashboard/catalog.test.py`,
@@ -736,10 +736,14 @@ session's folder and `GIT_OPTIONAL_LOCKS=0`:
 kill only the first process → "nothing it started is left"; accept every `.json` name → "only <digits>.json …"; drop
 `--diff-filter=d` → "the only changed card …"; treat a detached checkout as no answer → "a detached checkout …".
 
-- [ ] **Tests only.** Red: `No module named 'collect'` and `'github'`.
-- [ ] **Code only.** Green on both Pythons, `collect.test.py` ten times in a row.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] **Main session.** Checked, receipts, card. Commit `feat(session-board): the reads`.
+- [x] **Tests only.** Red: `No module named 'collect'` and `'github'`.
+- [x] **Code only.** Green on both Pythons, `collect.test.py` ten times in a row.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): the reads`.
+
+**Settled in part 4D:** the tests of `run` stand in `collect_run.test.py`, because one suite would pass 800 lines. A `pid` of null
+is a missing one. JSON that is nested too deep is an answer that cannot be read. A pull request in the list of open ones that is
+not open makes GitHub's whole answer unread.
 
 #### Part 4E: `view.py` and `model.py`
 
