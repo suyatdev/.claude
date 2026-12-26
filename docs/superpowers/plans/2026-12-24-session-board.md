@@ -114,7 +114,7 @@ code.
 ## Files
 
 The spec names eight Python files and a limit of 400 lines each. The reads, the clock and the model do not fit in that, so
-five files are added; they are marked *(added)*.
+ten files are added; they are marked *(added)*.
 
 | File | Task | What it is for |
 |---|---|---|
@@ -128,7 +128,12 @@ five files are added; they are marked *(added)*.
 | `session-board/github.py` *(added)* | 4D, 10 | The one request to GitHub |
 | `session-board/view.py` *(added)* | 4E | The one place that writes what a browser may see |
 | `session-board/model.py` *(added)* | 4E | What the board knows, without files, commands or a clock |
-| `session-board/engine.py` *(added)* | 4F, 7, 10, 11 | Which bell causes which read, and when |
+| `session-board/when.py` *(added)* | 4F, 10, 11 | Pure: what is wanted and when it is due (wishes, the backup clock, GitHub's gap, late bells) |
+| `session-board/reads.py` *(added)* | 4F, 7 | Every read as one tuple, and the answer that counts if one raises |
+| `session-board/bells.py` *(added)* | 4F | What is watched, what a ring means, and a dead watcher that is started again |
+| `session-board/desk.py` *(added)* | 4F, 10, 11 | The one lock: the board, its health, saving, the object, who hears of it |
+| `session-board/engine.py` *(added)* | 4F, 7, 10, 11 | Which bell causes which read, in which order |
+| `session-board/engine_kit.py` *(added)* | 4F | The fake machine and clock of the engine's suites; not a suite |
 | `session-board/server.py` | 5 | HTTP, the checks, the streams, start-up |
 | `session-board/index.html` | 6, 10, 11 | The page |
 | `hooks/board-judge.sh` | 7 | Marks a running judge |
@@ -137,8 +142,10 @@ five files are added; they are marked *(added)*.
 | `session-board/rank.py` | 11 | Claude's ranking |
 | `session-board/fixtures/*.json` | 1, 2, 7 | Real answers, scrubbed, that the tests build their fakes from |
 
-Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`. Suites without a partner file
-are `store_failures.test.py`, `watch_failures.test.py`, `collect_run.test.py`, `model_scenarios.test.py`,
+Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`, `engine_kit.py` and the four files that
+are tested through the engine's suites: `when.py`, `reads.py`, `bells.py`, `desk.py`. The commit guard does not know that, so a change
+in one of them means: run the three engine suites by hand. Suites without a partner file are `engine_failures.test.py`,
+`store_failures.test.py`, `watch_failures.test.py`, `collect_run.test.py`, `model_scenarios.test.py`,
 `engine_live.test.py`, `page.test.py`, `page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard
 never asks for them, so run them by hand before every commit that touches their code.
 
@@ -837,8 +844,9 @@ that was read for another link does not count, so between a choice and the next 
 #### Part 4F: `engine.py` (time)
 
 **Files:** Create `session-board/engine.py`; tests `session-board/engine.test.py` (fake reads, fake clock) and
-`session-board/engine_live.test.py` (real files, threads and git, fake `claude` and `gh`). Keep `engine.py` under 330 lines:
-Tasks 7, 10 and 11 add to it.
+`session-board/engine_live.test.py` (real files, threads and git, fake `claude` and `gh`), and `session-board/engine_failures.test.py`, which
+takes the rows on failed reads, saves, the watcher and the log. `engine.py` has 334 lines and the limit is 400: if Task 10 or 11
+needs more room than that, the local read moves into a file of its own, `local.py`.
 
 **Interfaces — consumes:** `store.*`, `watch.Watcher`, `collect.*`, `github.read`, `links.on_page`, `links.own_copy_answers`,
 `links.best_copy`, `links.linked`, `model.Board`, `view.build`.
@@ -869,6 +877,23 @@ class Engine:
     def choose(self, id: str, card: Union[str, bool, None]) -> None: ...  # also 500 write_failed
     def note(self, text: str) -> None: ...
 ```
+
+**Split in five** (both trial engines had over 500 lines): `when.py` holds the four waits and what is due, `reads.py` holds `Reads` and
+`reads_for`, `bells.py` what is watched, `desk.py` the lock, the board, saving and the object; `engine.py` keeps the class `Engine` as it
+stands in the block, and `ERROR_PAUSE`. The suites change a wait in the module that holds it.
+
+**Settled in part 4F,** each with a test:
+
+- GitHub's backup never asks while a request runs, and its 5 minutes start again when that request has ended.
+- No object with cards is made before the folders and cards were read once, whoever asks: GitHub's answer, a note, a drop.
+- A card that has left the page is no longer watched, also after a full read.
+- A watcher that was started again gets the known processes too, in the same local read, also without a list.
+- A ring counts for `health.bell` also if the list it asked for failed; the cards on the page are then those from before.
+- `stop()` waits for the loop's thread and then stops the watcher; nothing calls the watcher after that.
+- A late bell is only waited for if the card's process is the same one as at the list before: the file of another process is new and
+  had nothing to announce.
+- An error from `set_paths` goes up to the loop, which logs it and pauses. An empty answer is what tells of a dead watcher.
+- What a ring means is looked up under the lock, because the engine's thread may be replacing the watched paths at that moment.
 
 **On top of that block:** `Reads` also has `session_files`, the sessions folder and its `<digits>.json` (from
 `collect.session_files`, new), and `offered`, which is `collect.offered`. `Engine.begin()` is `start()` without the thread of the
@@ -946,10 +971,10 @@ count as full → "does not move the folders' clock"; keep the backup running wi
 before watching → "is watched before …"; forget judges after a failed list → "only after a good read"; hold the lock during a
 read → "a slow read …".
 
-- [ ] **Tests only.** Red: `ModuleNotFoundError: No module named 'engine'`.
-- [ ] **Code only.** Green on both Pythons, `engine_live.test.py` ten times in a row.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] **Main session.** Checked, receipts, card. Commit `feat(session-board): which bell causes which read`. The box of Task
+- [x] **Tests only.** Red: `ModuleNotFoundError: No module named 'engine'`.
+- [x] **Code only.** Green on both Pythons, `engine_live.test.py` ten times in a row.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): which bell causes which read`. The box of Task
   4 is ticked. Then the second review (parts D to F).
 
 ---

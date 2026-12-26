@@ -274,6 +274,47 @@ def _silent():
     expect(records == [], "logged:", [record.getMessage() for record in records])
 
 
+@test("session files: the <digits>.json of a folder as full paths, sorted; a folder that is not there gives []; nothing is opened")
+def _session_files():
+    import builtins
+    wanted = ("1.json", "22.json", "333.json", "4444.json")
+    # Names that are not `<digits>.json`: another ending, a letter, nothing before the dot, a sign, a space, digits that are
+    # not ASCII, and a file that is only a neighbour of a good one.
+    others = ("4104.key", "x.json", "1x.json", ".json", "5.json.tmp", "-7.json", "1 .json", "\u0663.json", "9.json.bak",
+              "json", "notes")
+    with scratch() as root:
+        for name in ("333.json", "1.json", "4444.json", "22.json") + others:
+            with open(J(root, name), "w") as handle:
+                handle.write("{}")
+        os.mkdir(J(root, "inner"))
+        with open(J(root, "inner", "9.json"), "w") as handle:
+            handle.write("{}")
+        opened = []
+        real_open, real_os_open = builtins.open, os.open
+
+        def noted_open(path, *args, **kwargs):
+            opened.append(os.fspath(path))
+            return real_open(path, *args, **kwargs)
+
+        def noted_os_open(path, *args, **kwargs):
+            opened.append(os.fspath(path))
+            return real_os_open(path, *args, **kwargs)
+
+        builtins.open, os.open = noted_open, noted_os_open
+        try:
+            got = collect.session_files(root)
+            nothing = collect.session_files(J(root, "absent"))
+            plain = collect.session_files(J(root, wanted[0]))
+        finally:
+            builtins.open, os.open = real_open, real_os_open
+        empty = tempfile.mkdtemp(dir=root)
+        expect(got == [J(root, name) for name in wanted], "the listing:", got)
+        expect(type(got) is list and all(os.path.isabs(path) for path in got), "a list of full paths:", got)
+        expect(nothing == [] and plain == [], "a folder that is not there, or a file:", nothing, plain)
+        expect(collect.session_files(empty) == [], "an empty folder")
+        expect(opened == [], "it opened:", opened)
+
+
 # ------------------------------------------------------------------ run
 
 if __name__ == "__main__":

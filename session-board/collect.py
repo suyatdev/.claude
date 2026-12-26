@@ -10,6 +10,7 @@ card a folder names, which copy answers) and Contract 4 (the limits). Standard l
 
 import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -98,6 +99,18 @@ def run(argv: Sequence[str], seconds: float, cwd: Optional[str] = None, env: Opt
 
 def sessions_dir() -> str:
     return os.path.expanduser("~/.claude/sessions")
+
+
+SESSION_FILE_RE = re.compile(r"[0-9]+\.json\Z", re.ASCII)
+
+
+def session_files(folder: str) -> List[str]:
+    """The full paths of the `<digits>.json` in `folder`, sorted. Only names are looked at: nothing is opened."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    return sorted(os.path.join(folder, name) for name in names if SESSION_FILE_RE.match(name))
 
 
 def _json(raw: bytes) -> Any:
