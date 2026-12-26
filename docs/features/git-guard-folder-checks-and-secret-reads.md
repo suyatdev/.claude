@@ -1095,6 +1095,10 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     is `ls tests/$f.test.ts*`). Nothing `main` refuses passes, and nothing crashed. ADR 0060.
 - [ ] A1.1 — `git_folder_check.py`: the pattern and the lists of A-R2 to A-R4, tests first (sweep, made-up lines,
   written lines)
+  - 2026-12-26, tests written before the code. Against the card's prototype all but 4 checks hold; there the tests follow
+    the card: `X=1 >/dev/null` and `X=1 2>&1` ask, `config --get merge.my_driver.name` passes. The card is silent on empty
+    input; the tests want no `pass` for it.
+  - Editing a `.tsv` or one of the `_live`, `_rig` and `_fuzz` files does not make the suite's marker stale: run it again.
 - [ ] A1.2 — The two main-branch fixes (A-R6, A-R7) and the call in `git-guard.sh`, tests first; among them that
   `cd <link>/.. && git commit` is refused, and that every listed gap keeps today's answer
 - [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,

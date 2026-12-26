@@ -1,0 +1,264 @@
+# git_folder_check-cases-words.tsv -- written rows of git_folder_check.test.py: is_look_up(), the table of A-R2 and A-R3.
+# Card: docs/features/git-guard-folder-checks-and-secret-reads.md.
+#
+# want <TAB> rule <TAB> line
+#   pass / ask : passes(line) must be True / False
+#   yes / no   : is_look_up(command, words) must be True / False; the third field is the command and
+#                its words, split at single spaces
+# Stand-ins, filled in by the test: <feat> a repository on a feature branch, <main> one on main,
+# <plain> a folder in no repository, <other> a folder in no repository that holds projects,
+# <missing> no such folder, <tmp> the folder of them all, <newline> <tab> <cr> <nbsp> one such character.
+# ~ is the test's own HOME, which holds the repository ~/feat and the plain folder ~/notrepo.
+
+yes	A-R2 grep	grep x
+yes	A-R2 grep	grep x a.js
+yes	A-R2 grep	grep -- x
+yes	A-R2 grep	grep --cached x
+yes	A-R2 grep	grep -A3 x
+yes	A-R2 grep	grep -B12 x
+yes	A-R2 grep	grep -C0 x
+yes	A-R2 grep	grep -EFGHILPchilnoqvwe x
+yes	A-R2 grep	grep -ne x
+yes	A-R2 grep	grep -nw -e x -- a.js
+
+no	A-R2 grep	grep -A 3 x
+no	A-R2 grep	grep -A x
+no	A-R2 grep	grep -r x
+no	A-R2 grep	grep -rn x
+no	A-R2 grep	grep -O x
+no	A-R2 grep	grep -O/tmp/x x
+no	A-R2 grep	grep --open-files-in-pager=x x
+no	A-R2 grep	grep -f a.js
+no	A-R2 grep	grep --no-index x
+no	A-R2 grep	grep --untracked x
+no	A-R2 grep	grep -z x
+no	A-R2 grep	grep --textconv x
+no	A-R2 grep	grep -m1 x
+no	A-R2 grep	grep -e -- -O/tmp/x
+no	A-R2 grep	grep --stat x
+no	A-R2 grep	grep -p x
+no	A-R2 grep	grep -V x
+no	A-R2 grep	grep -nO x
+no	A-R2 grep	grep --cached=x x
+no	A-R2 grep	grep -
+
+yes	A-R2 hash-object: file names only	hash-object a.js
+yes	A-R2 hash-object: file names only	hash-object a.js sub/b.js
+
+no	A-R2 hash-object: file names only	hash-object -w a.js
+no	A-R2 hash-object: file names only	hash-object a.js -w
+no	A-R2 hash-object: file names only	hash-object --stdin
+no	A-R2 hash-object: file names only	hash-object -- a.js
+no	A-R2 hash-object: file names only	hash-object -t blob a.js
+no	A-R2 hash-object: file names only	hash-object --path=x a.js
+no	A-R2 hash-object: file names only	hash-object -q a.js
+
+yes	A-R2 branch: nothing or listed options	branch
+yes	A-R2 branch: nothing or listed options	branch -a
+yes	A-R2 branch: nothing or listed options	branch -r
+yes	A-R2 branch: nothing or listed options	branch -v
+yes	A-R2 branch: nothing or listed options	branch -vv
+yes	A-R2 branch: nothing or listed options	branch --all
+yes	A-R2 branch: nothing or listed options	branch --remotes
+yes	A-R2 branch: nothing or listed options	branch --show-current
+yes	A-R2 branch: nothing or listed options	branch --format=%(refname)
+yes	A-R2 branch: nothing or listed options	branch --sort=refname
+yes	A-R2 branch: nothing or listed options	branch -a -v
+
+yes	A-R2 branch: --list and patterns	branch --list
+yes	A-R2 branch: --list and patterns	branch --list feat/*
+yes	A-R2 branch: --list and patterns	branch --list a b
+
+yes	A-R2 branch: --contains/--merged and one commit	branch --contains
+yes	A-R2 branch: --contains/--merged and one commit	branch --contains HEAD
+yes	A-R2 branch: --contains/--merged and one commit	branch --merged
+yes	A-R2 branch: --contains/--merged and one commit	branch --merged main
+yes	A-R2 branch: --contains/--merged and one commit	branch --no-merged
+yes	A-R2 branch: --contains/--merged and one commit	branch --no-merged main
+
+no	A-R2 branch: a name behind an option creates it	branch newname
+no	A-R2 branch: a name behind an option creates it	branch -v newname
+no	A-R2 branch: a name behind an option creates it	branch -a x
+no	A-R2 branch: a name behind an option creates it	branch -r x
+no	A-R2 branch: a name behind an option creates it	branch -vv x
+no	A-R2 branch: a name behind an option creates it	branch --all x
+no	A-R2 branch: a name behind an option creates it	branch --remotes x
+no	A-R2 branch: a name behind an option creates it	branch --show-current x
+no	A-R2 branch: a name behind an option creates it	branch --format=x name
+no	A-R2 branch: a name behind an option creates it	branch --sort=refname name
+no	A-R2 branch: a name behind an option creates it	branch newname HEAD
+no	A-R2 branch: a name behind an option creates it	branch 7
+
+no	A-R2 branch: no other option or form	branch --sort --contains NAME
+no	A-R2 branch: no other option or form	branch --format x
+no	A-R2 branch: no other option or form	branch --sort x
+no	A-R2 branch: no other option or form	branch -d x
+no	A-R2 branch: no other option or form	branch -D x
+no	A-R2 branch: no other option or form	branch -m a b
+no	A-R2 branch: no other option or form	branch -M main old
+no	A-R2 branch: no other option or form	branch -f main HEAD
+no	A-R2 branch: no other option or form	branch -c a b
+no	A-R2 branch: no other option or form	branch --delete x
+no	A-R2 branch: no other option or form	branch --edit-description
+no	A-R2 branch: no other option or form	branch --unset-upstream
+no	A-R2 branch: no other option or form	branch --set-upstream-to=main
+no	A-R2 branch: no other option or form	branch -u main
+no	A-R2 branch: no other option or form	branch -t x
+no	A-R2 branch: no other option or form	branch --list -D x
+no	A-R2 branch: no other option or form	branch --list --delete x
+no	A-R2 branch: no other option or form	branch --list -a
+no	A-R2 branch: no other option or form	branch -l
+no	A-R2 branch: no other option or form	branch --contains=HEAD
+no	A-R2 branch: no other option or form	branch --column
+no	A-R2 branch: no other option or form	branch --contains HEAD newname
+no	A-R2 branch: no other option or form	branch --merged a b
+no	A-R2 branch: no other option or form	branch --no-merged a b
+no	A-R2 branch: no other option or form	branch --contains -D
+no	A-R2 branch: no other option or form	branch --merged -f
+
+yes	A-R2 worktree: list only	worktree list
+yes	A-R2 worktree: list only	worktree list --porcelain
+
+no	A-R2 worktree: list only	worktree
+no	A-R2 worktree: list only	worktree list -v
+no	A-R2 worktree: list only	worktree list --porcelain x
+no	A-R2 worktree: list only	worktree list x
+no	A-R2 worktree: list only	worktree --porcelain list
+no	A-R2 worktree: list only	worktree add ../w
+no	A-R2 worktree: list only	worktree remove w
+no	A-R2 worktree: list only	worktree prune
+no	A-R2 worktree: list only	worktree lock x
+no	A-R2 worktree: list only	worktree move a b
+no	A-R2 worktree: list only	worktree repair
+
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote origin
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote -q --heads origin
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote --quiet origin
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote --branches origin
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote --tags origin
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote --refs origin
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote --exit-code origin main
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote origin refs/heads/*x* HEAD
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote up.stream_1-x
+yes	A-R2 ls-remote: options, a plain remote, patterns	ls-remote 2nd
+
+no	A-R2 ls-remote: the remote name is needed	ls-remote
+no	A-R2 ls-remote: the remote name is needed	ls-remote -q
+no	A-R2 ls-remote: the remote name is needed	ls-remote --heads
+
+no	A-R2 ls-remote: a plain remote name	ls-remote https://example.invalid/r
+no	A-R2 ls-remote: a plain remote name	ls-remote git@host:o/r
+no	A-R2 ls-remote: a plain remote name	ls-remote /tmp/r
+no	A-R2 ls-remote: a plain remote name	ls-remote .
+no	A-R2 ls-remote: a plain remote name	ls-remote ../r
+no	A-R2 ls-remote: a plain remote name	ls-remote _r
+no	A-R2 ls-remote: a plain remote name	ls-remote .x
+no	A-R2 ls-remote: a plain remote name	ls-remote a/b
+
+no	A-R2 ls-remote: no other option	ls-remote --upload-pack=/tmp/x origin
+no	A-R2 ls-remote: no other option	ls-remote --sort refname
+no	A-R2 ls-remote: no other option	ls-remote --get-url origin
+no	A-R2 ls-remote: no other option	ls-remote --symref origin
+no	A-R2 ls-remote: no other option	ls-remote origin --upload-pack=x
+no	A-R2 ls-remote: no other option	ls-remote -h origin
+
+yes	A-R2 config: --get and one allowed key	config --get user.name
+yes	A-R2 config: --get and one allowed key	config --get USER.NAME
+yes	A-R2 config: --get and one allowed key	config --get core.hooksPath
+yes	A-R2 config: --get and one allowed key	config --get Core.Editor
+yes	A-R2 config: --get and one allowed key	config --get merge.ff
+yes	A-R2 config: --get and one allowed key	config --get pull.rebase
+yes	A-R2 config: --get and one allowed key	config --get push.default
+yes	A-R2 config: --get and one allowed key	config --get rebase.autostash
+yes	A-R2 config: --get and one allowed key	config --get merge.my_driver.name
+
+no	A-R2 config: keys that can hold a token	config --list
+no	A-R2 config: keys that can hold a token	config -l
+no	A-R2 config: keys that can hold a token	config --get remote.origin.url
+no	A-R2 config: keys that can hold a token	config --get remote.origin.URL
+no	A-R2 config: keys that can hold a token	config --get url.x.insteadof
+no	A-R2 config: keys that can hold a token	config --get http.extraheader
+no	A-R2 config: keys that can hold a token	config --get credential.helper
+no	A-R2 config: keys that can hold a token	config --get alias.x
+no	A-R2 config: keys that can hold a token	config --get branch.main.remote
+no	A-R2 config: keys that can hold a token	config --get corex.y
+no	A-R2 config: keys that can hold a token	config --get core
+no	A-R2 config: keys that can hold a token	config --get x.core.y
+
+no	A-R2 config: no other form	config core.editor
+no	A-R2 config: no other form	config core.editor x
+no	A-R2 config: no other form	config --get core.editor x
+no	A-R2 config: no other form	config --get user.name --get x
+no	A-R2 config: no other form	config --get-all user.name
+no	A-R2 config: no other form	config --get-regexp user
+no	A-R2 config: no other form	config --unset user.name
+no	A-R2 config: no other form	config --add user.name x
+no	A-R2 config: no other form	config --global --get user.name
+no	A-R2 config: no other form	config --get --global user.name
+no	A-R2 config: no other form	config --get -z user.name
+no	A-R2 config: no other form	config get user.name
+no	A-R2 config: no other form	config --get
+
+yes	A-R3 fetch: listed options, plain remote and refs	fetch
+yes	A-R3 fetch: listed options, plain remote and refs	fetch origin
+yes	A-R3 fetch: listed options, plain remote and refs	fetch origin main
+yes	A-R3 fetch: listed options, plain remote and refs	fetch -q origin feat/x refs/heads/y
+yes	A-R3 fetch: listed options, plain remote and refs	fetch --all
+yes	A-R3 fetch: listed options, plain remote and refs	fetch 2nd
+yes	A-R3 fetch: listed options, plain remote and refs	fetch up.stream_1-x main
+yes	A-R3 fetch: listed options, plain remote and refs	fetch -q
+yes	A-R3 fetch: listed options, plain remote and refs	fetch --quiet
+yes	A-R3 fetch: listed options, plain remote and refs	fetch -v
+yes	A-R3 fetch: listed options, plain remote and refs	fetch --verbose
+yes	A-R3 fetch: listed options, plain remote and refs	fetch -p
+yes	A-R3 fetch: listed options, plain remote and refs	fetch --prune
+yes	A-R3 fetch: listed options, plain remote and refs	fetch -t
+yes	A-R3 fetch: listed options, plain remote and refs	fetch --tags
+yes	A-R3 fetch: listed options, plain remote and refs	fetch --no-tags
+yes	A-R3 fetch: listed options, plain remote and refs	fetch --dry-run
+
+no	A-R3 fetch: a ref with : or + moves a branch	fetch origin main:main
+no	A-R3 fetch: a ref with : or + moves a branch	fetch origin +main
+no	A-R3 fetch: a ref with : or + moves a branch	fetch origin :x
+no	A-R3 fetch: a ref with : or + moves a branch	fetch origin +main:main
+no	A-R3 fetch: a ref with : or + moves a branch	fetch origin main x:y
+
+# 'any remote name for fetch' only keeps the pattern small: a fetch from a path brings objects only
+no	A-R3 fetch: plain names only	fetch https://example.invalid/r
+no	A-R3 fetch: plain names only	fetch git@host:o/r
+no	A-R3 fetch: plain names only	fetch /tmp/r
+no	A-R3 fetch: plain names only	fetch ../r
+no	A-R3 fetch: plain names only	fetch .
+no	A-R3 fetch: plain names only	fetch ./r
+no	A-R3 fetch: plain names only	fetch a/b
+no	A-R3 fetch: plain names only	fetch _r
+no	A-R3 fetch: plain names only	fetch .x
+no	A-R3 fetch: plain names only	fetch origin ^main
+no	A-R3 fetch: plain names only	fetch origin .x
+no	A-R3 fetch: plain names only	fetch origin /x
+no	A-R3 fetch: plain names only	fetch origin _x
+no	A-R3 fetch: plain names only	fetch origin refs/heads/*
+
+no	A-R3 fetch: no other option	fetch --force
+no	A-R3 fetch: no other option	fetch -f origin
+no	A-R3 fetch: no other option	fetch --upload-pack=x origin
+no	A-R3 fetch: no other option	fetch --depth=1
+no	A-R3 fetch: no other option	fetch --depth 1
+no	A-R3 fetch: no other option	fetch --prune-tags
+no	A-R3 fetch: no other option	fetch -P
+no	A-R3 fetch: no other option	fetch --refmap=x origin
+no	A-R3 fetch: no other option	fetch --recurse-submodules
+no	A-R3 fetch: no other option	fetch -u
+no	A-R3 fetch: no other option	fetch --update-head-ok
+no	A-R3 fetch: no other option	fetch --unshallow
+no	A-R3 fetch: no other option	fetch --shallow-since=x
+no	A-R3 fetch: no other option	fetch --output=x
+no	A-R3 fetch: no other option	fetch --porcelain
+no	A-R3 fetch: no other option	fetch --multiple
+no	A-R3 fetch: no other option	fetch -j4
+no	A-R3 fetch: no other option	fetch --write-fetch-head
+no	A-R3 fetch: no other option	fetch --set-upstream
+no	A-R3 fetch: no other option	fetch --stdin
+no	A-R3 fetch: no other option	fetch --atomic
+no	A-R3 fetch: no other option	fetch origin -x
+no	A-R3 fetch: no other option	fetch -qf

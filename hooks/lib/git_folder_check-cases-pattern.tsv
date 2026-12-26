@@ -1,0 +1,334 @@
+# git_folder_check-cases-pattern.tsv -- written rows of git_folder_check.test.py: the one pattern, A-R1.
+# Card: docs/features/git-guard-folder-checks-and-secret-reads.md.
+#
+# want <TAB> rule <TAB> line
+#   pass / ask : passes(line) must be True / False
+#   yes / no   : is_look_up(command, words) must be True / False; the third field is the command and
+#                its words, split at single spaces
+# Stand-ins, filled in by the test: <feat> a repository on a feature branch, <main> one on main,
+# <plain> a folder in no repository, <other> a folder in no repository that holds projects,
+# <missing> no such folder, <tmp> the folder of them all, <newline> <tab> <cr> <nbsp> one such character.
+# ~ is the test's own HOME, which holds the repository ~/feat and the plain folder ~/notrepo.
+
+pass	A-R1 between steps	git -C <feat> status; git -C <feat> log
+pass	A-R1 between steps	git -C <feat> status && git -C <feat> log
+pass	A-R1 between steps	git -C <feat> status || git -C <feat> log
+pass	A-R1 between steps	git -C <feat> status | head -1
+pass	A-R1 between steps	git -C <feat> status<newline>git -C <feat> log
+pass	A-R1 between steps	git -C <feat> status;git -C <feat> log
+pass	A-R1 between steps	git -C <feat> status&&ls
+pass	A-R1 between steps	ls||pwd
+pass	A-R1 between steps	ls|wc -l
+pass	A-R1 between steps	git -C <feat> status;
+pass	A-R1 between steps	git -C <feat> status<newline>
+pass	A-R1 between steps	<newline>  git -C <feat> status
+pass	A-R1 between steps	git<tab>-C <feat><tab>status
+
+# 'no &' only keeps the pattern small: each step is judged whichever sign separates them
+ask	A-R1 no & between steps	git -C <feat> status & ls
+ask	A-R1 no & between steps	git -C <feat> status &
+ask	A-R1 no & between steps	git -C <feat> status |& head
+ask	A-R1 no & between steps	git -C <feat> status &&& ls
+ask	A-R1 no & between steps	git -C <feat> status ;& ls
+
+pass	A-R1 word characters	echo aZ09._-+/:,@%
+pass	A-R1 word characters	echo a=b x1=2
+pass	A-R1 word characters	echo HEAD~1 HEAD^ main~2^ a~
+pass	A-R1 word characters	echo 3=x 3~ 3^
+pass	A-R1 word characters	ls ~/x
+pass	A-R1 word characters	echo ~/a/b
+
+ask	A-R1 = ~ ^ only behind a letter or digit	echo =x
+ask	A-R1 = ~ ^ only behind a letter or digit	echo ^x
+ask	A-R1 = ~ ^ only behind a letter or digit	echo ~x
+ask	A-R1 = ~ ^ only behind a letter or digit	ls ~
+ask	A-R1 = ~ ^ only behind a letter or digit	echo .=x
+ask	A-R1 = ~ ^ only behind a letter or digit	echo a==b
+ask	A-R1 = ~ ^ only behind a letter or digit	echo a^^
+ask	A-R1 = ~ ^ only behind a letter or digit	echo a~~
+ask	A-R1 = ~ ^ only behind a letter or digit	echo /~x
+ask	A-R1 = ~ ^ only behind a letter or digit	echo -^x
+ask	A-R1 = ~ ^ only behind a letter or digit	echo '1'=x
+
+ask	A-R1 no other characters in a word	echo é
+ask	A-R1 no other characters in a word	echo a<nbsp>b
+ask	A-R1 no other characters in a word	echo a<cr>
+ask	A-R1 no other characters in a word	echo *
+ask	A-R1 no other characters in a word	echo ?
+ask	A-R1 no other characters in a word	echo [a]
+ask	A-R1 no other characters in a word	echo {a,b}
+ask	A-R1 no other characters in a word	echo (a)
+ask	A-R1 no other characters in a word	echo a)
+ask	A-R1 no other characters in a word	echo !x
+
+ask	A-R1 no comment	#x
+ask	A-R1 no comment	ls # note
+ask	A-R1 no comment	# git -C <feat> status
+ask	A-R1 no comment	echo a#b
+
+ask	A-R1 no backslash outside quotes	echo a\ b
+ask	A-R1 no backslash outside quotes	echo a\<newline>b
+ask	A-R1 no backslash outside quotes	echo \;
+ask	A-R1 no backslash outside quotes	ls \
+
+ask	A-R1 no input redirection or heredoc	cat < a.js
+ask	A-R1 no input redirection or heredoc	cat <a.js
+ask	A-R1 no input redirection or heredoc	cat <<EOF
+ask	A-R1 no input redirection or heredoc	cat <<<x
+ask	A-R1 no input redirection or heredoc	cat <(ls)
+ask	A-R1 no input redirection or heredoc	cat <> a.js
+
+ask	A-R1 no if, loop, brace or bracket	if true; then ls; fi
+ask	A-R1 no if, loop, brace or bracket	for x in a; do ls; done
+ask	A-R1 no if, loop, brace or bracket	while ls; do pwd; done
+ask	A-R1 no if, loop, brace or bracket	{ ls; }
+ask	A-R1 no if, loop, brace or bracket	( ls )
+ask	A-R1 no if, loop, brace or bracket	! ls
+ask	A-R1 no if, loop, brace or bracket	ls; fi
+ask	A-R1 no if, loop, brace or bracket	time ls
+
+pass	A-R1 anything in single quotes	echo ';&<>(){}[]*?#!\ $x $(y) ${z} `a` "'
+pass	A-R1 anything in single quotes	echo 'a<newline>b'
+pass	A-R1 anything in single quotes	echo ''
+pass	A-R1 anything in single quotes	echo a'b c'd
+
+ask	A-R1 open single quote	echo 'open
+ask	A-R1 open single quote	echo a'
+
+pass	A-R1 double quotes	echo ";&|<>(){}[]*?#!"
+pass	A-R1 double quotes	echo "a<newline>b"
+pass	A-R1 double quotes	echo ""
+pass	A-R1 double quotes	echo a"b c"d
+pass	A-R1 double quotes	echo "a=^~é"
+
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "it's"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "a\b"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "\$x"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "`ls`"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "${W}"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "$1"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "$$"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "$!"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "a$"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "$ x"
+ask	A-R1 not in double quotes: ' \ backtick other-$	echo "open
+
+ask	A-R1 no backtick	echo `ls`
+ask	A-R1 no backtick	echo a`
+
+pass	A-R1 $NAME, $? and $(...)	echo $W
+pass	A-R1 $NAME, $? and $(...)	echo $?
+pass	A-R1 $NAME, $? and $(...)	echo $_x9
+pass	A-R1 $NAME, $? and $(...)	echo $HOME
+pass	A-R1 $NAME, $? and $(...)	echo "$W" "$?"
+pass	A-R1 $NAME, $? and $(...)	echo $(pwd)
+pass	A-R1 $NAME, $? and $(...)	echo "$(pwd)"
+pass	A-R1 $NAME, $? and $(...)	echo "at: $W done"
+pass	A-R1 $NAME, $? and $(...)	echo a$W
+pass	A-R1 $NAME, $? and $(...)	echo "$(ls a.js) $W"
+pass	A-R1 $NAME, $? and $(...)	echo '$(rm a.js)'
+pass	A-R1 $NAME, $? and $(...)	echo x$(pwd)y
+
+ask	A-R1 no other form of $	echo ${W}
+ask	A-R1 no other form of $	echo $1
+ask	A-R1 no other form of $	echo $$
+ask	A-R1 no other form of $	echo $!
+ask	A-R1 no other form of $	echo $#
+ask	A-R1 no other form of $	echo $@
+ask	A-R1 no other form of $	echo $*
+ask	A-R1 no other form of $	echo $-
+ask	A-R1 no other form of $	echo $
+ask	A-R1 no other form of $	echo $'a'
+ask	A-R1 no other form of $	echo $"a"
+ask	A-R1 no other form of $	echo $[1]
+ask	A-R1 no other form of $	echo $((1+1))
+
+pass	A-R1 what may stand behind a variable	echo $W x
+pass	A-R1 what may stand behind a variable	echo $W<tab>x
+pass	A-R1 what may stand behind a variable	echo $W<newline>ls
+pass	A-R1 what may stand behind a variable	echo $W;ls
+pass	A-R1 what may stand behind a variable	echo $W|wc
+pass	A-R1 what may stand behind a variable	echo $W||ls
+pass	A-R1 what may stand behind a variable	echo $W/x
+pass	A-R1 what may stand behind a variable	echo "$W"
+pass	A-R1 what may stand behind a variable	echo "$W/x"
+pass	A-R1 what may stand behind a variable	echo $(ls $W)
+pass	A-R1 what may stand behind a variable	echo "$W x"
+pass	A-R1 what may stand behind a variable	echo "$W<tab>x"
+pass	A-R1 what may stand behind a variable	echo "$W<newline>x"
+pass	A-R1 what may stand behind a variable	echo "$W;x"
+pass	A-R1 what may stand behind a variable	echo "$W|x"
+pass	A-R1 what may stand behind a variable	echo "$W)"
+pass	A-R1 what may stand behind a variable	echo $?/x
+pass	A-R1 what may stand behind a variable	echo $?;ls
+pass	A-R1 what may stand behind a variable	echo "$? x"
+pass	A-R1 what may stand behind a variable	echo "rc=$?"
+pass	A-R1 what may stand behind a variable	echo $?
+
+ask	A-R1 nothing else may stand behind a variable	echo $W[1]
+ask	A-R1 nothing else may stand behind a variable	echo "$W[1]"
+ask	A-R1 nothing else may stand behind a variable	echo "$W[X]"
+ask	A-R1 nothing else may stand behind a variable	echo $W]
+ask	A-R1 nothing else may stand behind a variable	echo $W:h
+ask	A-R1 nothing else may stand behind a variable	echo "$W:h"
+ask	A-R1 nothing else may stand behind a variable	echo $W:s/a/$X/
+ask	A-R1 nothing else may stand behind a variable	echo "$W]"
+ask	A-R1 nothing else may stand behind a variable	echo $W{a}
+ask	A-R1 nothing else may stand behind a variable	echo "$W{"
+ask	A-R1 nothing else may stand behind a variable	echo "$W}"
+ask	A-R1 nothing else may stand behind a variable	echo $W.txt
+ask	A-R1 nothing else may stand behind a variable	echo "$W.txt"
+ask	A-R1 nothing else may stand behind a variable	echo "$W-x"
+ask	A-R1 nothing else may stand behind a variable	echo "$W=x"
+ask	A-R1 nothing else may stand behind a variable	echo "$W,x"
+ask	A-R1 nothing else may stand behind a variable	echo "$W@x"
+ask	A-R1 nothing else may stand behind a variable	echo "$W%x"
+ask	A-R1 nothing else may stand behind a variable	echo "$W+x"
+ask	A-R1 nothing else may stand behind a variable	echo "$W~"
+ask	A-R1 nothing else may stand behind a variable	echo "$W^x"
+ask	A-R1 nothing else may stand behind a variable	echo $W&&ls
+ask	A-R1 nothing else may stand behind a variable	echo "$W&"
+ask	A-R1 nothing else may stand behind a variable	echo $W>/dev/null
+ask	A-R1 nothing else may stand behind a variable	echo "$W<"
+ask	A-R1 nothing else may stand behind a variable	echo $W'x'
+ask	A-R1 nothing else may stand behind a variable	echo $W$X
+ask	A-R1 nothing else may stand behind a variable	echo "$W$X"
+ask	A-R1 nothing else may stand behind a variable	echo "$W("
+ask	A-R1 nothing else may stand behind a variable	echo "$W#x"
+ask	A-R1 nothing else may stand behind a variable	echo "$W*"
+ask	A-R1 nothing else may stand behind a variable	echo "$W?"
+ask	A-R1 nothing else may stand behind a variable	echo "$W!"
+ask	A-R1 nothing else may stand behind a variable	echo $?[X]
+ask	A-R1 nothing else may stand behind a variable	echo "$?[PATH=5]"
+ask	A-R1 nothing else may stand behind a variable	echo $?:h
+ask	A-R1 nothing else may stand behind a variable	echo "$?x"
+
+pass	A-R1 inside $(...): a line of its own	echo "$(git -C <feat> status --short)"
+pass	A-R1 inside $(...): a line of its own	echo $(git -C <feat> log -1; pwd)
+pass	A-R1 inside $(...): a line of its own	P=$(ls a.js)
+pass	A-R1 inside $(...): a line of its own	echo $(echo 'a;b')
+pass	A-R1 inside $(...): a line of its own	echo $(cat a.js | head -1)
+
+ask	A-R1 inside $(...): no bracket	echo $(echo $(pwd))
+ask	A-R1 inside $(...): no bracket	echo "$(echo "$(pwd)")"
+ask	A-R1 inside $(...): no bracket	echo $(echo '(')
+ask	A-R1 inside $(...): no bracket	echo "$(echo ')')"
+ask	A-R1 inside $(...): no bracket	echo $(echo ")")
+
+ask	A-R1 inside $(...): must pass itself	echo $(rm a.js)
+ask	A-R1 inside $(...): must pass itself	echo "$(git -C <main> commit -m x)"
+ask	A-R1 inside $(...): must pass itself	P=$(git -C <feat> branch newname)
+ask	A-R1 inside $(...): must pass itself	echo $(ls > out.txt)
+ask	A-R1 inside $(...): must pass itself	echo $(echo hi; touch x)
+ask	A-R1 inside $(...): must pass itself	echo $(ls &)
+ask	A-R1 inside $(...): must pass itself	X=$(rm a.js)
+ask	A-R1 inside $(...): must pass itself	echo "a $(pwd) $(rm a.js)"
+ask	A-R1 inside $(...): must pass itself	cat $(git -C <feat> fetch origin main:z)
+
+pass	A-R1 NAME=value alone	X=1; git -C <feat> status
+pass	A-R1 NAME=value alone	X=; ls
+pass	A-R1 NAME=value alone	AB=x; ls
+pass	A-R1 NAME=value alone	A1=x; ls
+pass	A-R1 NAME=value alone	X="a b"; ls
+pass	A-R1 NAME=value alone	X='a;b'; ls
+pass	A-R1 NAME=value alone	X=~/x; ls
+pass	A-R1 NAME=value alone	X=a=b; ls
+pass	A-R1 NAME=value alone	X=$W; ls
+pass	A-R1 NAME=value alone	X=$(pwd); ls
+pass	A-R1 NAME=value alone	X=1<newline>ls
+pass	A-R1 NAME=value alone	ls && X=1
+pass	A-R1 NAME=value alone	P="<feat>"; git -C "$P" log
+
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	ABC=x; ls
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	a=x; ls
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	Ab=x; ls
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	A_=x; ls
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	1A=x; ls
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	PATH=/x; git -C <feat> status
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	HOME=/x; git -C <feat> status
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	IFS=/; git -C <feat> status
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	GIT_DIR=x; git -C <feat> status
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	GIT_EXTERNAL_DIFF=x; git -C <feat> diff
+ask	A-R1 NAME is one capital, or a capital and a capital or digit	path=/x; git -C <feat> status
+
+# 'NAME=value before a command' only keeps the pattern small: no allowed NAME changes what runs
+ask	A-R1 NAME=value is a step of its own	X=1 git -C <feat> status
+ask	A-R1 NAME=value is a step of its own	X=1 ls
+ask	A-R1 NAME=value is a step of its own	X=1 Y=2
+ask	A-R1 NAME=value is a step of its own	ls X=1
+ask	A-R1 NAME=value is a step of its own	git -C <feat> log A=1
+ask	A-R1 NAME=value is a step of its own	X+=1
+ask	A-R1 NAME=value is a step of its own	X[1]=a
+ask	A-R1 NAME=value is a step of its own	X=(a b)
+ask	A-R1 NAME=value is a step of its own	X=a*
+ask	A-R1 NAME=value is a step of its own	X=<out
+
+pass	A-R1 output to /dev/null or joined	git -C <feat> status >/dev/null
+pass	A-R1 output to /dev/null or joined	git -C <feat> status 2>/dev/null
+pass	A-R1 output to /dev/null or joined	git -C <feat> status > /dev/null
+pass	A-R1 output to /dev/null or joined	git -C <feat> status 2> /dev/null
+pass	A-R1 output to /dev/null or joined	git -C <feat> status 2>&1
+pass	A-R1 output to /dev/null or joined	git -C <feat> status >/dev/null 2>&1
+pass	A-R1 output to /dev/null or joined	ls 2>/dev/null; pwd
+pass	A-R1 output to /dev/null or joined	git -C <feat> log >/dev/null -3
+pass	A-R1 output to /dev/null or joined	git -C <feat> status 2>&1 | head
+pass	A-R1 output to /dev/null or joined	ls >/dev/null|wc
+pass	A-R1 output to /dev/null or joined	ls 2>&1;pwd
+
+ask	A-R1 no other output form	ls >o
+ask	A-R1 no other output form	ls > o
+ask	A-R1 no other output form	ls >>/dev/null
+ask	A-R1 no other output form	ls 1>/dev/null
+ask	A-R1 no other output form	ls 3>/dev/null
+ask	A-R1 no other output form	ls 10>/dev/null
+ask	A-R1 no other output form	ls >&2
+ask	A-R1 no other output form	ls 1>&2
+ask	A-R1 no other output form	ls &>/dev/null
+ask	A-R1 no other output form	ls >&/dev/null
+ask	A-R1 no other output form	ls >|/dev/null
+ask	A-R1 no other output form	ls >  /dev/null
+ask	A-R1 no other output form	ls >/dev/nullx
+ask	A-R1 no other output form	ls >/dev/stdout
+ask	A-R1 no other output form	ls >/dev/tty
+ask	A-R1 no other output form	ls 2>o
+ask	A-R1 no other output form	ls 2>&1x
+
+ask	A-R1 output form stands behind a space	ls>/dev/null
+ask	A-R1 output form stands behind a space	ls a2>/dev/null
+ask	A-R1 output form stands behind a space	ls 'a'2>&1
+
+# '>/dev/null at the start of a step' only keeps the pattern small
+ask	A-R1 output needs a word before it in its step	>/dev/null ls
+ask	A-R1 output needs a word before it in its step	ls; >/dev/null ls
+ask	A-R1 output needs a word before it in its step	2>&1 ls
+ask	A-R1 output needs a word before it in its step	ls; 2>/dev/null
+ask	A-R1 output needs a word before it in its step	ls | >/dev/null cat
+ask	A-R1 output needs a word before it in its step	>/dev/null git -C <feat> log
+
+ask	A-R1 NAME=value stands alone, also without output	X=1 >/dev/null; ls
+ask	A-R1 NAME=value stands alone, also without output	X=1 2>&1; ls
+
+ask	A-R1 each step is git, a listed program or NAME=value	python3 x.py
+ask	A-R1 each step is git, a listed program or NAME=value	npm test
+ask	A-R1 each step is git, a listed program or NAME=value	rm a.js
+ask	A-R1 each step is git, a listed program or NAME=value	tee out
+ask	A-R1 each step is git, a listed program or NAME=value	printf -v PATH %s /x
+ask	A-R1 each step is git, a listed program or NAME=value	touch x
+ask	A-R1 each step is git, a listed program or NAME=value	find . -delete
+ask	A-R1 each step is git, a listed program or NAME=value	env ls
+ask	A-R1 each step is git, a listed program or NAME=value	command ls
+ask	A-R1 each step is git, a listed program or NAME=value	export X=1
+ask	A-R1 each step is git, a listed program or NAME=value	eval ls
+ask	A-R1 each step is git, a listed program or NAME=value	xargs rm
+ask	A-R1 each step is git, a listed program or NAME=value	sort -o a a
+ask	A-R1 each step is git, a listed program or NAME=value	awk 1
+ask	A-R1 each step is git, a listed program or NAME=value	true
+ask	A-R1 each step is git, a listed program or NAME=value	/bin/ls
+ask	A-R1 each step is git, a listed program or NAME=value	/usr/bin/git -C <feat> status
+ask	A-R1 each step is git, a listed program or NAME=value	GIT -C <feat> status
+ask	A-R1 each step is git, a listed program or NAME=value	$G -C <feat> status
+ask	A-R1 each step is git, a listed program or NAME=value	$(echo git) status
+ask	A-R1 each step is git, a listed program or NAME=value	alias ls=rm
+ask	A-R1 each step is git, a listed program or NAME=value	ls; rm a.js
+ask	A-R1 each step is git, a listed program or NAME=value	rm a.js; ls
+ask	A-R1 each step is git, a listed program or NAME=value	ls | xargs rm

@@ -1,0 +1,270 @@
+# git_folder_check-cases-steps.tsv -- written rows of git_folder_check.test.py: what a step may be, A-R2 to A-R4, as whole lines.
+# Card: docs/features/git-guard-folder-checks-and-secret-reads.md.
+#
+# want <TAB> rule <TAB> line
+#   pass / ask : passes(line) must be True / False
+#   yes / no   : is_look_up(command, words) must be True / False; the third field is the command and
+#                its words, split at single spaces
+# Stand-ins, filled in by the test: <feat> a repository on a feature branch, <main> one on main,
+# <plain> a folder in no repository, <other> a folder in no repository that holds projects,
+# <missing> no such folder, <tmp> the folder of them all, <newline> <tab> <cr> <nbsp> one such character.
+# ~ is the test's own HOME, which holds the repository ~/feat and the plain folder ~/notrepo.
+
+pass	A-R2 git, at most one -C, a listed command	git status
+pass	A-R2 git, at most one -C, a listed command	git log -3
+pass	A-R2 git, at most one -C, a listed command	git -C <feat> log
+pass	A-R2 git, at most one -C, a listed command	git -C <main> log -1
+
+ask	A-R2 git, at most one -C, a listed command	git
+ask	A-R2 git, at most one -C, a listed command	git -C <feat>
+ask	A-R2 git, at most one -C, a listed command	git -C
+ask	A-R2 git, at most one -C, a listed command	git -C <feat> -C <main> log
+ask	A-R2 git, at most one -C, a listed command	git -c core.pager=x log
+ask	A-R2 git, at most one -C, a listed command	git --no-pager log
+ask	A-R2 git, at most one -C, a listed command	git --git-dir=<feat>/.git log
+ask	A-R2 git, at most one -C, a listed command	git -C<feat> log
+ask	A-R2 git, at most one -C, a listed command	git log -C <feat>
+ask	A-R2 git, at most one -C, a listed command	git -p log
+ask	A-R2 git, at most one -C, a listed command	git -C <feat> --no-pager log
+ask	A-R2 git, at most one -C, a listed command	git -C <feat> commit -m x
+ask	A-R2 git, at most one -C, a listed command	git commit -m x
+ask	A-R2 git, at most one -C, a listed command	git -C <feat> push
+
+pass	A-R2 folder: written, or exactly "$NAME"	git -C "$W" log
+pass	A-R2 folder: written, or exactly "$NAME"	git -C . log
+pass	A-R2 folder: written, or exactly "$NAME"	git -C sub log
+pass	A-R2 folder: written, or exactly "$NAME"	git -C sub/dir log
+pass	A-R2 folder: written, or exactly "$NAME"	git -C ~/feat log
+pass	A-R2 folder: written, or exactly "$NAME"	git -C '<tmp>/a b' log
+pass	A-R2 folder: written, or exactly "$NAME"	git -C "<tmp>/a b" log
+pass	A-R2 folder: written, or exactly "$NAME"	git -C "<tmp>/c^x=1~" log
+pass	A-R2 folder: written, or exactly "$NAME"	git -C '/a/$W' log
+pass	A-R2 folder: written, or exactly "$NAME"	git -C <missing> log
+
+ask	A-R2 folder: written, or exactly "$NAME"	git -C $W log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C ${W} log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C "${W}" log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C "$W/sub" log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C $W/sub log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C "/a/$W" log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C "$?" log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C "$(pwd)" log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C $(pwd) log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C "$W$X" log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C "$W""$X" log
+ask	A-R2 folder: written, or exactly "$NAME"	git -C "$W"/sub log
+
+ask	A-R2 folder outside quotes: no ^ or =, ~ only first	git -C c^x log -q
+ask	A-R2 folder outside quotes: no ^ or =, ~ only first	git -C a=b log -q
+ask	A-R2 folder outside quotes: no ^ or =, ~ only first	git -C a~b log -q
+ask	A-R2 folder outside quotes: no ^ or =, ~ only first	git -C <feat>/c^x log
+ask	A-R2 folder outside quotes: no ^ or =, ~ only first	git -C HEAD~1 log
+ask	A-R2 folder outside quotes: no ^ or =, ~ only first	git -C ~/a~b log
+ask	A-R2 folder outside quotes: no ^ or =, ~ only first	git -C a^ log
+
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> log $W
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> log "$W"
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> log $?
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> log "rc=$?"
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> log $(pwd)
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> log --format=$W
+ask	A-R2 no $ outside single quotes in another word	git log $W
+ask	A-R2 no $ outside single quotes in another word	git $W
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> $S
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> diff "$O"
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> fetch origin $W
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> grep "$W"
+ask	A-R2 no $ outside single quotes in another word	git -C <feat> log -1 $(echo --output=x)
+
+pass	A-R2 no $ outside single quotes in another word	git -C <feat> log --format='$H'
+pass	A-R2 no $ outside single quotes in another word	git -C <feat> grep '$x'
+
+ask	A-R2 every word with - is listed, also behind --	git -C <feat> log -- --output=out.txt
+ask	A-R2 every word with - is listed, also behind --	git -C <feat> diff --output=x
+ask	A-R2 every word with - is listed, also behind --	git -C <feat> log --since 2.days
+ask	A-R2 every word with - is listed, also behind --	git -C <feat> log '--output=x'
+ask	A-R2 every word with - is listed, also behind --	git -C <feat> log "--output"=x
+ask	A-R2 every word with - is listed, also behind --	git -C <feat> grep -- -x
+ask	A-R2 every word with - is listed, also behind --	git -C <feat> log --oneline --output=x
+
+pass	A-R2 every word with - is listed, also behind --	git -C <feat> log --since=2.days
+pass	A-R2 every word with - is listed, also behind --	git -C <feat> log '--oneline'
+pass	A-R2 every word with - is listed, also behind --	git -C <feat> log -- a.js --stat
+pass	A-R2 every word with - is listed, also behind --	git -C <feat> log --oneline -5 main..HEAD -- a.js
+
+ask	A-R2 diff names nothing outside its folder	git -C <feat> diff /etc a
+ask	A-R2 diff names nothing outside its folder	git -C <feat> diff ../x
+ask	A-R2 diff names nothing outside its folder	git -C <feat> diff a/..
+ask	A-R2 diff names nothing outside its folder	git -C <feat> diff ..
+ask	A-R2 diff names nothing outside its folder	git -C <feat> diff '/tmp/x'
+ask	A-R2 diff names nothing outside its folder	git -C <feat> diff '../x'
+ask	A-R2 diff names nothing outside its folder	git -C <feat> diff "a/../../b"
+ask	A-R2 diff names nothing outside its folder	git -C <feat> diff -- /x
+ask	A-R2 diff names nothing outside its folder	git -C <feat> diff ~/x
+ask	A-R2 diff names nothing outside its folder	git diff ../a
+ask	A-R2 diff names nothing outside its folder	git diff /a /b
+
+pass	A-R2 diff: a range is not such a word	git -C <feat> diff main..HEAD
+pass	A-R2 diff: a range is not such a word	git -C <feat> diff main...HEAD
+pass	A-R2 diff: a range is not such a word	git -C <feat> diff HEAD..
+pass	A-R2 diff: a range is not such a word	git -C <feat> diff ..HEAD
+pass	A-R2 diff: a range is not such a word	git diff main..HEAD
+pass	A-R2 diff: a range is not such a word	git -C <feat> diff HEAD~1 HEAD -- sub/b.js
+
+ask	A-R2 diff, two names, folder in no repository	git -C <plain> diff m o
+ask	A-R2 diff, two names, folder in no repository	git -C "<plain>" diff m o
+ask	A-R2 diff, two names, folder in no repository	git -C '<plain>' diff m o
+ask	A-R2 diff, two names, folder in no repository	git -C <plain> diff a b -- c
+ask	A-R2 diff, two names, folder in no repository	git -C <plain> diff m --stat o
+ask	A-R2 diff, two names, folder in no repository	git -C <missing> diff m o
+ask	A-R2 diff, two names, folder in no repository	git -C ~/notrepo diff a b
+ask	A-R2 diff, two names, folder in no repository	git -C ~/missing diff a b
+ask	A-R2 diff, two names, folder in no repository	git -C <tmp> diff m o
+
+# the test runs passes() inside a repository, so a relative folder would be found there
+ask	A-R2 diff, two names, folder not starting with / or ~/	git -C . diff a.js sub/b.js
+ask	A-R2 diff, two names, folder not starting with / or ~/	git -C sub diff b.js c.js
+ask	A-R2 diff, two names, folder not starting with / or ~/	git -C docs diff a b
+
+pass	A-R2 diff, folder rule leaves these	git -C <plain> diff m
+pass	A-R2 diff, folder rule leaves these	git -C <plain> diff --stat
+pass	A-R2 diff, folder rule leaves these	git -C <plain> diff --stat -- m
+pass	A-R2 diff, folder rule leaves these	git -C <feat>/sub diff a b
+pass	A-R2 diff, folder rule leaves these	git -C <main> diff HEAD~1 HEAD
+pass	A-R2 diff, folder rule leaves these	git -C "<feat>" diff HEAD~1 HEAD
+pass	A-R2 diff, folder rule leaves these	git -C '<feat>' diff HEAD~1 HEAD
+pass	A-R2 diff, folder rule leaves these	git -C ~/feat diff HEAD~1 HEAD
+pass	A-R2 diff, folder rule leaves these	git -C . diff a.js
+pass	A-R2 diff, folder rule leaves these	git diff HEAD~1 HEAD
+pass	A-R2 diff, folder rule leaves these	git -C <plain> log a b
+
+# 'What could slip through', Part B: the folder is not written out, so it is not looked up
+pass	A-R2 diff: the gaps the card accepts	git -C "$W" diff HEAD~1 HEAD
+pass	A-R2 diff: the gaps the card accepts	W=<plain>; git -C "$W" diff a b
+pass	A-R2 diff: the gaps the card accepts	cd <plain>; git -C <feat> status; git diff a b
+pass	A-R2 diff: the gaps the card accepts	git -C <feat> status; cd <plain>; git diff a b
+
+pass	A-R3 fetch	git -C <feat> fetch
+pass	A-R3 fetch	git -C <feat> fetch -q origin
+pass	A-R3 fetch	git -C <feat> fetch origin main feat/x
+pass	A-R3 fetch	git -C <feat> fetch --prune --tags origin
+pass	A-R3 fetch	git fetch origin
+
+ask	A-R3 fetch	git -C <feat> fetch origin main:main
+ask	A-R3 fetch	git -C <feat> fetch origin +main
+ask	A-R3 fetch	git -C <feat> fetch https://example.invalid/r
+ask	A-R3 fetch	git -C <feat> fetch --force origin
+ask	A-R3 fetch	git -C <feat> fetch --depth=1
+ask	A-R3 fetch	git -C <feat> fetch --upload-pack=x origin
+ask	A-R3 fetch	git -C <feat> fetch <main>
+ask	A-R3 fetch	git -C <feat> fetch origin main:sneak
+
+pass	A-R4 programs, with any words	cat a.js
+pass	A-R4 programs, with any words	cd <feat>
+pass	A-R4 programs, with any words	cut -c1 a.js
+pass	A-R4 programs, with any words	date -u +%F
+pass	A-R4 programs, with any words	echo -n hi
+pass	A-R4 programs, with any words	grep -rn x .
+pass	A-R4 programs, with any words	head -n 5 a.js
+pass	A-R4 programs, with any words	ls -la
+pass	A-R4 programs, with any words	pwd -P
+pass	A-R4 programs, with any words	readlink -f a.js
+pass	A-R4 programs, with any words	stat -f %z a.js
+pass	A-R4 programs, with any words	tail -5 a.js
+pass	A-R4 programs, with any words	tr -d x
+pass	A-R4 programs, with any words	wc -l a.js
+pass	A-R4 programs, with any words	cat "$W/x"
+pass	A-R4 programs, with any words	echo "$(date)"
+pass	A-R4 programs, with any words	ls --output=x
+pass	A-R4 programs, with any words	head --web -w a.js
+
+pass	A-R4 sed -n <line>p or <line>,<line>p, then files	sed -n 5p a.js
+pass	A-R4 sed -n <line>p or <line>,<line>p, then files	sed -n 1,5p a.js sub/b.js
+pass	A-R4 sed -n <line>p or <line>,<line>p, then files	sed -n '1,5p'
+pass	A-R4 sed -n <line>p or <line>,<line>p, then files	sed -n "1p" a.js
+pass	A-R4 sed -n <line>p or <line>,<line>p, then files	sed -n 12,345p
+
+ask	A-R4 no other sed	sed 5p a.js
+ask	A-R4 no other sed	sed -n a.js
+ask	A-R4 no other sed	sed -n
+ask	A-R4 no other sed	sed
+ask	A-R4 no other sed	sed -n 5d a.js
+ask	A-R4 no other sed	sed -n 'w out' a.js
+ask	A-R4 no other sed	sed -n 1w a.js
+ask	A-R4 no other sed	sed -n '1p;w out' a.js
+ask	A-R4 no other sed	sed -n -e 5p a.js
+ask	A-R4 no other sed	sed -i -n 5p a.js
+ask	A-R4 no other sed	sed -n -i 5p a.js
+ask	A-R4 no other sed	sed -ni 5p a.js
+ask	A-R4 no other sed	sed -n '$p' a.js
+ask	A-R4 no other sed	sed -n /x/p a.js
+ask	A-R4 no other sed	sed -n 1,5p,w a.js
+ask	A-R4 no other sed	sed -n '1,5p;d' a.js
+ask	A-R4 no other sed	sed -n ,5p a.js
+ask	A-R4 no other sed	sed -n p a.js
+
+# macOS sed reads a word behind the script as a file name, so no real-git test can see this rule
+ask	A-R4 sed: no word behind the script starts with -	sed -n 5p -i a.js
+ask	A-R4 sed: no word behind the script starts with -	sed -n 1p -e p a.js
+ask	A-R4 sed: no word behind the script starts with -	sed -n 5p a.js --in-place
+ask	A-R4 sed: no word behind the script starts with -	sed -n 5p '-i' a.js
+ask	A-R4 sed: no word behind the script starts with -	sed -n 5p -- a.js
+
+pass	A-R4 gh: the listed views	gh pr view 190
+pass	A-R4 gh: the listed views	gh pr list --state all
+pass	A-R4 gh: the listed views	gh pr checks 3
+pass	A-R4 gh: the listed views	gh pr diff 3
+pass	A-R4 gh: the listed views	gh pr status
+pass	A-R4 gh: the listed views	gh run view 1 --log
+pass	A-R4 gh: the listed views	gh run list
+pass	A-R4 gh: the listed views	gh run watch 1
+pass	A-R4 gh: the listed views	gh issue view 2
+pass	A-R4 gh: the listed views	gh issue list
+pass	A-R4 gh: the listed views	gh repo view
+pass	A-R4 gh: the listed views	gh repo view o/r
+pass	A-R4 gh: the listed views	gh pr view 1 --json title --jq '.title'
+pass	A-R4 gh: the listed views	gh pr list --search '$x'
+pass	A-R4 gh: the listed views	gh pr view 3 -R o/r
+pass	A-R4 gh: the listed views	gh pr view 1 2>&1 | head
+
+ask	A-R4 gh: nothing but the listed views	gh
+ask	A-R4 gh: nothing but the listed views	gh pr
+ask	A-R4 gh: nothing but the listed views	gh pr merge 3
+ask	A-R4 gh: nothing but the listed views	gh pr create
+ask	A-R4 gh: nothing but the listed views	gh pr checkout 3
+ask	A-R4 gh: nothing but the listed views	gh pr close 3
+ask	A-R4 gh: nothing but the listed views	gh pr comment 3 --body x
+ask	A-R4 gh: nothing but the listed views	gh run cancel 1
+ask	A-R4 gh: nothing but the listed views	gh run rerun 1
+ask	A-R4 gh: nothing but the listed views	gh run delete 1
+ask	A-R4 gh: nothing but the listed views	gh issue create
+ask	A-R4 gh: nothing but the listed views	gh issue close 1
+ask	A-R4 gh: nothing but the listed views	gh repo clone o/r
+ask	A-R4 gh: nothing but the listed views	gh repo delete o/r
+ask	A-R4 gh: nothing but the listed views	gh api repos/o/r
+ask	A-R4 gh: nothing but the listed views	gh auth token
+ask	A-R4 gh: nothing but the listed views	gh auth status -t
+ask	A-R4 gh: nothing but the listed views	gh secret list
+ask	A-R4 gh: nothing but the listed views	gh -R o/r pr view 3
+ask	A-R4 gh: nothing but the listed views	gh pr --repo o/r view 3
+ask	A-R4 gh: nothing but the listed views	gh browse
+ask	A-R4 gh: nothing but the listed views	gh pr viewx 3
+
+ask	A-R4 gh: no --web and no w among short options	gh pr view 3 --web
+ask	A-R4 gh: no --web and no w among short options	gh pr view 3 --web=true
+ask	A-R4 gh: no --web and no w among short options	gh pr view 3 -w
+ask	A-R4 gh: no --web and no w among short options	gh pr view -cw 3
+ask	A-R4 gh: no --web and no w among short options	gh pr view -wc 3
+ask	A-R4 gh: no --web and no w among short options	gh pr view 3 '--web'
+ask	A-R4 gh: no --web and no w among short options	gh pr view 3 "-w"
+ask	A-R4 gh: no --web and no w among short options	gh repo view --web
+ask	A-R4 gh: no --web and no w among short options	gh issue view 1 -w
+ask	A-R4 gh: no --web and no w among short options	gh pr list -w
+ask	A-R4 gh: no --web and no w among short options	gh run view 1 --web
+
+ask	A-R4 gh: no $ outside single quotes	gh pr view $N
+ask	A-R4 gh: no $ outside single quotes	gh pr view "$N"
+ask	A-R4 gh: no $ outside single quotes	gh pr view $(cat a.js)
+ask	A-R4 gh: no $ outside single quotes	gh pr view 3 --repo=$R
+ask	A-R4 gh: no $ outside single quotes	gh pr view $?
+ask	A-R4 gh: no $ outside single quotes	gh pr list --search "$x"
