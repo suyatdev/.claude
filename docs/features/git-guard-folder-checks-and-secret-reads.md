@@ -1099,6 +1099,16 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     the card: `X=1 >/dev/null` and `X=1 2>&1` ask, `config --get merge.my_driver.name` passes. The card is silent on empty
     input; the tests want no `pass` for it.
   - Editing a `.tsv` or one of the `_live`, `_rig` and `_fuzz` files does not make the suite's marker stale: run it again.
+  - 2026-12-26, the code is in, not yet called by `git-guard.sh`. The suite passes (2441). Full size with real git: 99,190
+    runs of the listed forms and 20,000 made-up lines (4,037 passed, seed 7); none changed anything but what `fetch`
+    brings. Not yet seen by a reviewer. An empty `$()` asks, like an empty line; the card is silent on it.
+  - Two points found while building, both open, so the box stays open:
+    (1) `git -C '~/x' diff a b` with the `~` in quotes: the shell leaves such a `~` as it is, but the check looks at the
+    home folder. A-R2 wants the folder git really uses, so a quoted `~` has to ask there. Test first.
+    (2) A-R4 lets `sed -n 1p "$S" a.js` pass, so a variable can hold `-i`. With the `sed` of macOS that is only a file name
+    and nothing changes (tried in bash and zsh); GNU `sed`, which is not installed here, is documented to take options there.
+    Refusing `$` in a `sed` step, as for `gh`, would make 10 more of the 1,883 `git -C` commands ask that pass now, out
+    of 4,258 in session logs touched in the last 14 days. This changes A-R4, so Mark decides.
 - [ ] A1.2 — The two main-branch fixes (A-R6, A-R7) and the call in `git-guard.sh`, tests first; among them that
   `cd <link>/.. && git commit` is refused, and that every listed gap keeps today's answer
 - [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
