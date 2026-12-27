@@ -154,6 +154,9 @@ letter for letter; where the words here and the pattern differ, the pattern coun
   `--sort=` asks when it holds `%G` (also with a `-`, `+` or space between the two), `signature` or `remotename`. The
   first two start `gpg`, which writes into `~/.gnupg`; the third prints an address that can hold a stored token
   (measured in round 1). Mark chose this on 2026-12-26.
+- **No word holds `@{push}`,** in either case and wherever it stands, also in a format. When a branch follows an address
+  instead of a remote name, git prints that address, and a token stored in it (measured in round 2 with a made-up one).
+  `@{u}` does not, and may pass. Mark, 2026-12-27.
 
 | Command | What may follow; anything else asks |
 |---|---|
@@ -182,8 +185,9 @@ either case: with `--jq env` or `--jq '$ENV'`, `gh` prints every environment var
 one made-up variable; Mark, 2026-12-26).
 
 **So a line that passes reads and prints. The one thing it changes on disk is what `fetch` brings,** apart from what
-the tools keep for themselves: git's index, which `git status` refreshes, and the state and cache files of `gh`
-(measured). None of these touches a branch or a file of the project.
+the tools keep for themselves: git's index, which `git status` and `git diff` refresh; the packs that git tidies up
+behind a `fetch`, or fetches for a look-up in a partial clone; a stored login that git deletes when the server turns it
+down; and the state and cache files of `gh` (measured). None of these touches a branch or a file of the project.
 
 **A-R5. Reading a secret through git is refused.** A look-up naming a Part B secret path (`show <rev>:<path>`,
 `cat-file`, `grep`, `diff`) follows Part B: `secret-command-guard` refuses it, and one hook's refusal beats another's
@@ -230,6 +234,10 @@ mode is consulted. Input: the text of the command on stdin. Output: one of the f
 - **The 10 seconds** end the whole check, its runs of the guard included. Claude Code lets a command run when a hook
   passes Claude Code's own limit (600 seconds by default, by its documentation), so the check has to end first. A run
   of the guard that hangs is not waited for; it lives on until it ends by itself.
+- **Python runs apart from the folder.** `git-guard.sh` starts every Python call with `-I`, this check too. Without it a
+  file such as `types.py` or `json.py` in the folder is loaded instead of Python's own: the guard then let everything
+  through, and it ran that file (measured in round 2, on `main` as well). When the first call, which reads the command,
+  fails, the line is refused, as the head of `git-guard.sh` promises.
 - **Which text a second run gets:** for A-R6 the line behind the opening `cd`; for A-R7 the one step, without
   `-C <folder>`. So a second run never finds a `cd` to follow.
 
@@ -514,14 +522,14 @@ answer, and tried in bash and zsh on throwaway repositories. "Silent" means that
 
 | Way | Answer |
 |---|---|
-| **The folder is given in another way than by one written-out `cd` at the very start:** a second `cd`; a `cd` behind another step, in brackets, braces or an `if`; a `cd` with `-P`, `--`, `>/dev/null` or a comment next to it; `pushd`, or `chdir` in zsh; a relative path, a variable or `$(...)` as its folder; a path with a backslash (`my\ repo`), with an accented letter outside quotes, or with an apostrophe in double quotes; `HOME=<other>; cd ~/feat`; `GIT_DIR=<main>/.git git commit`; `cd ~` or `cd ~/` with nothing behind it; `command cd`, `builtin cd`, `\cd`, `"cd"` or `X=1 cd`; the word `cd` anywhere behind it, also as a message (`cd <main> && git commit -m cd`) | silent |
+| **The folder is given in another way than by one written-out `cd` at the very start:** a second `cd`; a `cd` behind another step, in brackets, braces or an `if`; a `cd` with `-P`, `--`, `>/dev/null` or a comment next to it, or with a comment line above it; `pushd`, or `chdir` in zsh; a relative path, a variable or `$(...)` as its folder; a path with a backslash (`my\ repo`), with an accented letter outside quotes, or with an apostrophe in double quotes; `HOME=<other>; cd ~/feat`; `GIT_DIR=<main>/.git git commit`; `cd ~` or `cd ~/` with nothing behind it; `command cd`, `builtin cd`, `\cd`, `"cd"` or `X=1 cd`; the word `cd` anywhere behind it, also as a message (`cd <main> && git commit -m cd`) | silent |
 | **git stands behind another word:** `if`, `while`, `!`, `do` in a loop (`for F in <main>; do git -C $F commit …`), `env`, `timeout 5`, `time -p`, `command -p`, `noglob`, `exec -a`, `nice`, `caffeinate`, `xargs`, `find -exec`, `bash -c '…'`, `eval '…'`, `trap '…'` | silent, also with `-C` |
 | **git or its command is not in the text:** `$G`, `$(echo git)`, `/usr/bin/gi?`, `git-commit`, `git $S`, `git {commit,-mx}`, `git $C <main> commit`, `git push $F` | silent; asks when the text shows both `git` and `-C`, as in `git -C <main> $S` |
 | **The command stands inside `"$(...)"` or backticks** | silent, also with `-C` |
-| **The shared lexer misses it:** on the line after a comment that ends in `\` or after a line that ends in `\\`; after `$'\''`; behind a redirection that starts a line, such as `echo hi` and, on the next line, `>/dev/null git commit -m x`. That one also commits on `main` from a session on `main` | silent, also with `-C` |
-| **A forced push that only the shell puts together:** `git push origin $'+HEAD'`, `git push $'--force' origin HEAD`, `git push origin {+HEAD,feat/x}` | silent; asks with `-C` |
+| **The shared lexer misses it:** on the line after a comment that ends in `\` or after a line that ends in `\\`; after `$'\''`; behind a redirection that starts a line, such as `echo hi` and, on the next line, `>/dev/null git commit -m x`. That one also commits on `main` from a session on `main`; between two heredocs that hold one apostrophe each (`It's`, `don't`) | silent, also with `-C` |
+| **A forced push that only the shell puts together:** `git push origin $'+HEAD'`, `git push $'--force' origin HEAD`, `git push origin {+HEAD,feat/x}`, `git push origin ${X:-+HEAD}` | silent; asks with `-C` |
 | **A shell alias of this machine:** `gcmsg x`, `gc -m x`, `gpf! origin HEAD` | silent |
-| **Another command moves `main`:** `merge`, `cherry-pick`, `revert`, `rebase` or `pull` there; `git push origin HEAD:main` or `--mirror`; `git switch main && git commit`; `update-ref`; an alias such as `git ci`; a write into the git folder (`echo 'ref: refs/heads/main' > "$D/HEAD"`) | silent; asks when a step has `-C` |
+| **Another command moves `main`:** `merge`, `cherry-pick`, `revert`, `rebase` or `pull` there; `git push origin HEAD:main` or `--mirror`; `git switch main && git commit`; `update-ref`; `send-pack --force`; a `+` in the setting `remote.origin.push`; an alias such as `git ci`; a write into the git folder (`echo 'ref: refs/heads/main' > "$D/HEAD"`) | silent; asks when a step has `-C` |
 | **A forced push with joined or shortened options:** `git push -fq`, `git push --forc` | silent; asks with `-C` |
 | **`-C` with a variable or a relative path, or twice, or a folder with a new line in its name; `--git-dir`; another option before the command**, as in `git -c a.b=c push --force` | asks; some such options, `--no-pager` among them, get the refusal |
 
@@ -532,11 +540,17 @@ fifth row for all of them, and most of the same row under Part B. The task has n
 Also open in Part A:
 
 - Another session switches the folder to main between the check and the commit.
-- A repository's own git settings or hooks can run programs during an allowed step, and in a mirror `fetch` moves the
-  local branches (measured).
+- A repository's own git settings or hooks, and the user's, can run programs during an allowed step, and in a mirror
+  `fetch` moves the local branches (measured). A `core.fsmonitor` program of the judged folder also runs while the guard
+  judges a commit there, before any question (measured in round 2).
 - `git-guard` sees only the Bash tool. A command given to another tool, such as `Monitor`, is not seen, as today.
 - `cat`, `grep` and the like may read any file on a line that passes, `<folder>/.git/config` with a stored token among
   them. Without a `-C` step such a line is silent today. The token rules of A-R2 hold for git's own commands only.
+- `fetch` and `ls-remote` print a token that stands as the user name in an address (`https://TOKEN@host/...`) when the
+  server turns it down (measured in round 2). The check does not know the address. Such a `git fetch` without `-C` is
+  silent today. Mark accepted this on 2026-12-27.
+- A checkout whose HEAD says `Main` or `MASTER`, as after `git switch Main` on a Mac disk: the name is compared letter
+  for letter, so a commit there moves `main` unseen, as today.
 - `cd <link>/../repo`, when the folder worked out from the text does not exist: bash then goes to the one on disk and
   committed on `main` there, unseen (measured). zsh, Claude's shell here, stops with an error.
 - A folder that git cannot open counts as in no repository: with `cd` that is silent, with `-C` it asks.
@@ -1008,6 +1022,10 @@ Scenario: a template file stays readable by commands
   relies on the lock. B1 still ships then, with the checks that held, because A1 needs it (A-R5). If Mark drops the
   lock after B3.0, Part B stays at B1 and B2, and this card then says plainly that "never" is not met. In that case
   these stay open: a script that opens the file itself, and every way listed for Part B under "What could slip through".
+- **Exception to the stop rule for A1 (Mark, 2026-12-27).** Round 2 found two ways to print a token stored in a remote's
+  address, and none to change anything. By the rule the look-ups would not ship. Mark chose to repair the first
+  (`@{push}`), to list the second (`fetch`) as a gap, and to ship. If a line that passes is later found to change a
+  branch, a project file, a setting or a remote, the look-ups go, without a further exception.
 
 ## Toolchain
 
@@ -1164,6 +1182,14 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     check now ends only itself, as the contract says. Module suite 2549 passed, `git-guard.test.sh` 918,
     `git-guard-quiet.test.sh` 219, none failed. Full size with real git: 99,190 runs of the listed forms and 20,000 made-up
     lines (4,150 passed, seed 26); none changed anything but what `fetch` brings. Reviewer round 2 is still to come.
+  - 2026-12-27, reviewer round 2 (Opus xhigh, on e828ed8d). It found no line that newly passes and changes something. Two
+    ways to print a stored token: see the exception behind the stop rule. One way round the refusals, older than this
+    card: a project file named `types.py`, `json.py` or one of eight more switches the guard off. The main session ran
+    that one and `@{push}` again and saw the same, `@{push}` only with `push.default` set to `current`.
+  - To do, tests first: `@{push}` asks; `-I` on every Python call of `git-guard.sh`; a reader that fails refuses; the
+    10 seconds also hold when the caller blocks the signal; a row for `:` in a remote name; rows for the new gaps.
+  - `secret-command-guard`, `merge-guard` and other hooks have the same Python calls without `-I`. Mark: repair them right
+    after this part, in a change of its own.
   - The replay (a helper's numbers) stands under "Evidence, Part A".
 - [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
   among it that Claude writes the folder variable in quotes: `git -C "$W"`
