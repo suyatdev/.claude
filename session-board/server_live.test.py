@@ -21,6 +21,7 @@ import contextlib
 import json
 import os
 import shutil
+import re
 import resource
 import signal
 import socket
@@ -30,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+from urllib.parse import quote
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(_HERE)  # `-I` keeps this script's folder off sys.path
@@ -236,6 +238,23 @@ def _():
         beats = [e for e in quiet if e["event"] == "beat"]
         expect(len(beats) >= 2 and all(len(e["data"]) == 1 and e["data"][0] for e in beats), "beats in 1 s at BEAT 0.2:", [(e["event"], e["data"]) for e in quiet])
         expect(all(e["event"] == "beat" for e in quiet), "an event that is not a beat, with nothing changed:", [e["event"] for e in quiet])
+
+
+@test("stream: a beat comes every BEAT seconds also while the board changes all the time")
+def _():
+    with board(BEAT=0.3) as b:
+        s = b.stream()
+        s.board(what="the object at once")
+        sent = ["n{}".format(i) for i in range(15)]
+        for focus in sent:
+            b.engine.publish(board_object(focus=focus))
+            time.sleep(0.1)  # a new object every 0.1 s for 1.5 s: never 0.3 s of quiet
+        last = s.wait(lambda e: e["event"] == "board" and kk.parse_event_object(e)["focus"] == sent[-1], 3.0, "the last object")
+        before = s.seen[:s.seen.index(last)]
+        beats = [e for e in before if e["event"] == "beat"]
+        expect(len(beats) >= 3, "beats before the last object, at BEAT 0.3 and an object every 0.1 s:", [e["event"] for e in before])
+        arrived = {kk.parse_event_object(e)["focus"] for e in s.seen if e["event"] == "board"}
+        expect(set(sent) <= arrived, "an object that was the newest for 0.1 s never arrived:", sorted(set(sent) - arrived))
 
 
 @test("stream: a ninth is 503, and one that closes makes room at once")
@@ -521,6 +540,20 @@ server.PORT = int(sys.argv[3])
 server.PAGE = sys.argv[4]
 sys.exit(server.main(collect.Tools(sys.argv[5], sys.argv[6], "/usr/bin/git")))
 '''
+SLOW_START_DRIVER = DRIVER.replace("import server\n", """import server
+import engine
+import time
+started = engine.Engine.start
+
+
+def slow_start(self):
+    open(sys.argv[7], "w").close()
+    time.sleep(1.0)
+    started(self)
+
+
+engine.Engine.start = slow_start
+""")
 FAKE_PULLS = '{"data": {"repository": {"open": {"nodes": []}, "any": {"nodes": []}}}}'
 
 
@@ -643,21 +676,21 @@ def _():
             expect(b.port > 0 and len(b.token) >= 43, "port or token:", b.port, len(b.token))
 
 
-def child(home, port, page):
+def child(home, port, page, driver_text=DRIVER, *more):
     """`server.main` in a process of its own, on a home and a port of its own; the driver lives in the home folder."""
     claude, gh = fake_tools(home)
     driver = J(home, "driver.py")
     with open(driver, "w", encoding="utf-8") as handle:
-        handle.write(DRIVER)
+        handle.write(driver_text)
     out, err = open(J(home, "child.out"), "wb"), open(J(home, "child.err"), "wb")
-    argv = [sys.executable, "-I", driver, _HERE, J(os.path.dirname(_HERE), "hooks", "lib"), str(port), page, claude, gh]
+    argv = [sys.executable, "-I", driver, _HERE, J(os.path.dirname(_HERE), "hooks", "lib"), str(port), page, claude, gh] + list(more)
     proc = subprocess.Popen(argv, cwd=home, env={"HOME": home, "PATH": "/usr/bin:/bin"}, stdout=out, stderr=err)
     out.close()
     err.close()
     return proc
 
 
-def start_and_stop(number):
+def start_and_stop(number, open_page=False):
     with kit.home() as home:
         folder = write_config(home)
         page = J(home, "index.html")
@@ -677,8 +710,17 @@ def start_and_stop(number):
             expect(os.path.isdir(judges), "the judges folder was not made")
             for path in (folder, judges):
                 expect(os.stat(path).st_mode & 0o777 == 0o700, path.replace(home, "~"), "is not 0700")
+            page_open = None
+            if open_page:
+                token = re.search(r'BOARD_TOKEN="([^"]+)"', reply.text).group(1)
+                page_open = kk.Stream(port, "/api/events?t=" + quote(token), [("Host", "127.0.0.1:{}".format(port))])
+                expect(page_open.reply.status == 200, "the stream:", page_open.reply.status)
+                page_open.board(BOOT, "the first object of a real engine")
             proc.send_signal(number)
             code = proc.wait(timeout=8)
+            if page_open is not None:
+                expect(page_open.ends_within(3.0), "the page's stream is still open after the program has ended")
+                page_open.close()
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -699,6 +741,35 @@ def _():
 @test("start: SIGINT ends it with 0 too")
 def _():
     start_and_stop(signal.SIGINT)
+
+
+@test("start: SIGTERM ends it with 0 while a page is open")
+def _():
+    start_and_stop(signal.SIGTERM, open_page=True)
+
+
+@test("start: a signal while the engine is still starting ends it with 0")
+def _():
+    with kit.home() as home:
+        folder = write_config(home)
+        page = J(home, "index.html")
+        put(page, kk.PAGE_TEXT)
+        began = J(home, "engine-start-began")
+        proc = child(home, kk.free_port(), page, SLOW_START_DRIVER, began)
+        try:
+            wait_for(lambda: os.path.exists(began) or proc.poll() is not None, "the engine to begin its slow start", BOOT, step=0.02)
+            expect(proc.poll() is None, "the program ended by itself with", proc.poll())
+            proc.send_signal(signal.SIGTERM)
+            code = proc.wait(timeout=8)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        expect(code == 0, "the program ended with", code, "after a signal during the start")
+        for name in ("child.out", "child.err"):
+            with open(J(home, name), "rb") as handle:
+                expect(handle.read() == b"", name, "is not empty")
+        expect(not any(line[0] == "error" for line in lines_of(folder)), "an error line:", lines_of(folder))
 
 
 # ------------------------------------------------------------------ run

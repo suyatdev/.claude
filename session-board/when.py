@@ -131,10 +131,15 @@ class Plan:
         self._wish, self._wish_due = Wish(), None
         return taken
 
-    def put_back(self, lost: Wish, retry_at: float) -> None:
-        """A read of `lost` failed: it is due again at `retry_at`, together with what was asked since."""
+    def put_back(self, lost: Wish, failed: float, pause: float) -> None:
+        """A read of `lost` failed at `failed`: it is due again `pause` seconds later, together with what was asked since.
+        For the backups it ended the kinds of full read it was for, so none comes before that retry."""
+        for kind, wanted in ((LIST, lost.list), (FOLDERS, lost.full)):
+            if wanted:
+                self.read_ended(kind, failed)
         lost.absorb(self._wish)
         self._wish = lost
+        retry_at = failed + pause
         self._wish_due = retry_at if self._wish_due is None else min(self._wish_due, retry_at)
 
     def read_ended(self, kind: str, ended: float) -> None:

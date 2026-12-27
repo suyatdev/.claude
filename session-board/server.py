@@ -226,7 +226,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write("event: {}\ndata: {}\n\n".format(name, data).encode("ascii"))
 
     def _follow(self, wake: socket.socket) -> None:
-        """Until the page or the server ends: the newest object after each poke, a beat when BEAT seconds passed quietly.
+        """Until the page or the server ends: the newest object after each poke, and a beat every BEAT seconds after the
+        last beat (or the start), however many objects were sent in between.
         `select.poll`, not `select.select`, which raises for a socket number of 1,024 or more."""
         server, page = self.server, self.connection
         limit(page, SEND_LIMIT)
@@ -242,8 +243,7 @@ class Handler(BaseHTTPRequestHandler):
                 _empty(wake)
                 if not server.ending:
                     self._event("board", json.dumps(server.engine.snapshot()))
-                    due = time.monotonic() + BEAT
-            elif time.monotonic() >= due:
+            if time.monotonic() >= due:
                 self._event("beat", "ok")
                 due = time.monotonic() + BEAT
 
@@ -251,6 +251,8 @@ class Handler(BaseHTTPRequestHandler):
 # ------------------------------------------------------------------ the server
 
 class BoardServer(ThreadingHTTPServer):
+    request_queue_size = 128  # Python's 5 turns callers away when many come at once or the Mac is busy
+
     def __init__(self, engine: Engine, config: Config, log: Log, port: int, page: str) -> None:
         self.engine, self.config, self.log, self.page = engine, config, log, page
         self.token = secrets.token_urlsafe(32)

@@ -148,6 +148,7 @@ more files are added; they are marked *(added)*.
 Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`, `engine_kit.py`, `server_kit.py` and the six files that
 are tested through other suites: `when.py`, `reads.py`, `bells.py`, `desk.py` through the three of the engine, `wire.py` and `checks.py`
 through the two of the server. The commit guard does not know that, so after a change in one of them run those suites by hand. Suites without a partner file are `engine_failures.test.py`,
+`engine_retry.test.py`,
 `store_failures.test.py`, `watch_failures.test.py`, `collect_run.test.py`, `model_scenarios.test.py`,
 `engine_live.test.py`, `server_live.test.py`, `page.test.py`, `page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard
 never asks for them, so run them by hand before every commit that touches their code.
@@ -1098,8 +1099,8 @@ differs from Contract 6, stop and report.
 - `localhost` is not one of the two names. The login header must be there exactly once.
 - `application/json` may carry `; charset=utf-8` and nothing else. Any `Transfer-Encoding` is 413.
 - A doubled key, `NaN` and nesting that is too deep are 400. A note may have no line break that `str.splitlines` knows, so also no U+2028.
-- The words in the log: `host login path method token origin type size fields card streams`, and `request` for one that Python cannot parse
-  (no test for that word). `write_failed` is logged by the engine alone; any other error as `error type= file= line=`.
+- The words in the log: `host login path method token origin type size fields card streams`, and `request` for one that Python cannot parse.
+  `write_failed` is logged by the engine alone; any other error as `error type= file= line=`.
 - Every answer is the error object, also where Python's server would send HTML: 405 for an unknown method, 400 for a request it cannot parse.
 - A request that is cut off, or not whole after `READ_LIMIT` (10 seconds), ends without an answer. A page that takes nothing for `SEND_LIMIT` (10
   seconds) has gone.
@@ -1107,8 +1108,14 @@ differs from Contract 6, stop and report.
   limit of open files past that (measured on both Pythons).
 - A stream takes its place, listens, tells the engine and makes the first object before it answers, so a start that fails is a 500 and keeps no place.
 - `main` takes the port before it starts the engine: a second copy reads nothing and leaves one line in the log. `SIGTERM` and `SIGINT` end it with 0.
-- Known, no test: a page that leaves while its 500 is being written; the start of the beat counted anew after each object; a stream that begins in the
-  moment in which the server ends.
+- A `beat` comes every 25 seconds also while the board changes all the time: an object does not start the 25 seconds again.
+- The pause after a local read that raises grows: 5 seconds, doubled each time, at most 300; a read without an error sets it back. A ring, a page or a
+  choice still reads at its own time. For the backups such a read counts as the end of its kinds, or an open page would ask for it every 5 seconds.
+- `tick` takes its time under the desk's lock: otherwise an answer from GitHub in that moment looks like a clock that was set back.
+- 128 callers may wait to be let in. Python's own number is 5: with more at once, or on a busy Mac, macOS turns some away (seen as one red run of `gone:`,
+  then shown on both Pythons).
+- A header value folded onto a second line: Python 3.9 refuses it, 3.14 joins it and lets it in only if the value is right. No check of our own.
+- Known, no test: a page that leaves while its 500 is being written; a stream that begins in the moment in which the server ends.
 
 **Break on purpose:** remove each check of Contract 6's table in turn → its own test; `value in (True, False)` in place of
 the type check → "1, 0, 1.0 …"; notice a closed stream only at the next beat → "makes room at once".
@@ -1167,6 +1174,24 @@ enough on one of them, the main session adds the event that was, before part 6A 
 403 means that the token is old, so it reloads once (remembered in `sessionStorage` until a board arrives); any other answer
 or none means "try the stream again in 5 seconds". Clocks add the difference between the object's `now` and the device's
 clock. The focus field takes a new text only while he is not typing in it.
+
+**What the server asks of the page** (from the review of Task 5)
+
+- An icon of its own as `data:`, or browsers ask for `/favicon.ico` and `/apple-touch-icon.png`: each is a 404 and a `refused` line in the log.
+- Both placeholders, `__BOARD_TOKEN__` and `__CSP_NONCE__`. The policy blocks an inline `style="…"` and `on…=`, and allows pictures only as `data:`.
+- A ninth stream (503) and an old token (403) are plain JSON answers: an `EventSource` cannot read them and does not come back by itself.
+- The probe without a body gets 403 for an old token, else 415, or 400 if the page sets a type. 403 can also mean host, login or origin, so the page
+  reloads only once. Each probe is one `refused` line.
+- Any event is a sign of life, not only `beat`.
+- `/api/links` can be 200 with an empty list while git has not answered since the start. That does not mean that there are no cards.
+- A choice of a link is answered before the board shows it: the new object comes after that card has been read.
+- The first object of a new stream is the last known one, the fresh one follows; the same object may come twice.
+- A note has at most 200 characters as Python counts them: an emoji is 1, while `maxlength` counts it as 2. A line break, also U+2028, is a 400, so the
+  page takes them out when he pastes.
+- `health.judges.ok` is false until Task 7, so that banner shows until then. `health.ping` and `missed_pings` are null until Task 10.
+- A drop can get 400 "That card is done, so it has no place number." while a card looks Done for a moment. The page shows the sentence and goes on
+  with the next object.
+- Only `127.0.0.1:8424` and the configured name work, `localhost` does not.
 
 | Test (`page.test.py`, time) | Given → expected |
 |---|---|
@@ -1351,6 +1376,9 @@ Spec: Contract 5 (`config.json`, the topic), "Observability", "Running it, and t
 **Files:** Create `session-board/board.sh`, `session-board/board.test.sh`,
 `session-board/launchd/local.session-board.plist.template`. Modify `README.md`. The style of script, stubs and exit codes is
 that of `memsearch/bin/install-schedule` and its suite.
+
+**From the review of Task 5:** the server compares the host letter by letter, so `setup` stores it in lower case and without a dot at the end,
+with a test.
 
 **Interfaces — consumes:** `store.py`'s file names and log lines (`health …`, `stopped why=…`, `why=ping`);
 `collect.py judge-hook`; Task 1's `tailscale-status.json` and `serve-status.json`.

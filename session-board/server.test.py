@@ -542,12 +542,139 @@ def _():
                  ("a request line that is too long", "GET /{} HTTP/1.1\r\n".format("a" * 70000) + host + "\r\n", 400, "bad_request"),
                  ("too many headers", "GET / HTTP/1.1\r\n" + host + many + "\r\n", 400, "bad_request"))
         for label, raw, status, code in cases:
+            b.mark()
             reply = kk.exchange(b.port, raw.encode("latin-1"))
             body = reply.json()
+            if status == 400:  # Python could not parse it: the one word `request`
+                expect(b.new_lines() == [("refused", {"code": "400", "why": "request"})], label, "- the log says", b.new_lines())
             expect(reply.status == status and set(body) == {"error", "message"} and body["error"] == code, label, reply.status, reply.body[:100])
             expect(kk.is_sentence(body["message"]) and "<" not in reply.text, label, "is not a plain error object:", reply.text[:100])
             expect((reply.h("content-type") or "").startswith("application/json") and reply.h("cache-control") == "no-store", label, "headers")
         expect(b.engine.calls == [] and b.noise == "", "the engine or the output was touched:", b.engine.calls, b.noise)
+
+
+WRONG_VALUE = {"Tailscale-User-Login": kk.OTHER_LOGIN, "X-Board-Token": "x" * 43, "Origin": "http://" + kk.EVIL, "Host": kk.EVIL}
+
+
+def raw_request(method, path, headers, target, how, body=b""):
+    """The request with the header line named `target` spoiled the way `how` says, each of them a line that a more
+    forgiving parser would still read as that header: its value folded onto a second line (`fold`; `wrong` does the same
+    with a value that is not his), a space before the colon, or preceded by a line that is no header at all."""
+    lines = []
+    for name, value in headers:
+        line = "{}: {}".format(name, value)
+        if name == target:
+            line = {"fold": "{}:\r\n {}".format(name, value), "wrong": "{}:\r\n {}".format(name, WRONG_VALUE[name]),
+                    "space": "{} : {}".format(name, value), "junk": "this line is no header\r\n" + line}[how]
+        lines.append(line)
+    return (kk.CRLF.join(["{} {} HTTP/1.1".format(method, path)] + lines) + kk.CRLF + kk.CRLF).encode("latin-1") + body
+
+
+@test("headers: a folded line, a space before the colon and a line that is no header do not let a request in")
+def _():
+    with board() as b:
+        body = kk.json_bytes(PIN)
+        cases = (("the login", "Tailscale-User-Login", "login", "GET", "/api/links", b.good("tail"), b""),
+                 ("the token", "X-Board-Token", "token", "GET", "/api/links", b.good("loop"), b""),
+                 ("Origin", "Origin", "origin", "POST", "/api/pin", b.good("loop", post=True, body=body), body),
+                 ("Host", "Host", "host", "GET", "/api/links", b.good("loop"), b""))
+        for label, target, why, method, path, headers, data in cases:
+            b.mark()
+            good = kk.exchange(b.port, kk.build_request(method, path, headers, data), method=method)
+            expect(good.status == 200, label, "- the request without a fault is refused:", good.status, good.body[:100])
+            for how in ("fold", "wrong", "space", "junk"):
+                b.mark()
+                reply = kk.exchange(b.port, raw_request(method, path, headers, target, how, data), method=method)
+                if how == "fold" and reply.status == good.status:
+                    continue  # Python 3.14 unfolds a value that is his own; 3.9 refuses it. Neither lets in what a single line would not.
+                try:
+                    b.refusal(reply, 403, "forbidden", why, kk.FORBIDDEN)
+                except kit.Fail as err:
+                    raise kit.Fail("{} with a {} fault: {}".format(label, how, err))
+        expect(b.noise == "", "something reached standard output or error:", b.noise[:200])
+
+
+def whole_answers(port, data, limit=3.0):
+    """Sends `data`, then reads until the server closes the connection: (the bytes, whether it closed in time)."""
+    sock = socket.create_connection(("127.0.0.1", port), timeout=limit)
+    deadline, got = time.monotonic() + limit, b""
+    try:
+        sock.sendall(data)
+        while time.monotonic() < deadline:
+            sock.settimeout(max(0.01, deadline - time.monotonic()))
+            try:
+                chunk = sock.recv(65536)
+            except socket.timeout:
+                continue
+            except ConnectionResetError:
+                return got, True
+            if not chunk:
+                return got, True
+            got += chunk
+        return got, False
+    finally:
+        sock.close()
+
+
+@test("connection: one connection is one request")
+def _():
+    with board() as b:
+        one = kk.build_request("GET", "/api/links", b.good("loop"))
+        got, closed = whole_answers(b.port, one + one)
+        expect(closed, "the connection stayed open after the first answer")
+        expect(got.count(b"HTTP/1.") == 1, "the connection gave", got.count(b"HTTP/1."), "answers, not one:", got[:300])
+        time.sleep(0.1)
+        expect(b.engine.count("offered") == 1, "the engine was asked", b.engine.count("offered"), "times for two requests in one send")
+
+
+def was_dropped(sock):
+    """Has the other end dropped this connection? One that still waits for its answer has nothing to read."""
+    sock.setblocking(False)
+    try:
+        sock.recv(1)
+    except BlockingIOError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
+@test("connection: 100 that come at once, before the server takes the first, all get in")
+def _():
+    with board() as b:
+        idle = server.make_server(b.engine, b.config, b.log_obj, 0)  # listens, and never takes anyone in
+        callers = []
+        try:
+            for number in range(100):
+                sock = socket.socket()
+                callers.append(sock)
+                sock.settimeout(2.0)
+                try:
+                    sock.connect(("127.0.0.1", idle.port))
+                except OSError as err:
+                    raise kit.Fail("caller {} was turned away: {!r}".format(number + 1, err))
+            time.sleep(0.1)
+            dropped = [number + 1 for number, sock in enumerate(callers) if was_dropped(sock)]
+            expect(dropped == [], "let in and then dropped:", dropped)
+        finally:
+            for sock in callers:
+                sock.close()
+            idle.server_close()
+
+
+@test("body: what a body has beyond its length is not read")
+def _():
+    with board() as b:
+        body = kk.json_bytes(PIN)
+        extra = kk.build_request("GET", "/api/links", b.good("loop"))
+        got, closed = whole_answers(b.port, kk.build_request("POST", "/api/pin", b.good("loop", post=True, body=body), body) + extra)
+        head, _sep, answer = got.partition(b"\r\n\r\n")
+        expect(head.startswith(b"HTTP/1.") and b" 200 " in head.split(b"\r\n")[0], "the first answer is not a 200:", head[:100])
+        expect(json.loads(answer.decode("utf-8")) == {"ok": True}, "the answer:", answer[:100])
+        expect(closed and got.count(b"HTTP/1.") == 1, "more than one answer, or the connection stayed open:", got[:300])
+        time.sleep(0.1)
+        expect(b.engine.named("drop") == [("k7Qm2x", None)] and b.engine.count("offered") == 0,
+               "the engine was called:", b.engine.calls)
 
 
 @test("gone: a page that goes away in the middle of an answer leaves no output and no error line")

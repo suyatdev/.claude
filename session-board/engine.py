@@ -31,6 +31,7 @@ from watch import Watcher
 from when import INF, Plan, Wish
 
 ERROR_PAUSE = 5
+LONGEST_PAUSE = 300
 LONGEST_WAIT = 60
 NOT_OFFERED = (400, "bad_request", "That feature card is not there any more.")
 CARD_SUFFIX = ".md"
@@ -70,6 +71,7 @@ class Engine:
         self.plan = Plan()
         self._wake = threading.Condition()
         self._poked = False
+        self._pause: Optional[float] = None  # the last pause after a failed local read; None after a good read
         self._stopped = False
         self._thread: Optional[threading.Thread] = None
 
@@ -151,8 +153,8 @@ class Engine:
         seconds until the next due thing."""
         if self._stopped:
             return INF
-        now = self.now()
         with self.desk.lock:
+            now = self.now()
             self.plan.backups(now)
             why = self.plan.github_start(now)
             wish = self.plan.take_local(now)
@@ -169,8 +171,10 @@ class Engine:
             self._local(wish, now)
         except Exception:
             with self.desk.lock:
-                self.plan.put_back(wish, self.now() + ERROR_PAUSE)
+                self._pause = ERROR_PAUSE if self._pause is None else min(self._pause * 2, LONGEST_PAUSE)
+                self.plan.put_back(wish, self.now(), self._pause)
             raise
+        self._pause = None
 
     def _late_bells(self) -> None:
         with self.desk.lock:
