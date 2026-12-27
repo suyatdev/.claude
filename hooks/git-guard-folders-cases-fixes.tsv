@@ -142,3 +142,50 @@ refused	a session on main, -C on main	git -C <main> commit -m x
 refused	a session on main, no cd	git commit -m x
 refused	a session on main, a folder in no repository	cd <plain> && git init -q . && git commit -q --allow-empty -m x
 ask	a session on main, -C on a feature branch	git -C <feat> commit -m x
+
+# --- Contract, "Python runs apart from the folder": a project file is not loaded in place of Python's own ---
+# <typed> and <jsonned> are repositories on main with source staged and a types.py or a json.py at the top.
+# "@name value" sets the session's folder, PYTHONPATH or `git-guard quiet` for the rows behind it.
+@session feat
+refused	apart: types.py, cd	cd <typed> && git commit -m x
+refused	apart: types.py, -C	git -C <typed> commit -m x
+refused	apart: json.py, cd	cd <jsonned> && git commit -m x
+refused	apart: json.py, -C	git -C <jsonned> commit -m x
+@session typed
+refused	apart: types.py in the session's folder, a commit	git commit -m x
+refused	apart: types.py in the session's folder, +HEAD	git push origin +HEAD
+refused	apart: types.py in the session's folder, --force	git push --force origin HEAD
+ask	apart: types.py, today's question is still asked	git -C <feat> commit -m x
+@session jsonned
+refused	apart: json.py in the session's folder, a commit	git commit -m x
+refused	apart: json.py in the session's folder, +HEAD	git push origin +HEAD
+refused	apart: json.py in the session's folder, --force	git push --force origin HEAD
+ask	apart: json.py, today's question is still asked	git -C <feat> commit -m x
+
+# quiet mode: the same answers without the file (session feat) and with it
+@quiet on
+@session feat
+silent	apart: without the file, a quiet look-up	git -C <feat> blame a.js
+silent	apart: without the file, a quiet add	git -C <feat> add a.js
+ask	apart: without the file, a lease push on main asks	git -C <main> push --force-with-lease origin HEAD
+@session typed
+silent	apart: types.py, a quiet look-up	git -C <feat> blame a.js
+silent	apart: types.py, a quiet add	git -C <feat> add a.js
+ask	apart: types.py, a lease push on main asks	git -C <main> push --force-with-lease origin HEAD
+@session jsonned
+silent	apart: json.py, a quiet look-up	git -C <feat> blame a.js
+silent	apart: json.py, a quiet add	git -C <feat> add a.js
+ask	apart: json.py, a lease push on main asks	git -C <main> push --force-with-lease origin HEAD
+@quiet off
+@session feat
+# the same look-up without quiet mode asks, so the rows above do show what quiet mode does
+ask	apart: without quiet mode that look-up asks	git -C <feat> blame a.js
+
+# PYTHONPATH holds a module under the name of one of Python's own that prints `pass` and ends
+@session feat
+@pythonpath py-json
+refused	apart: json.py on PYTHONPATH (the reader)	git -C <main> commit -m x
+@pythonpath py-signal
+refused	apart: signal.py on PYTHONPATH (the folder check)	git -C <main> commit -m x
+@pythonpath py-shlex
+refused	apart: shlex.py on PYTHONPATH (the classifier)	git -C <main> commit -m x

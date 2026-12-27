@@ -1009,6 +1009,33 @@ else
 fi
 
 # =============================================================================
+# The reader of the payload (card: git-guard-folder-checks-and-secret-reads.md, "Contract, Part A"). A
+# reader that FAILS refuses the line; that row is in git-guard-folders.test.py. A payload without a command
+# is no failure and stays allowed. On main with source staged, so a command that was read would be judged.
+# =============================================================================
+on_branch main
+stage src/app.sh
+
+run_payload() { # $1 desc, $2 want-exit, $3 payload, as it is
+  local got out
+  out="$(cd "$REPO" && printf '%s' "$3" | bash "$HOOK" 2>&1)"
+  got=$?
+  if [ "$got" -eq "$2" ] && { [ "$2" -ne 0 ] || [ -z "$out" ]; }; then
+    printf 'ok   — %s (exit %s)\n' "$1" "$got"; pass=$((pass+1))
+  else
+    printf 'FAIL — %s (want %s, got %s: %s)\n' "$1" "$2" "$got" "$out"; fail=$((fail+1))
+  fi
+}
+
+run_payload "no command: an empty payload -> allow"                0 ''
+run_payload "no command: not JSON -> allow"                        0 'not json: git commit -m msg'
+run_payload "no command: another tool's fields -> allow"           0 '{"tool_name":"Edit","tool_input":{"file_path":"a"}}'
+run_payload "no command: no tool_input -> allow"                   0 '{"hook_event_name":"PreToolUse"}'
+run_payload "no command: tool_input is no object -> allow"         0 '{"tool_input":"git commit -m msg"}'
+run_payload "no command: the command is no text -> allow"          0 '{"tool_input":{"command":5}}'
+run_payload "control: the same way in, with a command -> block"    2 '{"tool_input":{"command":"git commit -m msg"}}'
+
+# =============================================================================
 # The quiet-decision suite, hook level (docs/features/git-guard-quiet.md; split out because this
 # file is past the 800-line cap). Per ADR 0044 this file stays the runner at the paired name: the
 # test-marker gate pairs git-guard.sh with THIS file only, so the split suite is invoked by
@@ -1048,7 +1075,7 @@ folders_ok=$(printf '%s\n' "$folders_out" | grep -c '^ok   — ')
 folders_bad=$(printf '%s\n' "$folders_out" | grep -c '^FAIL — ')
 folders_sentinel=$(printf '%s\n' "$folders_out" | grep -E '^git-guard folders: [0-9]+ passed, [0-9]+ failed$' | tail -1)
 pass=$((pass+folders_ok)); fail=$((fail+folders_bad))
-FOLDERS_EXPECTED_ASSERTIONS=521
+FOLDERS_EXPECTED_ASSERTIONS=589
 if [ "$folders_sentinel" != "git-guard folders: ${folders_ok} passed, ${folders_bad} failed" ] \
    || [ "$((folders_ok+folders_bad))" -ne "$FOLDERS_EXPECTED_ASSERTIONS" ]; then
   printf 'FAIL — git-guard-folders.test.py did not report a complete run (counted %s ok / %s FAIL, want %s in all; sentinel: %s)\n' \

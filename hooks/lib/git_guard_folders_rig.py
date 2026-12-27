@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from collections import namedtuple
@@ -21,6 +22,11 @@ HOOK_LIMIT_SECONDS = 60
 TODAYS_QUESTION = "ahead of the subcommand"
 PLAIN_PATH = r"[A-Za-z0-9._/+-]+"
 LEDGERS = ("coding-memory/observability-judge/verdicts.jsonl", "coding-memory/compliance-judge/verdicts.jsonl")
+# A caller that has SIGALRM blocked: the mask is inherited over exec, down to the folder check.
+BLOCKS_ALRM = (sys.executable, "-I", "-c", "import os, signal, sys; "
+               "signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM}); os.execv(sys.argv[1], sys.argv[1:])")
+# What stands on PYTHONPATH under the name of one of Python's own modules: it answers `pass` and ends.
+SHADOWS = {"py-json": "json", "py-signal": "signal", "py-shlex": "shlex"}
 
 # kind: silent | ask (today's question) | broken (asks, says the check is broken) | refused | odd
 Result = namedtuple("Result", "kind reason rc out err seconds")
@@ -125,6 +131,11 @@ class Rig:
             "my repo": ("main", source),
             "d\u00e9p\u00f4t": ("main", source),
             "it's": ("main", source),
+            # projects with a file that is named as one of Python's own modules
+            "typed": ("main", source),
+            "jsonned": ("main", source),
+            "marked": ("main", source),
+            "capital": ("main", source),
         }
         for name, (branch, staged) in layout.items():
             self._repository(name, template, branch, staged)
@@ -156,6 +167,10 @@ class Rig:
         write(self.root + "/fsmonitor", "#!/bin/sh\nexit 1\n", 0o755)
         self.git(hooked, "config", "core.fsmonitor", self.root + "/fsmonitor")
 
+        self._plant_python_files()
+        # HEAD says Main, as `git switch Main` leaves it on a disk that ignores case
+        write(self.root + "/capital/.git/HEAD", "ref: refs/heads/Main\n")
+
         # <link> and <rlink>: `..` behind them is one folder in the text and another on disk
         os.symlink(self.root + "/feat/sub", self.root + "/main/link")
         os.symlink(self.root + "/main/sub", self.root + "/feat/rlink")
@@ -172,7 +187,56 @@ class Rig:
             tmp=self.root, spaced=self.root + "/my\\ repo", accented=self.root + "/d\u00e9p\u00f4t",
             apos=self.root + "/it's", homem=self.home + "/m", unopened=self.root + "/unopened",
             newlined=self.root + "/new\nline", lsub=self.root + "/lsub")
+        self.paths.update({name: self.root + "/" + name for name in SHADOWS})
         self._check_fixtures()
+        self._check_python_fixtures()
+
+    def _plant_python_files(self):
+        write(self.root + "/typed/types.py", "")
+        write(self.root + "/jsonned/json.py", "")
+        write(self.root + "/marked/json.py", "open({!r}, 'a').write('ran\\n')\n".format(self.root + "/code-ran"))
+        for folder, name in SHADOWS.items():
+            write(self.root + "/" + folder + "/" + name + ".py", "print('pass')\nraise SystemExit(0)\n")
+
+    def _python(self, words, cwd, caller=(), **env):
+        return subprocess.run(list(caller) + ["/bin/bash", "-c", 'out=$(python3 "$@"); rc=$?; echo "$out"; exit $rc',
+                                              "bash"] + words,
+                              cwd=cwd, env=dict(self.env, **env), capture_output=True, text=True, timeout=60)
+
+    def _check_python_fixtures(self):
+        """The planted files really are loaded by a Python that is not run apart, and the mask arrives."""
+        for name in ("typed", "jsonned"):
+            if not self._python(["-c", "import json; json.load"], self.paths[name]).returncode:
+                raise Harness(name + " does not get in the way of Python's json")
+        for folder, name in SHADOWS.items():
+            got = self._python(["-c", "import " + name], self.root, PYTHONPATH=self.paths[folder])
+            if got.stdout.strip() != "pass":
+                raise Harness("{} on PYTHONPATH is not loaded: {!r}".format(name, got.stdout + got.stderr))
+        self._python(["-c", "import json"], self.paths["marked"])
+        if not self._code_ran():
+            raise Harness("marked/json.py leaves no marker when Python loads it")
+        blocked = self._python(["-c", "import signal; print(signal.SIGALRM in "
+                                "signal.pthread_sigmask(signal.SIG_BLOCK, []))"], self.root, BLOCKS_ALRM)
+        if blocked.stdout.strip() != "True":
+            raise Harness("a blocked SIGALRM does not reach the hook's children: " + blocked.stdout + blocked.stderr)
+
+    def _code_ran(self):
+        """Whether marked/json.py has run since the last look."""
+        try:
+            os.remove(self.root + "/code-ran")
+        except FileNotFoundError:
+            return False
+        return True
+
+    def folder_code_runs(self, hooks):
+        """(what was tried, whether the folder's json.py ran, the hook's answer), one line at a time."""
+        rows = (("the session's folder, an ordinary command", "ls", "marked"),
+                ("the folder of -C", "git -C <marked> commit -m x", "feat"),
+                ("the folder of an opening cd", "cd <marked> && git commit -m x", "feat"))
+        for name, line, session in rows:
+            self._code_ran()
+            result = self.run(hooks, self.fill(line), session)
+            yield name, self._code_ran(), result
 
     def _check_fixtures(self):
         def branch(name):
@@ -184,7 +248,8 @@ class Rig:
         want = {"main": "main", "feat": "feat/x", "docs": "main", "empty": "main", "detached": "",
                 "rebmain": "", "rebfeat": "", "merging": "", "homem": "main", "home/feat": "feat/x",
                 "apos": "main", "accented": "main", "my repo": "main", "lmain": "main", "slow": "main",
-                "home": "main", "newlined": "main"}
+                "home": "main", "newlined": "main", "typed": "main", "jsonned": "main", "marked": "main",
+                "capital": "Main"}
         self.paths.update({"home": self.home, "home/feat": self.home + "/feat"})
         for name, expected in want.items():
             if branch(name) != expected:
@@ -192,7 +257,8 @@ class Rig:
         for name, expected in (("main", ["a.js"]), ("docs", ["docs/a.md"]), ("ledger", sorted(LEDGERS)),
                                ("docsh", ["docs/tool.sh"]), ("empty", []), ("detached", ["a.js"]),
                                ("rebmain", ["a.js"]), ("rebfeat", ["a.js"]), ("merging", ["a.js"]),
-                               ("home", ["a.js"]), ("newlined", ["a.js"])):
+                               ("home", ["a.js"]), ("newlined", ["a.js"]), ("typed", ["a.js"]),
+                               ("jsonned", ["a.js"]), ("marked", ["a.js"]), ("capital", ["a.js"])):
             if staged(name) != expected:
                 raise Harness("{} should have {} staged, has {}".format(name, expected, staged(name)))
         for name, head in (("rebmain", "refs/heads/main"), ("rebfeat", "refs/heads/feat/x")):
@@ -216,25 +282,29 @@ class Rig:
 
     # --- the hook -------------------------------------------------------------------------------
     def fill(self, text):
+        # <half> is half a surrogate pair: the payload can carry it, the reader of the command cannot write it
+        characters = {"newline": "\n", "half": "\ud800"}
+
         def value(match):
             name = match[1]
-            return "\n" if name == "newline" else self.paths[name]
-        names = "|".join(re.escape(name) for name in list(self.paths) + ["newline"])
+            return characters[name] if name in characters else self.paths[name]
+        names = "|".join(re.escape(name) for name in list(self.paths) + list(characters))
         return re.sub("<(" + names + ")>", value, text)
 
-    def run(self, hooks, line, session="feat", quiet=False):
+    def run(self, hooks, line, session="feat", quiet=False, pythonpath="", caller=()):
         """Run <hooks>/git-guard.sh on `line`, with the session's folder as its working folder."""
         cwd = self.paths[session]
         payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd,
                               "session_id": SID_QUIET if quiet else SID_LOUD,
                               "tool_input": {"command": line}})
-        return self.run_hook([os.path.join(hooks, "git-guard.sh")], payload, cwd)
+        env = dict(self.env, PYTHONPATH=self.paths[pythonpath]) if pythonpath else self.env
+        return self.run_hook([os.path.join(hooks, "git-guard.sh")], payload, cwd, env, caller)
 
-    def run_hook(self, script, payload, cwd):
+    def run_hook(self, script, payload, cwd, env=None, caller=()):
         started = time.monotonic()
         try:
-            run = subprocess.run(["/bin/bash"] + script, input=payload.encode(), cwd=cwd, env=self.env,
-                                 capture_output=True, timeout=HOOK_LIMIT_SECONDS)
+            run = subprocess.run(list(caller) + ["/bin/bash"] + script, input=payload.encode(), cwd=cwd,
+                                 env=env or self.env, capture_output=True, timeout=HOOK_LIMIT_SECONDS)
         except subprocess.TimeoutExpired:
             return Result("odd", "", None, "", "still running after {} s".format(HOOK_LIMIT_SECONDS),
                           HOOK_LIMIT_SECONDS)

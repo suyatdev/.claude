@@ -1190,6 +1190,11 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     10 seconds also hold when the caller blocks the signal; a row for `:` in a remote name; rows for the new gaps.
   - `secret-command-guard`, `merge-guard` and other hooks have the same Python calls without `-I`. Mark: repair them right
     after this part, in a change of its own.
+  - 2026-12-27, those tests are written, red until the code follows: module suite 2563 passed and 24 failed,
+    `git-guard.test.sh` 949 and 44, all for the new behaviour; `git-guard-quiet.test.sh` 219, none failed. As written, a
+    search such as `git grep '@{push}'` asks too, and a line with half a surrogate pair is refused whatever it does.
+  - No row pins the `core.fsmonitor` gap. A payload that is not valid UTF-8 is let through, as today; Claude Code
+    is not known to send one.
   - The replay (a helper's numbers) stands under "Evidence, Part A".
 - [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
   among it that Claude writes the folder variable in quotes: `git -C "$W"`

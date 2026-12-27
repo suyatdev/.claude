@@ -285,3 +285,47 @@ pass	A-R2 format: near misses	git -C <feat> log -1 --date=format:%G-W%V
 pass	A-R2 format: near misses	git -C <feat> grep signature
 pass	A-R2 format: near misses	git -C <feat> log --format=%an -- signature.js
 pass	A-R2 format: near misses	git -C <feat> show HEAD:remotename
+
+# --- A-R2: no word of a look-up holds @{push}: git can print the remote's address, and a token in it ---
+ask	A-R2 @{push}	git -C <feat> rev-parse '@{push}'
+ask	A-R2 @{push}	git -C <feat> rev-parse "feat/x@{push}"
+ask	A-R2 @{push}	git -C <feat> log '@{push}..HEAD'
+ask	A-R2 @{push} without -C	git log '@{push}'
+ask	A-R2 @{push} in either case	git -C <feat> rev-parse '@{PUSH}'
+ask	A-R2 @{push} in either case	git -C <feat> log '@{Push}..HEAD'
+ask	A-R2 @{push} quoted in pieces	git -C <feat> rev-parse '@{pu'"sh}"
+ask	A-R2 @{push} in a format	git -C <feat> for-each-ref --format='%(ahead-behind:@{push})'
+ask	A-R2 @{push} in a format	git -C <feat> for-each-ref --format='%(is-base:@{push})'
+ask	A-R2 @{push} with diff	git -C <feat> diff '@{push}'
+ask	A-R2 @{push} with branch	git -C <feat> branch --contains '@{push}'
+ask	A-R2 @{push} with show	git -C <feat> show '@{push}:a.js'
+ask	A-R2 @{push} with cat-file	git -C <feat> cat-file -t '@{push}'
+ask	A-R2 @{push} as a grep pattern too	git -C <feat> grep '@{push}'
+ask	A-R2 @{push} inside $(...)	echo "$(git -C <feat> rev-parse '@{push}')"
+ask	A-R2 @{push} behind a look-up that passes	git -C <feat> status; git -C <feat> rev-parse '@{push}'
+ask	A-R2 @{push} unquoted stays a question	git -C <feat> rev-parse feat/x@{push}
+
+no	A-R2 @{push}	rev-parse @{push}
+no	A-R2 @{push}	rev-parse feat/x@{push}
+no	A-R2 @{push} in either case	log @{PUSH}..HEAD
+no	A-R2 @{push} in a format	for-each-ref --format=%(ahead-behind:@{push})
+no	A-R2 @{push} with diff	diff @{push}
+no	A-R2 @{push} with branch	branch --contains @{push}
+no	A-R2 @{push} with branch	branch --list @{push}
+no	A-R2 @{push} with ls-remote	ls-remote origin @{push}
+
+pass	A-R2 @{push}: @{u} may pass	git -C <feat> rev-parse '@{u}'
+pass	A-R2 @{push}: @{upstream} may pass	git -C <feat> log '@{upstream}..HEAD'
+pass	A-R2 @{push}: @{u} in a format	git -C <feat> for-each-ref --format='%(ahead-behind:@{u})'
+pass	A-R2 @{push}: the rule is for git steps	echo '@{push}'
+pass	A-R2 @{push}: the rule is for git steps	git -C <feat> log -1 | grep '@{push}'
+pass	A-R2 @{push}: near misses	git -C <feat> log -1 'HEAD@{1}'
+pass	A-R2 @{push}: near misses	git -C <feat> log -1 push
+yes	A-R2 @{push}: near misses	rev-parse @{u}
+yes	A-R2 @{push}: near misses	log @{upstream}..HEAD
+
+# --- A-R2 and A-R3: a remote name holds no ":": git would connect to that host by ssh -------------------
+no	A-R3 fetch: a remote name holds no :	fetch host:repo
+no	A-R2 ls-remote: a remote name holds no :	ls-remote host:repo
+ask	A-R3 fetch: a remote name holds no :	git -C <feat> fetch host:repo
+ask	A-R2 ls-remote: a remote name holds no :	git -C <feat> ls-remote host:repo

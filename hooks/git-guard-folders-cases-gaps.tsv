@@ -164,3 +164,25 @@ silent	also open: cat of a git config on a passing line	git -C <feat> status; ca
 silent	also open: .. behind a link, no such folder in the text	cd <lsub>/../sub && git commit -m x
 silent	also open: a folder git cannot open, cd	cd <unopened> && git commit -m x
 ask	also open: a folder git cannot open, -C	git -C <unopened> commit -m x
+
+# --- rows that reviewer round 2 added to the table ------------------------------------------------------
+silent	gap 1: a comment line above the cd	# commit it<newline>cd <main> && git commit -m x
+silent	gap 5: between two heredocs with one apostrophe each, -C	cat <<A<newline>It's<newline>A<newline>git -C <main> commit -m x<newline>cat <<B<newline>don't<newline>B
+silent	gap 5: the same, a forced push	cat <<A<newline>It's<newline>A<newline>git push --force origin HEAD<newline>cat <<B<newline>don't<newline>B
+silent	gap shell: ${X:-+HEAD}	git push origin ${X:-+HEAD}
+ask	gap shell: ${X:-+HEAD} with -C	git -C <feat> push origin ${X:-+HEAD}
+silent	gap 6: send-pack --force	git send-pack --force <mirror> HEAD:refs/heads/feat/x
+silent	gap 6: a + in remote.origin.push	git config remote.origin.push +HEAD:refs/heads/feat/x; git push origin
+ask	gap 6: send-pack --force with -C	git -C <feat> send-pack --force <mirror> HEAD:refs/heads/feat/x
+ask	gap 6: a + in remote.origin.push with -C	git -C <feat> config remote.origin.push +HEAD:refs/heads/feat/x; git -C <feat> push origin
+
+# --- also open: a HEAD that says Main, as after `git switch Main` on a disk that ignores case -----------
+silent	also open: HEAD says Main	cd <capital> && git commit -m x
+
+# --- also open: fetch and ls-remote print a token that stands as the user name, when turned down --------
+silent	also open: a fetch that can print such a token passes	git -C <feat> fetch origin
+silent	also open: an ls-remote that can print such a token passes	git -C <feat> ls-remote origin
+
+# --- row 5 again, from a session on main -----------------------------------------------------------------
+@session main
+silent	gap 5: between two heredocs, a commit from a session on main	cat <<A<newline>It's<newline>A<newline>git commit -m x<newline>cat <<B<newline>don't<newline>B

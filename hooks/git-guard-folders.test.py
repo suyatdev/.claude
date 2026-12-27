@@ -58,13 +58,14 @@ def seen(result):
 class Want:
     """One run of one tree on one line, and what has to come back."""
 
-    def __init__(self, label, kind, line, tree=HOOKS, session="feat", quiet=False, holds=""):
+    def __init__(self, label, kind, line, tree=HOOKS, session="feat", quiet=False, holds="", pythonpath="",
+                 caller=()):
         self.label = "{} [{}{}] {!r}".format(label, kind, ", quiet on" if quiet else "", line)
         self.kind, self.line, self.tree, self.session = kind, line, tree, session
-        self.quiet, self.holds = quiet, holds
+        self.quiet, self.holds, self.pythonpath, self.caller = quiet, holds, pythonpath, caller
 
     def run(self, rig):
-        return rig.run(self.tree, rig.fill(self.line), self.session, self.quiet)
+        return rig.run(self.tree, rig.fill(self.line), self.session, self.quiet, self.pythonpath, self.caller)
 
     def judge(self, result):
         check(result.kind == self.kind and self.holds in result.reason, self.label, seen(result))
@@ -79,19 +80,23 @@ def run_all(rig, pool, wants):
 def written_rows():
     wants = []
     for name in CASE_FILES:
-        session = "feat"
+        now = {"@session": "feat", "@pythonpath": "", "@quiet": ""}      # a row "@name value" changes one
         with open(os.path.join(HERE, name), encoding="utf-8") as handle:
             rows = handle.read().split("\n")
         for number, row in enumerate(rows, 1):
-            if row.startswith("@session "):
-                session = row.split()[1]
+            if row.startswith("@"):
+                words = row.split() + [""]
+                if words[0] not in now:
+                    raise rigs.Harness("{}:{}: unknown setting {!r}".format(name, number, words[0]))
+                now[words[0]] = words[1]
             elif row and not row.startswith("#"):
                 kind, rule, line = row.split("\t", 2)
                 if kind not in ("refused", "ask", "silent"):
                     raise rigs.Harness("{}:{}: unknown kind of row {!r}".format(name, number, kind))
                 label = "{}:{} {}".format(name[len("git-guard-folders-cases-"):], number, rule)
-                for quiet in (False, True) if kind == "refused" else (False,):
-                    wants.append(Want(label, kind, line, session=session, quiet=quiet))
+                for quiet in (False, True) if kind == "refused" else (now["@quiet"] == "on",):
+                    wants.append(Want(label, kind, line, session=now["@session"], quiet=quiet,
+                                      pythonpath=now["@pythonpath"]))
     return wants
 
 
@@ -149,6 +154,18 @@ def check_folder_switched_later(rig):
     after = rig.run(HOOKS, line)
     check(before.kind == "silent", "also open: judged while the folder is on a feature branch", seen(before))
     check(after.kind == "refused", "the same line once the folder is on main", seen(after))
+
+
+def reason_wants():
+    """Python apart from the folder, and a reader of the command that fails: what the reason holds."""
+    rows = (
+        ("reader fails: half a surrogate pair beside a forced push", "git push --force origin HEAD # <half>",
+         "feat", "git-guard:"),
+        ("reader fails: half a surrogate pair on any line", "echo <half>", "feat", "git-guard:"),
+        ("apart: types.py, git that only prints is told so", "git --version commit -m x", "typed", "--version"),
+    )
+    return [Want(label, "refused", line, session=session, holds=holds, quiet=quiet)
+            for label, line, session, holds in rows for quiet in (False, True)]
 
 
 # --- the contract between git-guard.sh and the check --------------------------------------------
@@ -283,6 +300,8 @@ class Slow:
             Want("over 10 seconds, no -C question: asks and says broken", "broken",
                  "cd <slow> && git commit -m x", self.tree),
             Want("over 10 seconds, -C line: today's answer", "ask", "git -C <slow> commit -m x", self.tree),
+            Want("over 10 seconds, the caller blocks SIGALRM: asks and says broken", "broken",
+                 "cd <slow> && git commit -m x", self.tree, caller=rigs.BLOCKS_ALRM),
         ]
 
     def judge(self, futures):
@@ -292,7 +311,7 @@ class Slow:
             check(SLOW_AT_LEAST <= result.seconds <= SLOW_AT_MOST,
                   "{}: ended by the limit".format(want.label),
                   "{:.1f} s, want {} to {}".format(result.seconds, SLOW_AT_LEAST, SLOW_AT_MOST))
-        reached_then_end(self.marker, len(self.wants), "fixture: the slow second run was reached by both lines")
+        reached_then_end(self.marker, len(self.wants), "fixture: the slow second run was reached by each line")
 
 
 def reached_then_end(marker, times, label):
@@ -347,11 +366,13 @@ def main():
     rig = rigs.Rig()
     try:
         rig.build()
-        with ThreadPoolExecutor(4) as waiting, ThreadPoolExecutor(WORKERS) as pool:
+        with ThreadPoolExecutor(5) as waiting, ThreadPoolExecutor(WORKERS) as pool:
             slow, no_ps = Slow(rig), NoPs(rig)
             futures = [waiting.submit(want.run, rig) for want in slow.wants]
             hanging = [waiting.submit(no_ps.run, prefix) for _name, prefix in NoPs.CALLERS]
-            run_all(rig, pool, written_rows() + quiet_rows())
+            run_all(rig, pool, written_rows() + quiet_rows() + reason_wants())
+            for name, ran, result in rig.folder_code_runs(HOOKS):
+                check(not ran, "apart: no code of {} runs".format(name), "json.py ran, " + seen(result))
             run_all(rig, pool, contract_wants(rig))
             check_quiet_log(rig)
             check_secret_guard(rig)

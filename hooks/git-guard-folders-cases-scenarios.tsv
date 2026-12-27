@@ -90,3 +90,11 @@ silent	leaves alone	cd <plain> && git init -q . && git commit -q --allow-empty -
 ask	leaves alone	git -C <feat> commit -m x
 ask	leaves alone	git -C <docs> commit -m x
 ask	leaves alone	git -C <main> push --force-with-lease origin HEAD
+
+# --- A-R2: a word that holds @{push} asks, since git can print the remote's address with its token ----
+ask	@{push}	git -C <feat> rev-parse '@{push}'
+ask	@{push}	git -C <feat> log --oneline '@{PUSH}..HEAD'
+ask	@{push}	git -C <feat> for-each-ref --format='%(ahead-behind:@{push})'
+silent	@{u} passes	git -C <feat> rev-parse '@{u}'
+silent	@{upstream} passes	git -C <feat> log --oneline '@{upstream}..HEAD'
+silent	@{push} outside a git step	git -C <feat> status; echo '@{push}'
