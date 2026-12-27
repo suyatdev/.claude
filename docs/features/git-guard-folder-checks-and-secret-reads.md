@@ -165,8 +165,8 @@ plain remote name and plain ref names. The remote name may be left out. A ref wi
 none of them has an option that writes a file or starts a program (manual pages; `grep` in Claude's shell tried).
 `sed` only as `sed -n <line>p` or `sed -n <line>,<line>p`, then files; no word behind that starts with `-`. `gh` only with
 `pr view|list|checks|diff|status`, `run view|list|watch`, `issue view|list` or `repo view`, without `--web` (also
-`--web=…`) or a `w` among its joined short options (`-w`, `-cw`): those open a browser. No word of a `gh` step holds a
-`$` outside single quotes, so nothing can hide there either.
+`--web=…`) or a `w` among its joined short options (`-w`, `-cw`): those open a browser. No word of a `gh` or
+`sed` step holds a `$` outside single quotes, so nothing can hide there either.
 
 **So a line that passes reads and prints. The one thing it changes on disk is what `fetch` brings,** apart from what
 the tools keep for themselves: git's index, which `git status` refreshes, and the state and cache files of `gh`
@@ -1108,7 +1108,8 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     (2) A-R4 lets `sed -n 1p "$S" a.js` pass, so a variable can hold `-i`. With the `sed` of macOS that is only a file name
     and nothing changes (tried in bash and zsh); GNU `sed`, which is not installed here, is documented to take options there.
     Refusing `$` in a `sed` step, as for `gh`, would make 10 more of the 1,883 `git -C` commands ask that pass now, out
-    of 4,258 in session logs touched in the last 14 days. This changes A-R4, so Mark decides.
+    of 4,258 in session logs touched in the last 14 days. Mark, 2026-12-26: yes, refuse it. A-R4 says so now; the code
+    does not yet. Test first, in a step of its own.
 - [ ] A1.2 — The two main-branch fixes (A-R6, A-R7) and the call in `git-guard.sh`, tests first; among them that
   `cd <link>/.. && git commit` is refused, and that every listed gap keeps today's answer
   - 2026-12-26, tests written, red until the code follows: `git-guard.test.sh`, which now also runs the new
