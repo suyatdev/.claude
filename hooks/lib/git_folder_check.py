@@ -1,21 +1,31 @@
-"""May a line of git look-ups, fetches and plain readers go through without git-guard's `git -C` question?
+"""git-guard's check of the folder a line works in: refuse it, let it pass, or leave git-guard's answer as it is.
 
-Card: docs/features/git-guard-folder-checks-and-secret-reads.md, A-R1 to A-R4 and "Contract, Part A".
-Input: the command text on stdin, UTF-8. Output: `pass` when the whole line fits one narrow pattern,
-`same` for every other line. A crash, or more than WHOLE_CHECK_SECONDS, ends with neither. A wrong `pass`
-is the dangerous mistake, so whatever is unclear does not pass. Apart from the text, the only thing looked
-at is whether the folder of a `git diff` is in a repository.
+Card: docs/features/git-guard-folder-checks-and-secret-reads.md, A-R1 to A-R7 and "Contract, Part A".
+Input: the command text on stdin, UTF-8. Output, one of:
+  `refuse<TAB><reason>`  a forced push, or what git-guard.sh refuses in the folder of an opening `cd` or of `-C`;
+  `pass`                 the whole line fits one narrow pattern of look-ups, fetches and plain readers;
+  `same`                 every other line.
+A crash, or more than WHOLE_CHECK_SECONDS, ends with none of them. A wrong `pass` is the dangerous mistake, so
+whatever is unclear does not pass. Apart from the text, it looks on disk whether a folder is in a repository,
+and it asks git-guard.sh, run again in that folder, for the answer there.
 
 Python 3.9, standard library only.
 """
 
+import contextlib
+import importlib.util
+import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
 
 WHOLE_CHECK_SECONDS = 10
+LIB = os.path.dirname(os.path.abspath(__file__))
+GUARD = os.path.join(os.path.dirname(LIB), "git-guard.sh")
+GUARD_REFUSES = 2                                  # the one exit code of git-guard.sh that is a refusal
 
 # --- A-R1: the pattern, as the card writes it --------------------------------------------------
 NAME = r"[A-Za-z_][A-Za-z0-9_]*"
@@ -132,7 +142,13 @@ def _in_a_repository(folder):
 def _may_diff_in(folder, words):
     """A-R2: outside a repository git compares any two files, so a written folder is looked up."""
     names = [w for w in words if not w.startswith("-")]
-    return len(names) < 2 or _has_dollar(folder) or _in_a_repository(_without_quotes(folder))
+    if len(names) < 2 or _has_dollar(folder):
+        return True
+    path = _without_quotes(folder)
+    # the shell leaves a quoted ~ as it is, so git reads it as a relative folder
+    if path.startswith("~") and not folder.startswith("~/"):
+        return False
+    return _in_a_repository(path)
 
 
 def _is_git_step(step, words):
@@ -155,8 +171,8 @@ def _is_gh_step(step, words):
     return GH_VIEWS.fullmatch(" ".join(step[1:3])) is not None
 
 
-def _is_sed_step(words):
-    if len(words) < 3 or words[1] != "-n" or not SED_LINES.fullmatch(words[2]):
+def _is_sed_step(step, words):
+    if any(map(_has_dollar, step)) or len(words) < 3 or words[1] != "-n" or not SED_LINES.fullmatch(words[2]):
         return False
     return not any(w.startswith("-") for w in words[3:])
 
@@ -170,7 +186,7 @@ def _may_stand(step):
     if program == "gh":
         return _is_gh_step(step, words)
     if program == "sed":
-        return _is_sed_step(words)
+        return _is_sed_step(step, words)
     return program in READERS
 
 
@@ -205,12 +221,99 @@ def passes(line, inside=False):
         step == [ASSIGNMENT] or (ASSIGNMENT not in step and _may_stand(step)) for step in steps)
 
 
+# --- A-R6 and A-R7: the two refusals -----------------------------------------------------------
+OPENING_CD = re.compile(r"\s*cd[ \t]+(" + WORD + r")[ \t]*(?:&&|\|\||;|\n)")   # A-R6; the path holds no $
+FOLDER_CHANGERS = frozenset("cd pushd popd chdir".split())
+WRITTEN_PATH = ("/", "~/")                         # how a folder that is followed starts
+FORCED_PUSH = ("a forced push (--force, -f or a ref that starts with +) is refused on every branch; "
+               "use --force-with-lease alone.")
+
+
+def _load_classifier():
+    """The reader of git lines that git-guard.sh uses. Its file name is no module name."""
+    spec = importlib.util.spec_from_file_location("classify_git_command", os.path.join(LIB, "classify-git-command.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _refused_in(folder, text):
+    """Why git-guard.sh refuses `text` in this folder, as one sentence; None where it does not."""
+    if not _in_a_repository(folder):
+        return None
+    # no session_id, so the second run never reaches quiet mode or its log
+    payload = json.dumps({"tool_input": {"command": text}}).encode("utf-8")
+    run = subprocess.run(["bash", GUARD], input=payload, cwd=folder, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.PIPE)
+    if run.returncode == 0:
+        return None
+    if run.returncode != GUARD_REFUSES:
+        raise RuntimeError("git-guard.sh ended with {}".format(run.returncode))
+    lines = run.stderr.decode("utf-8", "replace").splitlines()
+    said = next((s[len("git-guard: "):] for s in lines if s.startswith("git-guard: ")), "git-guard refuses it there.")
+    return "in {}: {}".format(folder if folder.isprintable() else repr(folder), said)
+
+
+def _refused_behind_cd(git, line):
+    """A-R6: the line behind one opening `cd`, judged in that folder."""
+    opening = OPENING_CD.match(line)
+    if opening is None or _has_dollar(opening[1]):
+        return None
+    folder, rest = _without_quotes(opening[1]), line[opening.end():]
+    if not folder.startswith(WRITTEN_PATH):
+        return None
+    if any(word in FOLDER_CHANGERS for _assigned, words in git.segments(rest) for word in words):
+        return None
+    # a `..` is worked out from the text, as the shell's cd does it; git, behind -C, does not
+    return _refused_in(os.path.normpath(os.path.expanduser(folder)), rest)
+
+
+def refusal(line):
+    """A-R6 and A-R7: the reason to refuse this line, or None."""
+    git = _load_classifier()
+    steps = [git.resolve_git_segment(words) for _assigned, words in git.segments(line)
+             if words and git.program(words[0]) == "git"]
+    # all of these first: they need no second run, which could fail and lose them
+    if any(command == "push" and any(w.startswith("+") or w in git.FORCE_FLAGS for w in rest)
+           for command, rest, *_unused in steps):
+        return FORCED_PUSH
+    for command, rest, _first, other_option, folders in steps:
+        if command != "commit" or other_option is not None or len(folders) != 1:
+            continue
+        if folders[0].startswith(WRITTEN_PATH):
+            reason = _refused_in(os.path.expanduser(folders[0]), shlex.join(["git", "commit"] + rest))
+            if reason:
+                return reason
+    return _refused_behind_cd(git, line)
+
+
+# --- the limit ---------------------------------------------------------------------------------
+def _descendants(pid):
+    table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], stdout=subprocess.PIPE, check=True).stdout.split()
+    pairs = list(zip(map(int, table[::2]), map(int, table[1::2])))
+    found = [pid]
+    for parent in found:                           # grows while it is read
+        found += [child for child, its_parent in pairs if its_parent == parent]
+    return found[1:]
+
+
+def _out_of_time(_signal, _frame):
+    """The second runs of the guard are processes of their own and would live on: end them, then this one."""
+    try:
+        for pid in _descendants(os.getpid()):
+            with contextlib.suppress(OSError):     # it ended by itself meanwhile
+                os.kill(pid, signal.SIGKILL)
+    finally:
+        os._exit(1)                                # without `ps` too: an `except` above may not swallow the limit
+
+
 def main():
-    # An inherited "ignore" would switch the limit off. The default action ends the process.
-    signal.signal(signal.SIGALRM, signal.SIG_DFL)
+    signal.signal(signal.SIGALRM, _out_of_time)    # also replaces an inherited "ignore"
     signal.alarm(WHOLE_CHECK_SECONDS)
     line = sys.stdin.buffer.read().decode("utf-8")
-    sys.stdout.write("pass" if passes(line) else "same")
+    reason = refusal(line)
+    answer = "refuse\t" + reason if reason else "pass" if passes(line) else "same"
+    sys.stdout.buffer.write(answer.encode("utf-8", "replace"))
 
 
 if __name__ == "__main__":

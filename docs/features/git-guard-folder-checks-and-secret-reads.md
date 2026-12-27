@@ -1093,7 +1093,7 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   middle of quoted program text, such as `bash -c "cat p/.env | head"`, is refused from now on
   - 2026-12-25, on the repaired code: 52 of the 8,105 are newly refused against `main` (53 on 87c9933; the one that is gone
     is `ls tests/$f.test.ts*`). Nothing `main` refuses passes, and nothing crashed. ADR 0060.
-- [ ] A1.1 — `git_folder_check.py`: the pattern and the lists of A-R2 to A-R4, tests first (sweep, made-up lines,
+- [x] A1.1 — `git_folder_check.py`: the pattern and the lists of A-R2 to A-R4, tests first (sweep, made-up lines,
   written lines)
   - 2026-12-26, tests written before the code. Against the card's prototype all but 4 checks hold; there the tests follow
     the card: `X=1 >/dev/null` and `X=1 2>&1` ask, `config --get merge.my_driver.name` passes. The card is silent on empty
@@ -1112,7 +1112,8 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     does not yet. Test first, in a step of its own.
     2026-12-26: its rows are written. Ten are red until the code follows; the module's written rows give 2458 passed and
     34 failed, `git-guard.test.sh` 664 and 222.
-- [ ] A1.2 — The two main-branch fixes (A-R6, A-R7) and the call in `git-guard.sh`, tests first; among them that
+  - 2026-12-26, both points are built with A1.2: a quoted `~` asks for a `diff` with two names, and so does a `$` in `sed`.
+- [x] A1.2 — The two main-branch fixes (A-R6, A-R7) and the call in `git-guard.sh`, tests first; among them that
   `cd <link>/.. && git commit` is refused, and that every listed gap keeps today's answer
   - 2026-12-26, tests written, red until the code follows: `git-guard.test.sh`, which now also runs the new
     `git-guard-folders.test.py`, 663 passed and 222 failed; the module's written rows 2453 and 24. Against a trial version
@@ -1123,6 +1124,14 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   - How the tests read the card where it is silent or says two things: a forced push is refused with `-C "$W"` and
     `-C .` too (A-R7, not the gap table's "asks"); quiet mode does not silence the question that the check is broken;
     `cd <main> && git push --force-with-lease` is refused, because the guard runs again there, while the `-C` form asks.
+  - 2026-12-26, the code is in. Module suite 2501 passed, `git-guard.test.sh` 886, `git-guard-quiet.test.sh` 219, none
+    failed; the runs with real git again changed nothing but what `fetch` brings. Not yet seen by a reviewer.
+  - Only exit 2 of the second run counts as a refusal; any other failure of it means the check is broken. At 10 seconds
+    the check ends its own child processes too. When `ps` could not be started, the limit was once swallowed and the
+    answer was `same`; repaired, tried by hand, no test holds it yet.
+  - Found while building, for the gap table in A1.3: a `-C` folder with a new line in its name only asks; `cd ~ &&` with
+    a commit on `main` behind it is not followed, since only `/` and `~/` are; a folder git cannot open counts as in no
+    repository.
 - [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
   among it that Claude writes the folder variable in quotes: `git -C "$W"`
 - [ ] A1.4 — Merge, then a few clean days: Mark reviews what passed and what asked

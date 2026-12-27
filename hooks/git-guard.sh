@@ -15,9 +15,11 @@
 #      "may this file reach main unreviewed?", where it must not. Do not align them.
 #   2. Force-push guard: blocks a bare `git push --force`/`-f` on any branch;
 #      allows `--force-with-lease` except when the current branch is main/master.
-#      Scope note: this matches `--force`/`-f`/`--force-with-lease` specifically,
-#      not the `+refspec` force-push form (`git push origin +main`) — a momentum
-#      guardrail, not a security boundary.
+#      Scope note: Guard 2 itself matches `--force`/`-f`/`--force-with-lease`.
+#      The `+refspec` form (`git push origin +main`) and `--force` beside a lease
+#      are refused by lib/git_folder_check.py below, which also judges a commit in
+#      the folder of an opening `cd` or of `-C`. A momentum guardrail, not a
+#      security boundary.
 #
 # Which git command is being run is decided by lib/classify-git-command.py, which
 # lexes the command into shell segments. Both guards previously matched a regex
@@ -527,10 +529,9 @@ quiet_allows() {
   [ "$answer" = "allow" ]
 }
 
-if [ -n "$scope_option" ]; then
-  quiet_allows && exit 0
-  reason="This command carries $scope_option ahead of the subcommand, which git-guard cannot account for -- it may point git at a different repository or change how a pathspec is read. Confirm this is intended."
-  printf 'git-guard: %s\n' "$reason" >&2
+# Puts the question to the user. The caller exits 0 behind it.
+ask() {
+  printf 'git-guard: %s\n' "$1" >&2
   "$py" -c '
 import json, sys
 sys.stdout.write(json.dumps({
@@ -540,8 +541,27 @@ sys.stdout.write(json.dumps({
         "permissionDecisionReason": sys.argv[1],
     }
 }, separators=(",", ":")) + "\n")
-' "$reason"
-  exit 0
+' "$1"
+}
+
+# --- The folder check (lib/git_folder_check.py; card: git-guard-folder-checks-and-secret-reads.md) ---
+# Runs behind every deny above and ahead of quiet mode, so it undoes neither. A child process for the
+# reason quiet mode is one: a crash, a missing file, no answer or too long is "broken", which on a line
+# without the `-C` question asks, and never lets the check allow anything by itself.
+FOLDER_CHECK="$(cd "$(dirname "$0")" && pwd)/lib/git_folder_check.py"
+if [ -n "$scope_option" ] || has_fact COMMIT || has_fact PUSH; then
+  answer=$(printf '%s' "$command_line" | "$py" "$FOLDER_CHECK" 2>/dev/null) || answer=broken
+  case "$answer" in
+    $'refuse\t'*) printf 'git-guard: %s\n' "${answer#refuse?}" >&2; exit 2 ;;
+    pass) [ -n "$scope_option" ] && exit 0 ;;
+    same) ;;
+    *) [ -n "$scope_option" ] || { ask "The folder check (lib/git_folder_check.py) is broken, so a forced push, or a commit or push on main in another folder, may go unseen. Confirm this is intended."; exit 0; } ;;
+  esac
+fi
+
+if [ -n "$scope_option" ]; then
+  quiet_allows && exit 0
+  ask "This command carries $scope_option ahead of the subcommand, which git-guard cannot account for -- it may point git at a different repository or change how a pathspec is read. Confirm this is intended."
 fi
 
 exit 0
