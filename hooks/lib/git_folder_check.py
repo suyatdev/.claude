@@ -12,7 +12,6 @@ and it asks git-guard.sh, run again in that folder, for the answer there.
 Python 3.9, standard library only.
 """
 
-import contextlib
 import importlib.util
 import json
 import os
@@ -71,6 +70,9 @@ CONFIG_KEY = re.compile(r"(?i)(?:core|merge|pull|push|rebase|user)\.[a-z0-9._-]+
 LEAVES_FOLDER = re.compile(r"[/~]|(?:.*/)?\.\.(?:/|\Z)", re.S)
 FOLDER_VARIABLE = re.compile(r'"\$' + NAME + '"')
 UNSAFE_IN_FOLDER = re.compile(r"[=^]|(?<!^)~")     # zsh can read these as instructions
+FORMATS = ("--format=", "--sort=")
+# %G and signature start gpg, which writes into ~/.gnupg; remotename prints an address that can hold a token
+UNSAFE_FORMAT = re.compile(r"%[-+ ]?G|signature|remotename")
 
 # --- A-R4: programs beside a look-up -----------------------------------------------------------
 READERS = frozenset("cat cd cut date echo grep head ls pwd readlink stat tail tr wc".split())
@@ -81,6 +83,8 @@ GH_BROWSER = re.compile(r"--web|-[A-Za-z]*w")
 
 def is_look_up(command, words):
     """A-R2 and A-R3: `git <command> <words>` in a listed form. The words come without their quotes."""
+    if any(w.startswith(FORMATS) and UNSAFE_FORMAT.search(w) for w in words):
+        return False
     if command == "worktree":
         return words in (["list"], ["list", "--porcelain"])
     if command == "config":
@@ -168,6 +172,8 @@ def _is_git_step(step, words):
 def _is_gh_step(step, words):
     if any(map(_has_dollar, step)) or any(map(GH_BROWSER.match, words)):
         return False
+    if any("env" in w.lower() for w in words):     # gh's jq reads every environment variable through env and $ENV
+        return False
     return GH_VIEWS.fullmatch(" ".join(step[1:3])) is not None
 
 
@@ -190,17 +196,17 @@ def _may_stand(step):
     return program in READERS
 
 
-def _substitutions_pass(text, inside):
+def _substitutions_pass(text):
     """Every $(...) in a word passes as a line of its own, and holds no further one."""
-    return all(part[1] is None or (not inside and passes(part[1], inside=True)) for part in INSIDE.finditer(text))
+    return all(part[1] is None or passes(part[1]) for part in INSIDE.finditer(text))
 
 
-def _steps(line, inside):
+def _steps(line):
     """The line cut into its steps, or None where it does not fit the pattern."""
     steps, at = [[]], 0
     while at < len(line):
         token = TOKEN.match(line, at)
-        if token is None or not _substitutions_pass(token["word"] or token["set"] or "", inside):
+        if token is None or not _substitutions_pass(token["word"] or token["set"] or ""):
             return None
         at = token.end()
         if token["cut"]:
@@ -214,9 +220,9 @@ def _steps(line, inside):
     return [step for step in steps if step]
 
 
-def passes(line, inside=False):
+def passes(line):
     """A-R1: there is a step, the line fits the pattern, and every step may stand."""
-    steps = _steps(line, inside)
+    steps = _steps(line)
     return bool(steps) and all(
         step == [ASSIGNMENT] or (ASSIGNMENT not in step and _may_stand(step)) for step in steps)
 
@@ -277,8 +283,8 @@ def refusal(line):
     if any(command == "push" and any(w.startswith("+") or w in git.FORCE_FLAGS for w in rest)
            for command, rest, *_unused in steps):
         return FORCED_PUSH
-    for command, rest, _first, other_option, folders in steps:
-        if command != "commit" or other_option is not None or len(folders) != 1:
+    for command, rest, _first, _other, folders in steps:
+        if command != "commit" or len(folders) != 1:
             continue
         if folders[0].startswith(WRITTEN_PATH):
             reason = _refused_in(os.path.expanduser(folders[0]), shlex.join(["git", "commit"] + rest))
@@ -287,28 +293,8 @@ def refusal(line):
     return _refused_behind_cd(git, line)
 
 
-# --- the limit ---------------------------------------------------------------------------------
-def _descendants(pid):
-    table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], stdout=subprocess.PIPE, check=True).stdout.split()
-    pairs = list(zip(map(int, table[::2]), map(int, table[1::2])))
-    found = [pid]
-    for parent in found:                           # grows while it is read
-        found += [child for child, its_parent in pairs if its_parent == parent]
-    return found[1:]
-
-
-def _out_of_time(_signal, _frame):
-    """The second runs of the guard are processes of their own and would live on: end them, then this one."""
-    try:
-        for pid in _descendants(os.getpid()):
-            with contextlib.suppress(OSError):     # it ended by itself meanwhile
-                os.kill(pid, signal.SIGKILL)
-    finally:
-        os._exit(1)                                # without `ps` too: an `except` above may not swallow the limit
-
-
 def main():
-    signal.signal(signal.SIGALRM, _out_of_time)    # also replaces an inherited "ignore"
+    signal.signal(signal.SIGALRM, signal.SIG_DFL)  # ends this process; also replaces an inherited "ignore"
     signal.alarm(WHOLE_CHECK_SECONDS)
     line = sys.stdin.buffer.read().decode("utf-8")
     reason = refusal(line)

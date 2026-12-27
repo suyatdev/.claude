@@ -1160,6 +1160,10 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   - 2026-12-26, those tests are written. The module suite gives 2528 passed and 21 failed, all 21 for the two new rules;
     `git-guard.test.sh` 918 passed, none failed. Both rules look at the word without its quotes. As written, a harmless
     `gh issue list --search environment` asks too.
+  - 2026-12-26, the code for round 1 is in: the two rules, the plain signal, and the dead parts are gone. At 10 seconds the
+    check now ends only itself, as the contract says. Module suite 2549 passed, `git-guard.test.sh` 918,
+    `git-guard-quiet.test.sh` 219, none failed. Full size with real git: 99,190 runs of the listed forms and 20,000 made-up
+    lines (4,150 passed, seed 26); none changed anything but what `fetch` brings. Reviewer round 2 is still to come.
   - The replay (a helper's numbers) stands under "Evidence, Part A".
 - [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
   among it that Claude writes the folder variable in quotes: `git -C "$W"`

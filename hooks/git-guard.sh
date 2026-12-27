@@ -553,7 +553,7 @@ if [ -n "$scope_option" ] || has_fact COMMIT || has_fact PUSH; then
   answer=$(printf '%s' "$command_line" | "$py" "$FOLDER_CHECK" 2>/dev/null) || answer=broken
   case "$answer" in
     $'refuse\t'*) printf 'git-guard: %s\n' "${answer#refuse?}" >&2; exit 2 ;;
-    pass) [ -n "$scope_option" ] && exit 0 ;;
+    pass) exit 0 ;;
     same) ;;
     *) [ -n "$scope_option" ] || { ask "The folder check (lib/git_folder_check.py) is broken, so a forced push, or a commit or push on main in another folder, may go unseen. Confirm this is intended."; exit 0; } ;;
   esac
