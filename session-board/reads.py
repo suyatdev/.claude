@@ -8,7 +8,7 @@ Two reads keep their last good answer, because a failure must not make the board
 (`trees`), and the sessions folder with its files (`session_files`). Their wrappers hold it.
 """
 
-from typing import Any, Callable, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 import collect
 import github
@@ -32,6 +32,7 @@ class Reads(NamedTuple):
     pulls: Callable[[], Optional[Pulls]]
     judge_hook: Callable[[int], Tuple[bool, str]]
     offered: Callable[[Sequence[str]], List[str]]
+    names: Callable[[Sequence[str]], Set[str]]  # every card name in these worktrees, by file names alone
 
 
 def _session_files() -> Tuple[str, List[str]]:
@@ -51,6 +52,7 @@ def reads_for(config: Config, tools: Tools) -> Reads:
         pulls=lambda: github.read(tools, config.repo),
         judge_hook=lambda now: NOT_CHECKED,
         offered=collect.offered,
+        names=collect.card_names,
     )
 
 
@@ -95,4 +97,5 @@ def safe(reads: Reads, on_error: Callable[[Exception], None]) -> Reads:
         pulls=_guarded(reads.pulls, None, on_error),
         judge_hook=_guarded(reads.judge_hook, NOT_CHECKED, on_error),
         offered=_guarded(reads.offered, [], on_error),
+        names=_guarded(reads.names, set(), on_error),
     )

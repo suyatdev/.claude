@@ -439,6 +439,7 @@ def _pinned_card_finishes():
     apply_drop(board, "B", names)
     expect(listed(board) == names and pins(board) == {"X": 1, "B": 3}, listed(board), pins(board))
     read(board, [entries[0]._replace(status="idle")] + entries[1:], NOW + 60)
+    board.see_card(ident(board, "X"), fcard("review", "feat/x", 0, 3))  # the engine reads the card of every card that changed
     expect(listed(board) == ["A", "C", "B", "X"], "X is gray at the bottom", listed(board))
     expect((row(board, "X").stage, pins(board)) == ("done", {"B": 3}), row(board, "X"), pins(board))
     read(board, [entries[0]._replace(status="idle")] + entries[2:], NOW + 120)
@@ -460,6 +461,120 @@ def _last_step_ticked():
     board.see_card(ident(board, "X"), fcard("review", "feat/x", 1, 4))
     expect((row(board, "X").stage, row(board, "X").pin) == ("merged", None), "green again, no pin", row(board, "X"))
     expect(listed(board) == ["A", "B", "X"], "still last", listed(board))
+
+
+def _pinned_and_merged(status="busy", fold=None, card=fcard("review", "feat/x", 0, 3)):
+    """X, pinned at place 1, with its pull request merged and Claude still working (or `status`); A below it."""
+    entries = [entry(1, "X", status=status), entry(2, "A")]
+    board = start(entries)
+    said(board, "X", fold or folder("feat/x", "x-card", phase="review"), card)
+    board.see_pulls(pulls(finished=(merged("feat/x", 200),)))
+    apply_drop(board, "X", ["X", "A"])
+    key = ident(board, "X")
+    expect(listed(board) == ["X", "A"] and board.state["cards"][key]["pin"] == 1, "set up", listed(board), pins(board))
+    return board, entries, key
+
+
+def _looks_done_but_kept(board, key, what):
+    """A card that was read as changed and whose card has not been read: gray, listed last, and the pin still saved."""
+    card = row(board, "X")
+    expect((card.stage, card.pin) == ("done", None), what, "shown as Done, without a pin", card)
+    expect(board.state["cards"][key]["pin"] == 1, what, "the pin is still in the saved state", board.state["cards"][key])
+    expect(listed(board) == ["A", "X"], what, "at the bottom", listed(board))
+
+
+@test("scenario: A pinned card looks Done while its folder moves to another feature")
+def _looks_done_then_folder_moves():
+    board, entries, key = _pinned_and_merged()
+    read(board, [entries[0]._replace(status="idle"), entries[1]], NOW + 60)  # the turn ends; the old link and card still stand
+    _looks_done_but_kept(board, key, "after the list")
+    expect(board.see_folder(key, folder("feat/y", "y-card", phase="planning")) is True, "the folder is on another feature")
+    expect(board.state["cards"][key]["pin"] == 1, "after the folder", board.state["cards"][key])
+    board.see_card(key, fcard("planning", "feat/y", 2, 0))
+    card = row(board, "X")
+    expect((card.stage, card.link, card.pin) == ("planning", "y-card", 1), "it never was Done", card)
+    expect(board.state["cards"][key]["pin"] == 1 and listed(board) == ["X", "A"], board.state["cards"][key], listed(board))
+
+
+@test("scenario: A pinned card looks Done while the step that was added is not read yet")
+def _looks_done_then_step_added():
+    board, entries, key = _pinned_and_merged()
+    read(board, [entries[0]._replace(status="idle"), entries[1]], NOW + 60)  # the list comes before the card
+    _looks_done_but_kept(board, key, "after the list")
+    board.see_card(key, fcard("review", "feat/x", 1, 3))
+    card = row(board, "X")
+    expect((card.stage, card.steps, card.pin) == ("merged", "left", 1), card)
+    expect(board.state["cards"][key]["pin"] == 1 and listed(board) == ["X", "A"], board.state["cards"][key], listed(board))
+
+
+@test("scenario: A card that changed keeps its pin through every read until its own card is read")
+def _kept_through_every_read():
+    board, entries, key = _pinned_and_merged()
+    same = folder("feat/x", "x-card", phase="review")
+    idle = [entries[0]._replace(status="idle"), entries[1]]
+    read(board, idle, NOW + 60)
+    steps = (("see_folder", lambda: board.see_folder(key, same)),
+             ("see_pulls", lambda: board.see_pulls(pulls(finished=(merged("feat/x", 200),)))),
+             ("see_sessions, nothing changed", lambda: read(board, idle, NOW + 120)),
+             ("see_pulls again", lambda: board.see_pulls(pulls(finished=(merged("feat/x", 200), merged("feat/z", 300))))))
+    for what, call in steps:
+        call()
+        _looks_done_but_kept(board, key, what)
+    board.see_card(key, fcard("review", "feat/x", 0, 4))
+    expect((row(board, "X").stage, row(board, "X").pin) == ("done", None), "its card says Done", row(board, "X"))
+    expect(board.state["cards"][key]["pin"] is None and pins(board) == {}, "now the pin goes", board.state["cards"][key])
+    read(board, idle, NOW + 180)
+    board.see_folder(key, same)
+    expect(board.state["cards"][key]["pin"] is None, "and stays gone", board.state["cards"][key])
+
+
+@test("scenario: A card with no feature card is settled by the read that finds none")
+def _settled_by_no_card():
+    board, entries, key = _pinned_and_merged(fold=folder("feat/x"), card=None)
+    expect(row(board, "X").stage == "merged", "no link: merged, Claude still working", row(board, "X"))
+    read(board, [entries[0]._replace(status="idle"), entries[1]], NOW + 60)
+    _looks_done_but_kept(board, key, "after the list")
+    expect(board.see_folder(key, folder("feat/x")) is False, "the folder has no card to name")
+    _looks_done_but_kept(board, key, "after the folder")
+    board.see_card(key, None)
+    expect((row(board, "X").stage, row(board, "X").pin) == ("done", None), row(board, "X"))
+    expect(board.state["cards"][key]["pin"] is None, "now the pin goes", board.state["cards"][key])
+
+
+@test("scenario: A judge record that goes ends a pin at once, and a card that changed in the same read keeps its own")
+def _judge_goes():
+    entries = [entry(1, "X"), entry(2, "Y", status="busy"), entry(3, "A")]
+    board = start(entries)
+    for name, branch in (("X", "feat/x"), ("Y", "feat/y")):
+        said(board, name, folder(branch, name.lower() + "-card", phase="review"), fcard("review", branch, 0, 3))
+    board.see_pulls(pulls(finished=(merged("feat/x", 200), merged("feat/y", 300))))
+    read(board, entries, NOW + 30, judges={"sess-1": NOW + 20})
+    expect((row(board, "X").stage, row(board, "X").line) == ("merged", "judge"), "judged, so not gray", row(board, "X"))
+    apply_drop(board, "X", ["X", "Y", "A"])
+    apply_drop(board, "Y", ["X", "Y", "A"])
+    expect(pins(board) == {"X": 1, "Y": 2}, pins(board))
+    read(board, [entries[0], entries[1]._replace(status="idle"), entries[2]], NOW + 60)  # the judge record is gone, Y's turn ends
+    keys = {name: ident(board, name) for name in ("X", "Y")}
+    expect((row(board, "X").stage, board.state["cards"][keys["X"]]["pin"]) == ("done", None), "X: nothing changed but the judge", row(board, "X"))
+    expect((row(board, "Y").stage, row(board, "Y").pin) == ("done", None), "Y looks Done", row(board, "Y"))
+    expect(board.state["cards"][keys["Y"]]["pin"] == 2, "Y keeps its pin until its card is read", board.state["cards"][keys["Y"]])
+    board.see_card(keys["Y"], fcard("review", "feat/y", 1, 3))
+    expect((row(board, "Y").stage, row(board, "Y").pin) == ("merged", 2), "it was not Done", row(board, "Y"))
+
+
+@test("scenario: A restarted board keeps a saved pin of a card that looks Done until its card is read")
+def _restart_keeps_the_pin():
+    board, entries, key = _pinned_and_merged(fold=folder("feat/x"), card=None)
+    saved = copy.deepcopy(board.state)
+    again = model.Board(CONFIG, saved)
+    read(again, [entries[0]._replace(status="idle"), entries[1]], NOW + 500)  # the first read of a new board
+    again.see_pulls(pulls(finished=(merged("feat/x", 200),)))  # GitHub answers before the folder
+    expect(again.see_folder(key, folder("feat/x")) is False, "no link to change")
+    card = row(again, "X")
+    expect((card.id, card.stage, card.pin) == (key, "done", None), "shown as Done, without a pin", card)
+    expect(again.state["cards"][key]["pin"] == 1, "the saved pin is kept", again.state["cards"][key])
+    again.see_card(key, None)
+    expect(again.state["cards"][key]["pin"] is None and row(again, "X").stage == "done", "settled", again.state["cards"][key])
 
 
 @test("scenario: A card that needs him does not jump the line")

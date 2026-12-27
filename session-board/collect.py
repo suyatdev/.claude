@@ -2,7 +2,8 @@
 branch and the feature card it names, the worktrees of the main checkout, and the feature cards themselves.
 
 `run` is the one place that starts a program. Each read answers with None, or with a value that says "not answered",
-when its source is missing, slow or odd; none of them raises, prints or logs, and none keeps a cache.
+when its source is missing, slow or odd; none of them prints or logs, none keeps a cache, and none raises but
+`session_files`, which lets out an error in listing a folder that is there.
 
 Spec: docs/features/session-board.md, Contract 1 (what a session's file and a feature card say), Contract 2 (which
 card a folder names, which copy answers) and Contract 4 (the limits). Standard library only, Python 3.9.
@@ -15,7 +16,7 @@ import signal
 import stat
 import subprocess
 import sys
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _LIB = os.path.join(os.path.dirname(_HERE), "hooks", "lib")
@@ -105,10 +106,11 @@ SESSION_FILE_RE = re.compile(r"[0-9]+\.json\Z", re.ASCII)
 
 
 def session_files(folder: str) -> List[str]:
-    """The full paths of the `<digits>.json` in `folder`, sorted. Only names are looked at: nothing is opened."""
+    """The full paths of the `<digits>.json` in `folder`, sorted. Only names are looked at: nothing is opened. A folder
+    that is not there, or is not a folder, has none; any other error in listing it comes out."""
     try:
         names = os.listdir(folder)
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         return []
     return sorted(os.path.join(folder, name) for name in names if SESSION_FILE_RE.match(name))
 
@@ -303,8 +305,13 @@ def _finished(name: str, trees_: Sequence[str]) -> bool:
     return best.card.left == 0 and best.card.phase == stage.PHASE_REVIEW
 
 
+def card_names(trees_: Sequence[str]) -> Set[str]:
+    """Every card name in these worktrees, by file names alone: no file is opened."""
+    return {name for tree in trees_ for name in _card_names(tree)}
+
+
 def offered(trees_: Sequence[str]) -> List[str]:
     """The card names for the picker: those without a finished copy first, each part by name."""
-    names = sorted({name for tree in trees_ for name in _card_names(tree)})
+    names = sorted(card_names(trees_))
     finished = {name for name in names if _finished(name, trees_)}
     return [name for name in names if name not in finished] + [name for name in names if name in finished]

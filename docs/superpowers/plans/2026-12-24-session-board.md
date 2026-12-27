@@ -176,7 +176,7 @@ Each is Claude's pick. Mark can overrule any of them before Task 3 starts.
 | The default branch is always `main` | Contract 2 already says `origin/main` |
 | `phase:` and `branch:` count once, the first time they stand in the header | The spec says nothing of a second one |
 | The board reads the sessions and folders once when it starts; GitHub waits for a page or a ping | It has to know what to watch |
-| A list in which no line fits is a failed read; a single odd line is left out and counted in the log | See Review Focus 2 |
+| A list in which no line fits is a failed read; a single odd line is left out | See Review Focus 2 |
 | The first time is not "a change"; a card that appears later counts from when the board saw it | Contract 1, "Times" |
 | Pins that no longer fit are placed from the bottom up. If a number from beyond the list needs the place of a pin inside it, that pin moves up one | The spec says "holds that place" and "in the order of their numbers". In this one case the two disagree, and the order wins |
 | A dropped card's number is its place in the list he saw, also if a card above it has gone since | The same result as if the drop had come first |
@@ -895,8 +895,32 @@ stands in the block, and `ERROR_PAUSE`. The suites change a wait in the module t
 - An error from `set_paths` goes up to the loop, which logs it and pauses. An empty answer is what tells of a dead watcher.
 - What a ring means is looked up under the lock, because the engine's thread may be replacing the watched paths at that moment.
 
+**Settled by the review of parts 4D to 4F,** each with a test:
+
+- A card that the list shows as new, changed or moved is *unsettled* until its feature card was read. Until then it keeps its pin
+  even if it looks Done, and shows none while it does. A read that failed after its list still owes those cards.
+- Only the start of a list that could be read counts for the late bells: a ring before a failed list was a ring.
+- `choose()` checks a name with `collect.card_names`, by file names alone, and refuses every name if git never gave the worktrees.
+- `collect.session_files` gives no files only if the folder is not there or is no folder. Any other error comes out, and the last
+  good answer stays.
+- `tick()` answers the time to the earliest thing that is due, also while GitHub's 10 seconds hold a request back.
+- What a failed local read was asked for is due again `ERROR_PAUSE` seconds later, or with the next ring if that is due sooner,
+  together with what was asked for meanwhile.
+- With the wall clock set back, a last read that lies ahead of it counts as old, and GitHub's 10 seconds hold nothing back.
+- The loop waits `LONGEST_WAIT` (60 seconds) at most while something is due, because a wait may stand still while the Mac sleeps.
+- An error while GitHub's answer is handled is logged by place and stays in its thread. An answer after `stop()` changes nothing.
+
+**Accepted, not built:**
+
+- The read of a folder parses all its feature cards; for one folder that took 0.035 seconds of processor time.
+- A drop of another card in the short moment in which a card is unsettled may still take that card's pin.
+- Two threads that publish at the same moment may write their two health lines in the wrong order.
+- After the clock was set back, one "Live updates are not working" may come late or by mistake, until the next ring.
+- A program that hangs before it has started has no time limit. A line for it under the spec's known limits needs Mark's word: ask
+  him in Task 9.
+
 **On top of that block:** `Reads` also has `session_files`, the sessions folder and its `<digits>.json` (from
-`collect.session_files`, new), and `offered`, which is `collect.offered`. `Engine.begin()` is `start()` without the thread of the
+`collect.session_files`, new), `offered`, which is `collect.offered`, and `names`, which is `collect.card_names`. `Engine.begin()` is `start()` without the thread of the
 loop, for tests on a fake clock. `ERROR_PAUSE = 5` is the wait of the loop after an error. `health.bell.at` moves only with the
 `<digits>.json` of a session that has a card, like the end of the banner.
 
@@ -906,7 +930,7 @@ place that reads:
 1. A session file, an ended process, a judge file or a card file that rings sets the next local read to `now + SETTLE`,
    unless an earlier one is set. A page that opens sets it to `now` and wants the sessions and the folders in full. `start()`
    does the same, without GitHub. A link choice sets it to `now` for that card, and the page hears of it after that read; a
-   drop and a note are published at once. `choose()` refuses a name that `offered()` does not hold.
+   drop and a note are published at once. `choose()` refuses a name that no worktree of the repo has a feature card for.
 2. A wish for GitHub sets its time to the later of `now` and 10 seconds after the start of the last request, unless one is
    set.
 3. `tick()`, in this order. (a) While a page is open, each of the three kinds (list, folders, pull requests) whose last full
@@ -921,7 +945,7 @@ place that reads:
    sessions, and for each link the folder's own copy or, picked or remembered, every copy in the repo's worktrees.
    (`claude agents --json` itself leaves the sessions folder alone, looked at on 2026-12-24, so a read of the list does not
    ring.)
-6. A changed status, reason or word `shell` whose file has not rung since the last list waits 5 seconds for the ring. Then
+6. A changed status, reason or word `shell` whose file has not rung since the last good list waits 5 seconds for the ring. Then
    `health.bell.ok` turns false, until the `<digits>.json` of a session that has a card rings; whether it has one is decided
    after the read which that ring causes. A file without a card, like that of Claude's own ranking call, does not end it. It
    is also false if the sessions folder cannot be watched.
@@ -1014,6 +1038,23 @@ differs from Contract 6, stop and report.
 - A refused request is one log line, `refused code=403 why=origin`, with a fixed word for each row of the table.
 - `main`: `os.umask(0o077)`, the limit of open files, config, the judges folder if it is missing, engine, port. A bad config
   and a taken port are logged (`stopped why=…`) and return 0, any other failure to start returns 1.
+- What the engine asks of the server:
+  - A listener runs on the loop's, GitHub's or another request's thread, so it only writes one byte to the socket pair without
+    waiting, leaves a full pair alone, and never calls `stop()`.
+  - `page_opened()` and `page_closed()` come in pairs. A missed `page_closed()` keeps the backup reads running for good. Neither is
+    called for a refused ninth stream.
+  - `choose()` with a name makes one git call in the request's thread and publishes nothing: the page hears of the choice through the
+    stream, after that card was read.
+  - `snapshot()`, `drop()`, `note()` and `page_opened()` can wait for a save of `state.json`, never for a read.
+  - The engine checks no types. The list of texts in `order`, `type(value) is bool` for `card`, the 200 characters and the line
+    breaks of a note are the server's.
+  - Only `Refused` has a status, a code and a sentence. Any other error is caught before Python's server prints it with its text.
+  - The note and `link` come uncleaned: JSON goes out with `ensure_ascii`, so that one `data:` line cannot break.
+  - `offered()` can be empty, if git has never answered since the start.
+  - `health.judges.ok` is false until Task 7 and `ping` is null until Task 10.
+  - Before `engine.start()`: the limit of open files and the judges folder, which else is watched only from the next read on.
+  - `stop()` waits for the read that is running, up to 5 seconds for the list and 2 for each git call. It does not wait for a
+    question to GitHub, whose `gh` may live on for up to 15 seconds.
 - The sentences: 403 "This request was not sent by the board's own page.", 404 `card_gone` "That card is no longer on the
   board.", 400 for a Done card "That card is done, so it has no place number.", 400 for a name "That feature card is not
   there any more.", 500 `write_failed` "The board could not save that. Nothing was changed.", 503 "Too many pages are open."

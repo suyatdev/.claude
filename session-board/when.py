@@ -33,6 +33,15 @@ class Wish:
     def reason(self) -> str:
         return next(word for word in WHY_ORDER if word in self.why)
 
+    def absorb(self, newer: "Wish") -> None:
+        """Adds what `newer` was asked for; a ring time of `newer` wins."""
+        self.list, self.full = self.list or newer.list, self.full or newer.full
+        self.pids |= newer.pids
+        self.rings.update(newer.rings)
+        self.names |= newer.names
+        self.chosen |= newer.chosen
+        self.why |= newer.why
+
     def last_ring(self, among: Set[int]) -> Optional[float]:
         times = [when for pid, when in self.rings.items() if pid in among]
         return max(times) if times else None
@@ -112,7 +121,7 @@ class Plan:
 
     def _is_old(self, kind: str, now: float) -> bool:
         last = self._last_full[kind]
-        return last is not None and now - last >= BACKUP
+        return last is not None and (last > now or now - last >= BACKUP)
 
     def take_local(self, now: float) -> Optional[Wish]:
         """The wish, if it is due, and a new empty one in its place: a bell from now on causes one more read."""
@@ -122,16 +131,25 @@ class Plan:
         self._wish, self._wish_due = Wish(), None
         return taken
 
+    def put_back(self, lost: Wish, retry_at: float) -> None:
+        """A read of `lost` failed: it is due again at `retry_at`, together with what was asked since."""
+        lost.absorb(self._wish)
+        self._wish = lost
+        self._wish_due = retry_at if self._wish_due is None else min(self._wish_due, retry_at)
+
     def read_ended(self, kind: str, ended: float) -> None:
         self._last_full[kind] = ended
 
     # ------------------------------------------------------------------ GitHub
     def _want_github(self, now: float, why: str) -> None:
-        if self._github_due is None:
-            started = self._github_started
-            self._github_due = now if started is None else max(now, started + GITHUB_GAP)
-            self._github_why = why
-        elif why == "page":
+        """A request waits for its gap, but a gap that starts in the future (the clock was set back) holds nothing back.
+        A request already written down keeps its time unless this one is earlier."""
+        started = self._github_started
+        due = now if started is None or started > now else max(now, started + GITHUB_GAP)
+        first = self._github_due is None
+        if first or due < self._github_due:
+            self._github_due = due
+        if first or why == "page":
             self._github_why = why
 
     def github_start(self, now: float) -> Optional[str]:
@@ -175,6 +193,7 @@ class Plan:
         if self._github_due is not None and not self._github_running:
             times.append(self._github_due)
         if self.pages:
+            asked = self._github_running or self._github_due is not None
             times.extend(last + BACKUP for kind, last in self._last_full.items()
-                         if last is not None and not (kind == PULLS and self._github_running))
+                         if last is not None and not (kind == PULLS and asked))
         return max(0.0, min(times) - now) if times else INF

@@ -709,7 +709,8 @@ def _every_call_takes_the_pin():
     cases = (("see_folder", ready, 0, "idle", lambda b, k, e: b.see_folder(k, folder("feat/y"))),
              ("see_card", (), 1, "idle", lambda b, k, e: b.see_card(k, fcard("review", None, 0, 4))),
              ("see_pulls", ready, 0, "idle", lambda b, k, e: b.see_pulls(pulls(finished=(merged("feat/x", 400),)))),
-             ("see_sessions", (), 0, "busy", lambda b, k, e: read(b, [e[0]._replace(status="idle"), e[1]], NOW + 60)))
+             ("see_sessions", (), 0, "busy",  # then the engine reads the card of the session that changed
+              lambda b, k, e: [read(b, [e[0]._replace(status="idle"), e[1]], NOW + 60), b.see_card(k, fcard("review", None, 0, 3))]))
     for title, open_, left, status, trigger in cases:
         board, key, entries = pinned(open_, left, status)
         trigger(board, key, entries)

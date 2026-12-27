@@ -12,7 +12,7 @@ Contract 6. Standard library only, Python 3.9.
 """
 
 import copy
-from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple, Union
+from typing import AbstractSet, Any, Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple, Union
 
 import links
 import stage
@@ -193,15 +193,19 @@ def _slots(state: State, facts: Mapping[str, Facts], rows: Mapping[str, _Row]) -
             for key, row in rows.items()]
 
 
-def _without_done_pins(state: State, rows: Mapping[str, _Row]) -> State:
-    cards = {key: dict(rec, pin=None) if key in rows and rows[key].stage == stage.STAGE_DONE else rec
-             for key, rec in state["cards"].items()}
+def _ends_pin(key: str, rows: Mapping[str, _Row], unsettled: AbstractSet[str]) -> bool:
+    return key in rows and key not in unsettled and rows[key].stage == stage.STAGE_DONE
+
+
+def _without_done_pins(state: State, rows: Mapping[str, _Row], unsettled: AbstractSet[str]) -> State:
+    cards = {key: dict(rec, pin=None) if _ends_pin(key, rows, unsettled) else rec for key, rec in state["cards"].items()}
     return dict(state, cards=cards)
 
 
 def _shown(key: str, fact: Facts, rec: Rec, row: _Row) -> Shown:
+    pin = None if row.stage == stage.STAGE_DONE else rec["pin"]
     return Shown(key, fact.entry.name, row.stage, row.steps, row.line, row.still_runs, row.judge, row.pr, row.since,
-                 row.since_kind, rec["pin"], row.link, row.check_link)
+                 row.since_kind, pin, row.link, row.check_link)
 
 
 def _check_drop(id: str, order: Sequence[str], rows: Mapping[str, _Row]) -> None:
@@ -227,6 +231,9 @@ class Board:
         # the stage and steps of a feature that the card no longer belongs to, and a wrong stage is a guess. It
         # goes with the card's facts when the card leaves the page.
         self._card_read_for: Dict[str, Optional[str]] = {}
+        # A card that the list called new, changed or moved looks as its feature card was before that change, so
+        # a Done stage seen before its own card is read is a guess and must not end its pin. see_card settles it.
+        self._unsettled: Set[str] = set()
 
     def _page(self, state: State) -> List[str]:
         return [key for key in self.facts if key in state["cards"] and state["cards"][key]["gone"] is None]
@@ -236,7 +243,12 @@ class Board:
                 for key in self._page(state)}
 
     def _put(self, state: State) -> None:
-        self.state = _without_done_pins(state, self._rows(state))
+        self.state = _without_done_pins(state, self._rows(state), self._unsettled)
+
+    def unsettled(self) -> Set[str]:
+        """The cards on the page whose feature card has not been read since the list said they are new, changed or
+        moved."""
+        return set(self._unsettled)
 
     def see_sessions(self, entries: Sequence[Entry], hidden: int, files: Mapping[str, FileFacts],
                      judges: Mapping[str, int], now: int) -> Seen:
@@ -246,6 +258,7 @@ class Board:
         state["cards"] = _with_pins(cards, _settled_pins(cards, taken.stayed, taken.returned))
         self.facts, seen = _read_facts(self.facts, taken.on_page, files, judges, now, not self._has_read)
         self._card_read_for = {key: link for key, link in self._card_read_for.items() if key in self.facts}
+        self._unsettled = {key for key in self._unsettled | seen.new | seen.changed | seen.moved if key in self.facts}
         self.hidden = hidden
         self._has_read = True
         self._put(state)
@@ -275,6 +288,7 @@ class Board:
         state = copy.deepcopy(self.state)
         self.facts = {**self.facts, id: self.facts[id]._replace(card=card)}
         self._card_read_for[id] = links.linked(state["cards"][id])
+        self._unsettled.discard(id)
         self._put(state)
 
     def see_pulls(self, pulls: Pulls) -> None:

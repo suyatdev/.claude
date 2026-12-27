@@ -42,7 +42,7 @@ PICK = "extra-card"
 SPECS = (("phone layout", "phone-layout"), ("search filters", "search-filters"), ("dark mode", "dark-mode"))
 NOT_ANSWERED = Folder(False, None, None, Named())
 NO_PULLS = Pulls((), (), False)
-READS = ("list", "file", "folder", "trees", "card", "pulls", "hook", "offered")
+READS = ("list", "file", "folder", "trees", "card", "pulls", "hook", "offered", "names")
 NEW_OBJECT = {"sessions": {"ok": False, "at": None}, "bell": {"ok": True, "at": None},
               "github": {"ok": False, "at": None}, "ping": None, "judges": {"ok": False, "at": None}}
 
@@ -81,6 +81,8 @@ class FakeWatcher:
 
     def set_paths(self, paths):
         self._note("set_paths", frozenset(paths))
+        if self.world.paths_raise:
+            raise self.world.paths_raise
         return set() if self.world.dead else set(paths) - self.world.unwatchable
 
     def set_pids(self, pids):
@@ -101,6 +103,7 @@ class World:
         self.log = store.Log(self.priv, now=self.clock)
         self.during, self.raises, self.queue, self.spawns = {}, {}, [], []
         self.hold, self.spawn_raises, self.start_raises, self.pids_raise = False, None, None, None
+        self.paths_raise = None  # set_paths raises this until it is None again
         self.revives = False  # a start brings a dead watcher back
         self.dead, self.unwatchable, self.probing, self.leaks, self.probed = False, set(), False, [], set()
         self.entries = [self.entry(i) for i in range(count)]
@@ -208,10 +211,14 @@ class World:
         self._read("offered", tuple(trees))
         return list(self.offer)
 
+    def r_names(self, trees):
+        self._read("names", tuple(trees))
+        return set(self.offer)
+
     def reads(self):
         return reads.Reads(sessions=self.r_sessions, session_files=self.r_session_files, file=self.r_file,
                            folder=self.r_folder, trees=self.r_trees, card=self.r_card, pulls=self.r_pulls,
-                           judge_hook=self.r_hook, offered=self.r_offered)
+                           judge_hook=self.r_hook, offered=self.r_offered, names=self.r_names)
 
     def _watcher(self, on_path, on_exit):
         self.watchers.append(FakeWatcher(self, on_path, on_exit))
@@ -328,6 +335,19 @@ def run_to(w, seconds, quiet=True):
             return
         w.clock.t = now + wait
     raise kit.Fail("tick was asked {} times and did not settle".format(MAX_TICKS))
+
+
+@contextlib.contextmanager
+def patched(module, **values):
+    """Other values for the module's constants, for the length of a block."""
+    before = {name: getattr(module, name) for name in values}
+    for name, value in values.items():
+        setattr(module, name, value)
+    try:
+        yield
+    finally:
+        for name, value in before.items():
+            setattr(module, name, value)
 
 
 def pulls_of(*open_, finished=()):

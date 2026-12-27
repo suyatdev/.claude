@@ -17,6 +17,7 @@ Must run on Python 3.9 (the system python3): no `match`, no `X | Y` types, no 3.
 """
 
 import contextlib
+import errno
 import io
 import logging
 import os
@@ -313,6 +314,115 @@ def _session_files():
         expect(nothing == [] and plain == [], "a folder that is not there, or a file:", nothing, plain)
         expect(collect.session_files(empty) == [], "an empty folder")
         expect(opened == [], "it opened:", opened)
+
+
+def _oserror_of(call):
+    """The OSError that `call()` lets out, or None if it answered."""
+    try:
+        call()
+    except OSError as caught:
+        return caught
+    return None
+
+
+@test("session files: a folder that cannot be listed lets its error out; only a missing folder or a file gives []")
+def _session_files_errors():
+    with scratch() as root:
+        with open(J(root, "1.json"), "w") as handle:
+            handle.write("{}")
+        for what, path in (("missing", J(root, "absent")), ("missing, with a parent that is missing too", J(root, "absent", "deeper")),
+                           ("a file", J(root, "1.json")), ("below a file", J(root, "1.json", "deeper"))):
+            expect(collect.session_files(path) == [], what, "should give []")
+        locked = J(root, "locked")
+        os.mkdir(locked)
+        os.chmod(locked, 0)
+        try:
+            if os.geteuid() == 0:
+                raise kit.Skip("root may list any folder")
+            caught = _oserror_of(lambda: collect.session_files(locked))
+            expect(isinstance(caught, PermissionError), "a folder nobody may list gave", caught)
+        finally:
+            os.chmod(locked, 0o755)
+        real_listdir = os.listdir
+
+        def too_many(path):
+            raise OSError(errno.EMFILE, "Too many open files")
+
+        os.listdir = too_many
+        try:
+            caught = _oserror_of(lambda: collect.session_files(root))
+        finally:
+            os.listdir = real_listdir
+        expect(caught is not None and caught.errno == errno.EMFILE, "too many open files gave", caught)
+        expect(collect.session_files(root) == [J(root, "1.json")], "the real listing still works")
+
+
+def _tree_with(root, name, cards):
+    tree = J(root, name)
+    os.makedirs(J(tree, collect.FEATURES))
+    for card in cards:
+        with open(J(tree, collect.FEATURES, card), "w") as handle:
+            handle.write("not even a card: only the file name counts")
+    return tree
+
+
+@test("card names: every card name of every worktree by file names alone, nothing opened, none read")
+def _card_names():
+    import builtins
+    with scratch() as root:
+        one = _tree_with(root, "one", ["a.md", "b.md", "a.spec.md", ".md", "notes.txt", "c.md.bak", "d.spec.md", "e.MD"])
+        two = _tree_with(root, "two", ["b.md", "f.md"])
+        bare = J(root, "bare")
+        os.makedirs(bare)
+        absent = J(root, "absent")
+        everywhere = [one, two, bare, absent]
+        opened = []
+        real_open, real_os_open = builtins.open, os.open
+
+        def noted_open(path, *args, **kwargs):
+            opened.append(os.fspath(path))
+            return real_open(path, *args, **kwargs)
+
+        def noted_os_open(path, *args, **kwargs):
+            opened.append(os.fspath(path))
+            return real_os_open(path, *args, **kwargs)
+
+        builtins.open, os.open = noted_open, noted_os_open
+        try:
+            got = collect.card_names(everywhere)
+            single = collect.card_names([two])
+            none = collect.card_names([])
+            nowhere = collect.card_names([bare, absent])
+        finally:
+            builtins.open, os.open = real_open, real_os_open
+        expect(opened == [], "it opened:", opened)
+        expect(type(got) is set and got == {"a", "b", "f"}, "the names of both trees, once each:", got)
+        expect(single == {"b", "f"}, "one tree:", single)
+        expect(type(none) is set and none == set() and nowhere == set(), "no worktrees, a bare one, one that is gone:", none, nowhere)
+        expect(got == set(collect.offered(everywhere)), "the same names as the picker offers:", got, collect.offered(everywhere))
+
+
+@test("card names: nothing is printed or logged")
+def _card_names_silent():
+    records = []
+
+    class Catch(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    root_logger = logging.getLogger()
+    level, handler = root_logger.level, Catch()
+    root_logger.addHandler(handler)
+    root_logger.setLevel(logging.DEBUG)
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with scratch() as root, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            collect.card_names([_tree_with(root, "one", ["a.md"]), J(root, "absent")])
+    finally:
+        root_logger.removeHandler(handler)
+        root_logger.setLevel(level)
+    expect(out.getvalue() == "" and err.getvalue() == "", "printed:", out.getvalue(), err.getvalue())
+    expect(records == [], "logged:", [record.getMessage() for record in records])
 
 
 # ------------------------------------------------------------------ run

@@ -50,6 +50,7 @@ J = os.path.join
 WITHIN = 2.0  # the spec's "within 2 seconds"
 BOOT = 6.0  # the first read of a new engine: a list, git in each folder, the cards
 POLL = 0.02
+LOOK_ON = 10.0  # how long a wait that has failed looks on, to tell a late answer from none
 NEGATIVE = 0.8  # how long "nothing happens" is watched; always shorter than the interval it is measured against
 NAP = 3.0  # the slow list read
 SLOW_ANSWER = 0.2
@@ -134,6 +135,23 @@ class World:
                                    (repo.main, J(repo.root, "trees")), False)
         self.tools = collect.Tools(self.claude, self.gh, kit.GIT)
         self.log = store.Log(self.private)
+        self.rings, self.list_calls = [], []  # when the watcher rang, and (start, end) of each list read
+
+    def recording(self, on_path, on_exit):
+        """A real watcher that notes the time of each ring it hands on."""
+        def heard(path):
+            self.rings.append(time.time())
+            on_path(path)
+        return watch.Watcher(heard, on_exit)
+
+    def _timed(self, read):
+        def call():
+            began = time.time()
+            try:
+                return read()
+            finally:
+                self.list_calls.append((began, time.time()))
+        return call
 
     def card_file(self, tree):
         return J(self.trees[tree], "docs", "features", "phone-layout.md")
@@ -181,7 +199,9 @@ class World:
 
     def start(self, watcher=None, page=False):
         kwargs = {} if watcher is None else {"watcher": watcher}
-        self.engine = engine.Engine(self.config, self.private, reads.reads_for(self.config, self.tools), self.log, **kwargs)
+        bundle = reads.reads_for(self.config, self.tools)
+        self.engine = engine.Engine(self.config, self.private, bundle._replace(sessions=self._timed(bundle.sessions)),
+                                    self.log, **kwargs)
         if page:
             self.engine.page_opened()
         self.engine.start()
@@ -241,6 +261,27 @@ def wait_for(found, what, limit):
         if time.time() >= end:
             raise kit.Fail("not within {} seconds: {}".format(limit, what))
         time.sleep(POLL)
+
+
+def wait_explained(w, found, what, limit):
+    """Like `wait_for`, but a miss is not the end: it looks on for LOOK_ON more seconds, so that the failure says whether
+    the thing came late or never came, and what the Mac and the board were doing meanwhile."""
+    wall, mono = time.time(), time.monotonic()
+    came = None
+    while came is None and time.time() - wall < limit + LOOK_ON:
+        if found():
+            came = time.time() - wall
+        else:
+            time.sleep(POLL)
+    if came is not None and came <= limit:
+        return
+    since = lambda stamp: round(stamp - wall, 2)  # noqa: E731
+    verdict = "came after {:.2f} s".format(came) if came is not None else "never came in {} s".format(limit + LOOK_ON)
+    raise kit.Fail("not within {} seconds: {}; {}; wall {:.2f} s and monotonic {:.2f} s since the wait began; rings at {}; "
+                   "list reads (start, end) {}; health {}; load {}; log {}".format(
+                       limit, what, verdict, time.time() - wall, time.monotonic() - mono, [since(t) for t in w.rings],
+                       [(since(a), since(b)) for a, b in w.list_calls], w.snapshot()["health"], os.getloadavg(),
+                       w.log_lines()))
 
 
 def holds_for(found, seconds):
@@ -398,7 +439,7 @@ def _update_stops_the_files():
         line = w.line(w.orphan(), "a", PHONE)
         w.publish([line])
         w.session_file(line)
-        w.start(page=True)
+        w.start(watcher=w.recording, page=True)
         first = wait_for(lambda: (w.card(PHONE) or {}).get("line") == "working" and w.snapshot(), "the card", BOOT)
         seen_at = time.time()
         read_at = first["health"]["sessions"]["at"]
@@ -416,8 +457,8 @@ def _update_stops_the_files():
                  when.LATE_BELL + WITHIN)
         rung = dict(line, status="waiting", waitingFor="permission prompt")
         w.session_file(rung)
-        wait_for(lambda: w.snapshot()["health"]["bell"]["ok"] is True, "the banner ends with the ring of a session with a card",
-                 WITHIN)
+        wait_explained(w, lambda: w.snapshot()["health"]["bell"]["ok"] is True,
+                       "the banner ends with the ring of a session with a card", WITHIN)
 
 
 # ------------------------------------------------------------------ what the table has no row for
@@ -447,6 +488,55 @@ def _loop_goes_on():
         expect(not [text for text in w.log_lines() if " watch " in text], "an error in set_paths is not a dead watcher")
         w.session_file(asking)
         wait_for(lambda: (w.card(PHONE) or {}).get("line") == "needs_approval", "the next ring is read", WITHIN + 1)
+
+
+@test("loop: it wakes at least every LONGEST_WAIT while something is due, reads nothing by waking, and waits for good with nothing due")
+def _loop_wakes_for_a_jump():
+    jump, ticks = [0], []
+
+    def clock():
+        ticks.append(1)
+        return time.time() + jump[0]
+
+    with world() as w, patched(engine, LONGEST_WAIT=0.2), patched(when, BACKUP=FAR):
+        line = w.line(w.orphan(), "a", PHONE)
+        w.publish([line])
+        w.session_file(line)
+        w.pulls(pulls_answer())
+        eng = w.start()
+        eng.now = clock
+        wait_for(lambda: w.card(PHONE), "the card", BOOT)
+        time.sleep(POLL * 5)
+        quiet = len(ticks)
+        expect(holds_for(lambda: len(ticks) == quiet, NEGATIVE), "a loop with nothing due woke up (NEGATIVE)")
+        eng.page_opened()
+        wait_for(lambda: w.snapshot()["health"]["github"]["ok"], "GitHub's answer", BOOT)
+        reads_before, woke = (w.calls(w.claude), w.calls(w.gh)), len(ticks)
+        wait_for(lambda: len(ticks) >= woke + 3, "the loop wakes by itself while a backup read is due in hours", WITHIN)
+        expect(holds_for(lambda: (w.calls(w.claude), w.calls(w.gh)) == reads_before, NEGATIVE),
+               "waking up read something (NEGATIVE)")
+        jump[0] = FAR + 10
+        wait_for(lambda: w.calls(w.claude) > reads_before[0], "the backup read after the clock jumped ahead", WITHIN)
+
+
+@test("reads: a sessions folder that cannot be listed keeps the last good answer, one that is not there has no files")
+def _sessions_folder_unreadable():
+    with world() as w:
+        errors = []
+        safe_reads = reads.safe(reads.reads_for(w.config, w.tools), errors.append)
+        line = w.line(w.orphan(), "a", PHONE)
+        w.session_file(line)
+        good = safe_reads.session_files()
+        expect(good == (w.sessions, [J(w.sessions, "{}.json".format(line["pid"]))]), "the setup:", good)
+        os.chmod(w.sessions, 0)
+        try:
+            kept = safe_reads.session_files()
+        finally:
+            os.chmod(w.sessions, 0o755)
+        expect(kept == good and len(errors) == 1 and isinstance(errors[0], PermissionError),
+               "a folder that cannot be listed:", kept, errors)
+        shutil.rmtree(w.sessions)
+        expect(safe_reads.session_files() == (w.sessions, []), "a folder that is not there:", safe_reads.session_files())
 
 
 @test("stop: it returns while the loop waits for hours, nothing is read after it, and no thread or open file is left")

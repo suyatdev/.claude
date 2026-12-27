@@ -19,6 +19,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(_HERE)  # `-I` keeps this script's folder off sys.path
 
 import testkit as kit  # noqa: E402
+import engine  # noqa: E402
 import store  # noqa: E402
 from engine_kit import (FEATURES, MAIN, NEW_OBJECT, PICK, ROOT, SDIR, START, J, bell, listener_log, pull,  # noqa: E402
                         pulls_of, run_to, world)
@@ -604,6 +605,61 @@ def _():
         expect((len(one), len(two)) == (3, 3), "a listener heard of something after the end")
 
 
+@test("loop: a local read that raises is due again ERROR_PAUSE seconds later with what was asked meanwhile, and tick still raises")
+def _():
+    def fails(w):
+        w.paths_raise = RuntimeError(MARK)
+        w.eng.rang(w.sessfile(0))
+        w.clock.to(10.3)
+        try:
+            w.eng.tick()
+        except RuntimeError:
+            w.paths_raise = None
+            return
+        raise kit.Fail("tick did not raise")
+    pause = engine.ERROR_PAUSE
+    with world() as w:
+        w.up()
+        run_to(w, 10)
+        fails(w)
+        m = w.mark()
+        run_to(w, 10.3 + pause - 0.1)
+        expect(w.after(m) == [], "a read came before the pause was over:", w.names(m))
+        run_to(w, 10.3 + pause)
+        expect([round(t - 10.3 - pause, 3) for t in w.times(m, "list")] == [0] and w.args(m, "folder") == [w.cwd(0)],
+               "the wish should be read again after the pause:", w.times(m, "list"), w.args(m, "folder"))
+    with world() as w:
+        w.up()
+        run_to(w, 10)
+        fails(w)
+        m = w.mark()
+        run_to(w, 11)
+        w.eng.rang(w.sessfile(1))
+        run_to(w, 30)
+        expect(len(w.times(m, "list")) == 1 and sorted(w.args(m, "folder")) == sorted([w.cwd(0), w.cwd(1)]),
+               "one read for the lost wish and the new one:", w.times(m, "list"), w.args(m, "folder"))
+
+
+@test("loop: a local read that raises after its list still owes the cards that list changed; they are read after the pause")
+def _():
+    with world() as w:
+        w.up()
+        run_to(w, 10)
+        w.entries[0] = w.entry(0, "idle")
+        w.during["folder"] = lambda: setattr(w, "paths_raise", RuntimeError(MARK))
+        w.eng.rang(w.sessfile(1))
+        w.clock.to(10.3)
+        try:
+            w.eng.tick()
+        except RuntimeError:
+            w.paths_raise = None
+        else:
+            raise kit.Fail("tick did not raise")
+        m = w.mark()
+        run_to(w, 10.3 + engine.ERROR_PAUSE)
+        expect(sorted(w.args(m, "folder")) == sorted([w.cwd(0), w.cwd(1)]), "the folders read again:", w.args(m, "folder"))
+
+
 @test("lock: during every read, listener and call of the watcher another thread gets its answer")
 def _():
     with world() as w:
@@ -616,11 +672,12 @@ def _():
         w.eng.page_opened()
         run_to(w, 0)
         w.eng.choose(w.card_of(0)["id"], PICK)
+        w.eng.offered()
         w.eng.rang(w.sessfile(1))
         run_to(w, 400)
         w.eng.stop()
-        needed = {"list", "file", "folder", "trees", "card", "pulls", "hook", "offered", "set_paths", "set_pids", "w.start",
-                  "w.stop", "listener", "session_files"}
+        needed = {"list", "file", "folder", "trees", "card", "pulls", "hook", "offered", "names", "set_paths", "set_pids",
+                  "w.start", "w.stop", "listener", "session_files"}
         expect(w.leaks == [], "another thread waited for the lock during:", sorted(set(w.leaks)))
         expect(needed <= w.probed, "no probe ran during:", sorted(needed - w.probed))
 

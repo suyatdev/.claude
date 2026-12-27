@@ -16,6 +16,7 @@ Must run on Python 3.9 (the system python3): no `match`, no `X | Y` types, no 3.
 """
 
 import contextlib
+import io
 import os
 import sys
 
@@ -24,9 +25,11 @@ sys.path.append(_HERE)  # `-I` keeps this script's folder off sys.path
 
 import testkit as kit  # noqa: E402
 import store  # noqa: E402
-from engine_kit import (EPS, FEATURES, MAIN, PICK, SDIR, START, TREES, J, bell, listener_log, pull,  # noqa: E402
-                        pulls_of, run_to, world)
+import when  # noqa: E402
+from engine_kit import (EPS, FEATURES, MAIN, PICK, SDIR, START, TREES, J, bell, listener_log, patched,  # noqa: E402
+                        pull, pulls_of, run_to, world)
 from links import BY_BRANCH, BY_CHANGE, FileFacts, Folder, Named  # noqa: E402
+from model import Refused  # noqa: E402
 from stage import Card  # noqa: E402
 
 expect = kit.expect
@@ -509,6 +512,281 @@ def _():
         expect(lists == [woke, woke + 300], "the list after the sleep:", lists)
         expect(folders == [woke] * 3 + [woke + 300] * 3, "the folders after the sleep:", folders)
         expect(pulls == [woke, woke + 300], "GitHub after the sleep:", pulls)
+
+
+# ------------------------------------------------------------------ pins, banners, names, clocks and GitHub's answer
+def pinned_merged(w):
+    """Session 0's card is merged (its feature card has no step left), Claude is still busy, and he pinned it."""
+    w.point(0, "phone-layout", "review", left=0, branch="feat/a0")
+    w.pulls_answer = pulls_of(finished=[pull("feat/a0", "merged", finished=START - 500)])
+    w.up(page=True)
+    ident = w.card_of(0)["id"]
+    w.eng.drop(ident, [c["id"] for c in w.snap()["cards"]])
+    pin = w.card_of(0)["pin"]
+    expect(w.card_of(0)["stage"] == "merged" and pin is not None, "the setup:", w.card_of(0))
+    return ident, pin
+
+
+@test("pin: a pinned card that looks Done between the list and its folder or card keeps its pin to the end")
+def _():
+    with world() as w:
+        ident, pin = pinned_merged(w)
+        shown = []
+        w.during["folder"] = lambda: shown.append((w.card_of(0)["stage"], w.card_of(0)["pin"]))
+        w.entries[0] = w.entry(0, "idle")
+        w.folders[w.cwd(0)] = Folder(True, w.cwd(0), "feat/moved", Named(PICK, BY_BRANCH, "planning"))
+        w.cards[w.copy(0, PICK)] = Card("planning", "feat/moved", "Extra", 1, 0)
+        w.eng.rang(w.sessfile(0))
+        run_to(w, 5)
+        expect(shown == [("done", None)], "the list is published first, and a Done card shows no pin:", shown)
+        expect(w.card_of(0)["link"] == PICK and w.card_of(0)["stage"] == "planning", "the folder move:", w.card_of(0))
+        expect(w.card_of(0)["pin"] == pin, "the pin was lost for the moment it looked Done:", w.card_of(0)["pin"], pin)
+        expect(w.saved()["cards"][ident]["pin"] == pin, "state.json lost the pin:", w.saved()["cards"][ident]["pin"])
+    with world() as w:
+        ident, pin = pinned_merged(w)
+        w.entries[0] = w.entry(0, "idle")
+        w.cards[w.path(0)] = Card("review", "feat/a0", "Phone layout", 1, 3)
+        w.eng.rang(w.sessfile(0))
+        run_to(w, 5)
+        expect(w.card_of(0)["stage"] == "merged" and w.card_of(0)["steps"] == "left", "the added step:", w.card_of(0))
+        expect(w.card_of(0)["pin"] == pin and w.saved()["cards"][ident]["pin"] == pin, "the pin was lost:", w.card_of(0)["pin"])
+
+
+def change_after_a_failed_list(w, ringing):
+    """Session 0 goes idle. The list that the ring of session `ringing` asks for at 100 fails; at 110 session 1 rings and
+    its list shows the change."""
+    w.up()
+    run_to(w, 100)
+    good = list(w.entries)
+    good[0], w.entries = w.entry(0, "idle"), None
+    w.eng.rang(w.sessfile(ringing))
+    run_to(w, 101)
+    expect(w.snap()["health"]["sessions"]["ok"] is False, "the list should have failed")
+    w.entries = good
+    run_to(w, 110)
+    w.eng.rang(w.sessfile(1))
+
+
+@test("bell: a change that its ring announced raises no banner when the list read before it failed")
+def _():
+    with world() as w:
+        change_after_a_failed_list(w, 0)
+        run_to(w, 111)
+        expect(w.card_of(0)["line"] == "idle", "the next good list should show the change:", w.card_of(0)["line"])
+        run_to(w, 130)
+        expect(bell(w)["ok"] is True, "the ring came before the failed list, and the banner still came:", bell(w))
+
+
+@test("bell: a change with no ring raises the banner also when the list read before it failed")
+def _():
+    with world() as w:
+        change_after_a_failed_list(w, 1)
+        run_to(w, 115.2)
+        expect(bell(w)["ok"] is True, "the banner came before its 5 seconds")
+        run_to(w, 115.4)
+        expect(bell(w)["ok"] is False, "a change with no ring raised no banner after a failed list:", bell(w))
+
+
+@test("choose: a name is checked against the file names of the worktrees, with no card read and no menu asked")
+def _():
+    with world() as w:
+        w.up()
+        m = w.mark()
+        w.eng.choose(w.card_of(0)["id"], PICK)
+        expect(w.names(m) == ["trees", "names"], "the reads for a choice:", w.names(m))
+        expect(w.args(m, "names") == [tuple(w.tree_list)], "the names of all the worktrees:", w.args(m, "names"))
+
+
+@test("choose: every name is refused when git never gave the worktrees or the names read raised, and one error is logged for the second")
+def _():
+    for why in ("git never gave the worktrees", "the names read raised"):
+        with world() as w:
+            w.up()
+            if why.startswith("git"):
+                w.tree_list = None
+            else:
+                w.raises["names"] = ValueError("x")
+            try:
+                w.eng.choose(w.card_of(0)["id"], PICK)
+            except Refused as refused:
+                expect(refused.status == 400, why, "the refusal:", refused.args)
+            else:
+                raise kit.Fail("a name was taken though {}".format(why))
+            expect(len(w.logged("error")) == (0 if why.startswith("git") else 1), why, "the errors:", w.logged("error"))
+
+
+@test("github: while its gap holds a backup request back, tick tells the time left and not 0")
+def _():
+    with world() as w, patched(when, BACKUP=2):
+        w.up(page=True)
+        run_to(w, 1.9)
+        w.clock.to(2)
+        wait = w.eng.tick()
+        expect(abs(wait - 2) < EPS, "the list and the folders are next, at 4; tick said", wait)
+        run_to(w, 10)
+        expect(w.spawns == [START, START + 10], "the backup request waits for the gap:", [s - START for s in w.spawns])
+
+
+@test("clock: one set back makes each kind be read at the next tick, once, and then every 300 seconds")
+def _():
+    with world() as w:
+        w.up(page=True)
+        run_to(w, 5000)
+        w.clock.to(100)
+        m = w.mark()
+        run_to(w, 100)
+        expect(full(w, m) == ([100], [100] * 3, [100]), "the first tick after the jump:", full(w, m))
+        run_to(w, 450)
+        expect(full(w, m) == ([100, 400], [100] * 3 + [400] * 3, [100, 400]), "then every 300 seconds:", full(w, m))
+
+
+@test("clock: one set back does not hold a request to GitHub that was waiting for its gap")
+def _():
+    with world() as w:
+        w.up(page=True)
+        run_to(w, 5000)
+        w.eng.page_opened()
+        run_to(w, 5000)
+        w.clock.to(5015)
+        w.eng.page_opened()
+        w.eng.tick()
+        w.clock.to(5018)
+        w.eng.page_opened()
+        w.eng.tick()
+        asked = len(w.spawns)
+        w.clock.to(100)
+        run_to(w, 200)
+        expect(w.spawns[asked:] == [START + 100], "one request, at the first tick after the jump:", [s - START for s in w.spawns[asked:]])
+
+
+@test("bell: a ring that comes while a list is being read counts for the change that the next list shows")
+def _():
+    with world() as w:
+        w.up()
+        run_to(w, 100)
+
+        def ring_meanwhile():
+            w.clock.to(100.8)
+            w.eng.rang(w.sessfile(0))
+
+        def end_of_the_read():
+            w.clock.to(101.2)
+            w.entries[0] = w.entry(0, "idle")
+        w.during["list"], w.during["hook"] = ring_meanwhile, end_of_the_read
+        w.eng.rang(w.sessfile(1))
+        run_to(w, 120)
+        expect(w.card_of(0)["line"] == "idle", "the next list should show the change:", w.card_of(0)["line"])
+        expect(bell(w)["ok"] is True, "it rang during the list before, and the banner still came:", bell(w))
+
+
+def failed_read(w, meanwhile):
+    """The read that the card file of session 0 asks for at 10 raises after its folder; `meanwhile` runs in the middle of it."""
+    def in_the_middle():
+        meanwhile()
+        w.paths_raise = RuntimeError("x")
+    w.up()
+    run_to(w, 10)
+    w.during["folder"] = in_the_middle
+    w.eng.rang(w.path(0))
+    w.clock.to(10.3)
+    try:
+        w.eng.tick()
+    except RuntimeError:
+        w.paths_raise = None
+        return w.mark()
+    raise kit.Fail("tick did not raise")
+
+
+@test("loop: what is asked for while a local read fails is read together with what that read was for")
+def _():
+    for what, ask, cards, lists in (
+            ("a session file", lambda w: w.eng.rang(w.sessfile(1)), (0, 1), 1),
+            ("a card file", lambda w: w.eng.rang(w.path(1)), (0, 1), 0),
+            ("a choice", lambda w: w.eng.choose(w.card_of(1)["id"], None), (0, 1), 0),
+            ("a page", lambda w: w.eng.page_opened(), (0, 1, 2), 1)):
+        with world() as w:
+            m = failed_read(w, lambda: ask(w))
+            run_to(w, 30)
+            expect(len(w.times(m, "list")) == lists, what, "the lists:", w.times(m, "list"))
+            expect(sorted(w.args(m, "folder")) == sorted(w.cwd(i) for i in cards), what, "the folders:", w.args(m, "folder"))
+            if what == "a session file":
+                expect(bell(w)["at"] == START + 10, "the time of the ring was lost:", bell(w))
+
+
+@test("clock: one set back while a failed read waits for its next try does not hold back the reads that bells ask for")
+def _():
+    with world() as w:
+        w.up()
+        run_to(w, 5000)
+        w.paths_raise = RuntimeError("x")
+        w.eng.rang(w.sessfile(0))
+        w.clock.to(5000.3)
+        try:
+            w.eng.tick()
+        except RuntimeError:
+            w.paths_raise = None
+        w.clock.to(100)
+        m = w.mark()
+        w.eng.rang(w.sessfile(1))
+        run_to(w, 101)
+        expect(len(w.times(m, "list")) == 1 and sorted(w.args(m, "folder")) == sorted([w.cwd(0), w.cwd(1)]),
+               "a bell after the jump should be read at once:", w.times(m, "list"), w.args(m, "folder"))
+
+
+@test("stop: an answer from GitHub that comes after it changes nothing: no save, no log line, the same object")
+def _():
+    with world() as w:
+        w.point(0, "phone-layout", "review", left=0, branch="feat/a0")
+        w.entries[0] = w.entry(0, "idle")
+        w.up()
+        w.eng.drop(w.card_of(0)["id"], [c["id"] for c in w.snap()["cards"]])
+        expect(w.card_of(0)["pin"] is not None, "the setup:", w.card_of(0))
+        w.hold, w.pulls_answer = True, pulls_of(finished=[pull("feat/a0", "merged", finished=START - 500)])
+        w.eng.page_opened()
+        run_to(w, 0)
+        expect(len(w.queue) == 1, "one request should be held")
+        before, state, lines = w.snap(), w.saved(), w.log_lines()
+        w.eng.stop()
+        w.release()
+        expect(dict(w.snap(), now=0) == dict(before, now=0), "the object changed:", w.card_of(0))
+        expect(w.saved() == state, "the answer was saved after the end")
+        expect(w.log_lines() == lines, "the answer was logged after the end:", w.log_lines()[len(lines):])
+
+
+def spoiled():
+    raise ValueError("secret words")
+
+
+@test("github: an error while its answer is handled stays inside the function given to spawn, is logged by place, and the next request is made")
+def _():
+    line = spoiled.__code__.co_firstlineno + 1
+    quiet = io.StringIO()
+    with world() as w, contextlib.redirect_stderr(quiet):
+        w.up()
+        w.hold = True
+        w.eng.page_opened()
+        run_to(w, 0)
+        real, tries = w.eng.desk.publish, []
+
+        def publish_once():
+            tries.append(1)
+            if len(tries) == 1:
+                spoiled()
+            real()
+        w.eng.desk.publish = publish_once
+        try:
+            w.release()
+        except ValueError as err:
+            raise kit.Fail("the error left the function given to spawn: {!r}".format(err))
+        w.eng.desk.publish = real
+        expect(w.logged("error") == [{"type": "ValueError", "file": os.path.basename(__file__), "line": str(line)}],
+               "the error line:", w.logged("error"))
+        expect("secret" not in quiet.getvalue() and quiet.getvalue() == "", "something reached standard error:", quiet.getvalue())
+        run_to(w, 20)
+        w.eng.page_opened()
+        run_to(w, 20)
+        w.release()
+        expect(w.spawns == [START, START + 20] and w.snap()["health"]["github"]["at"] == START + 20, "the next request:", w.spawns)
 
 
 # ------------------------------------------------------------------ run

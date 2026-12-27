@@ -31,6 +31,7 @@ from watch import Watcher
 from when import INF, Plan, Wish
 
 ERROR_PAUSE = 5
+LONGEST_WAIT = 60
 NOT_OFFERED = (400, "bad_request", "That feature card is not there any more.")
 CARD_SUFFIX = ".md"
 
@@ -107,7 +108,7 @@ class Engine:
                 wait = ERROR_PAUSE
             with self._wake:
                 if not self._poked and not self._stopped:
-                    self._wake.wait(None if wait == INF else wait)
+                    self._wake.wait(None if wait == INF else min(wait, LONGEST_WAIT))
                 self._poked = False
 
     # ------------------------------------------------------------------ bells and pages
@@ -158,10 +159,18 @@ class Engine:
         if why is not None:
             self._start_github(now, why)
         if wish is not None:
-            self._local(wish, now)
+            self._local_or_retry(wish, now)
         self._late_bells()
         with self.desk.lock:
             return self.plan.next(self.now())
+
+    def _local_or_retry(self, wish: Wish, now: float) -> None:
+        try:
+            self._local(wish, now)
+        except Exception:
+            with self.desk.lock:
+                self.plan.put_back(wish, self.now() + ERROR_PAUSE)
+            raise
 
     def _late_bells(self) -> None:
         with self.desk.lock:
@@ -179,8 +188,17 @@ class Engine:
             self._github_done(started, why, None)
 
     def _github_done(self, started: float, why: str, pulls: Optional[Pulls]) -> None:
+        try:
+            self._github_handle(started, why, pulls)
+        except Exception as exc:
+            self.desk.oops(exc)
+            self._poke()
+
+    def _github_handle(self, started: float, why: str, pulls: Optional[Pulls]) -> None:
         ended = self.now()
         with self.desk.lock:
+            if self._stopped:
+                return
             self.plan.github_end(ended)
             self.desk.mark("github", pulls is not None, int(ended) if pulls is not None else None)
             if pulls is not None:
@@ -193,7 +211,7 @@ class Engine:
     def _local(self, wish: Wish, started: float) -> None:
         self.bells.begin_read()
         ok, seen = self._list(wish, started) if wish.list else (True, None)
-        self._cards(self._wanted(wish, seen))
+        self._cards(self._wanted(wish))
         ended = self.now()
         with self.desk.lock:
             if wish.full:
@@ -218,7 +236,6 @@ class Engine:
         folder, files = self.reads.session_files()
         with self.desk.lock:
             self.bells.set_sessions(folder, files)
-            self.plan.list_started(started)
         self._watch()
         before = store.judge_times(self.folder)
         entries = self.reads.sessions()
@@ -226,7 +243,7 @@ class Engine:
         hook_ok = bool(self.reads.judge_hook(int(started))[0])
         ended = self.now()
         with self.desk.lock:
-            self._mark_list(wish, entries is not None, hook_ok, ended, steady)
+            self._mark_list(wish, entries is not None, hook_ok, started, ended, steady)
         self.desk.publish()
         return entries is not None, seen
 
@@ -247,29 +264,31 @@ class Engine:
         store.forget_judges(self.folder, living)
         return seen, {pid for pid in steady if pid is not None}
 
-    def _mark_list(self, wish: Wish, ok: bool, hook_ok: bool, ended: float, steady: Set[int]) -> None:
+    def _mark_list(self, wish: Wish, ok: bool, hook_ok: bool, started: float, ended: float,
+                   steady: Set[int]) -> None:
         """What the list read taught the marks. Under the lock."""
         self.desk.mark("sessions", ok, int(ended) if ok else None)
         self.desk.mark("judges", hook_ok, int(ended) if hook_ok else None)
         self.plan.read_ended(when.LIST, ended)
         on_page = {fact.entry.pid for fact in self.desk.board.facts.values()}
         if ok:
+            self.plan.list_started(started)
             self.plan.waits_after_list(steady, on_page, ended)
         rang = wish.last_ring(on_page)
         if rang is not None:
             self.desk.mark("bell", self.bells.listening(), int(rang))
 
-    def _wanted(self, wish: Wish, seen: Optional[Seen]) -> Set[str]:
-        """The cards whose folder and feature card are read: all for a full read, else those that are new, changed or
-        moved, whose process rang, whose feature card rang, or that he chose for."""
+    def _wanted(self, wish: Wish) -> Set[str]:
+        """The cards whose folder and feature card are read: all for a full read, else those whose feature card has not
+        been read since the list called them new, changed or moved, whose process rang, whose feature card rang, or
+        that he chose for."""
         with self.desk.lock:
             board = self.desk.board
             on_page = set(board.facts)
             if wish.full:
                 return on_page
             found = wish.chosen & on_page
-            if seen is not None:
-                found |= (seen.new | seen.changed | seen.moved) & on_page
+            found |= board.unsettled() & on_page
             found |= {key for key in on_page if board.facts[key].entry.pid in wish.pids}
             found |= {key for key in on_page if links.linked(board.state["cards"][key]) in wish.names}
             return found
@@ -325,8 +344,12 @@ class Engine:
     def note(self, text: str) -> None:
         self.desk.note(text)
 
+    def _card_names(self) -> Set[str]:
+        trees = self.reads.trees()
+        return set() if trees is None else self.reads.names(trees)
+
     def choose(self, id: str, card: Union[str, bool, None]) -> None:
-        if isinstance(card, str) and card not in self.offered():
+        if isinstance(card, str) and card not in self._card_names():
             raise Refused(*NOT_OFFERED)
         self.desk.choose(id, card)
         with self.desk.lock:
