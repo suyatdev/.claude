@@ -25,6 +25,14 @@ silent	gap 1: an accented letter outside quotes	cd <accented> && git commit -m x
 silent	gap 1: an apostrophe in double quotes	cd "<apos>" && git commit -m x
 silent	gap 1: HOME=other; cd ~/	HOME=<tmp>/home; cd ~/m && git commit -m x
 silent	gap 1: GIT_DIR=	GIT_DIR=<main>/.git git commit -m x
+silent	gap 1: cd ~ alone	cd ~ && git commit -m x
+silent	gap 1: cd ~/ alone	cd ~/ && git commit -m x
+silent	gap 1: command cd	command cd <main> && git commit -m x
+silent	gap 1: builtin cd	builtin cd <main> && git commit -m x
+silent	gap 1: \cd	\cd <main> && git commit -m x
+silent	gap 1: "cd"	"cd" <main> && git commit -m x
+silent	gap 1: X=1 cd	X=1 cd <main> && git commit -m x
+silent	gap 1: the word cd as a message	cd <main> && git commit -m cd
 
 # --- row 2: git stands behind another word, also with -C --------------------------------------------
 silent	gap 2: if	if git -C <main> commit -m x; then echo ok; fi
@@ -71,6 +79,19 @@ silent	gap 5: after $'\''	echo $'\'' ; git -C <main> commit -m x #'
 silent	gap 5: a redirection starts the line	echo hi<newline>>/dev/null git -C <main> commit -m x
 silent	gap 5: the same behind a cd	cd <main> && echo hi<newline>>/dev/null git commit -m x
 
+# --- a forced push that only the shell puts together: silent, asks with -C ---
+silent	gap shell: $'+HEAD'	git push origin $'+HEAD'
+silent	gap shell: $'--force'	git push $'--force' origin HEAD
+silent	gap shell: braces	git push origin {+HEAD,feat/x}
+ask	gap shell: $'+HEAD' with -C	git -C <feat> push origin $'+HEAD'
+ask	gap shell: $'--force' with -C	git -C <feat> push $'--force' origin HEAD
+ask	gap shell: braces with -C	git -C <feat> push origin {+HEAD,feat/x}
+
+# --- a shell alias of the machine ---
+silent	gap alias: gcmsg	cd <main> && gcmsg x
+silent	gap alias: gc	cd <main> && gc -m x
+silent	gap alias: gpf!	gpf! origin HEAD
+
 # --- row 6: another command moves main: silent, asks when a step has -C ------------------------------
 silent	gap 6: merge	cd <main> && git merge feat/x
 silent	gap 6: cherry-pick	cd <main> && git cherry-pick abc1234
@@ -106,6 +127,7 @@ ask	gap 8: a variable	W=<main>; git -C "$W" commit -m x
 ask	gap 8: a relative path	git -C ../main commit -m x
 ask	gap 8: twice	git -C <feat> -C <main> commit -m x
 ask	gap 8: twice, the second relative	git -C <tmp> -C main commit -m x
+ask	gap 8: a new line in the folder's name	git -C "<newlined>" commit -m x
 ask	gap 8: --git-dir	git --git-dir=<main>/.git commit -m x
 ask	gap 8: -c in front	git -c a.b=c push --force origin HEAD
 ask	gap 8: -c behind -C	git -C <main> -c a.b=c commit -m x
@@ -134,3 +156,11 @@ ask	also open: a path named after -- with -C	git -C <feat> commit -m x -- a.js
 
 # --- also open: a commit with no cd is judged in the folder the hook is run in ----------------------
 silent	also open: no cd on the line, the session on a feature branch	git commit -m x
+
+# --- also open: cat reads any file, a stored token among them ---
+silent	also open: cat of a git config on a passing line	git -C <feat> status; cat <feat>/.git/config
+
+# --- also open: a folder that is another on disk than in the text, or that git cannot open ---
+silent	also open: .. behind a link, no such folder in the text	cd <lsub>/../sub && git commit -m x
+silent	also open: a folder git cannot open, cd	cd <unopened> && git commit -m x
+ask	also open: a folder git cannot open, -C	git -C <unopened> commit -m x

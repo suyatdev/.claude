@@ -1157,6 +1157,9 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   - To do, tests first: those two rules; a row for each rule that could be taken out unseen (above all: a second run that
     ends with neither 0 nor 2 means "broken"); rows for the new gaps. In the code: the plain signal for the 10 seconds
     instead of ending the child processes, and the dead parts go.
+  - 2026-12-26, those tests are written. The module suite gives 2528 passed and 21 failed, all 21 for the two new rules;
+    `git-guard.test.sh` 918 passed, none failed. Both rules look at the word without its quotes. As written, a harmless
+    `gh issue list --search environment` asks too.
   - The replay (a helper's numbers) stands under "Evidence, Part A".
 - [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
   among it that Claude writes the folder variable in quotes: `git -C "$W"`

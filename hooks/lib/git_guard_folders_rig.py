@@ -141,6 +141,13 @@ class Rig:
         write(merging + "/.git/MERGE_HEAD", self.git(merging, "rev-parse", "HEAD") + "\n")
         self._stage(merging, source)
 
+        # HOME is on main too, so that a bare `cd ~` would be refused if it were followed
+        self.git(self.home, "init", "-q", "--template=", "-b", "main")
+        self._stage(self.home, source)
+        self._repository("new\nline", template, "main", source)
+        unopened = self._repository("unopened", template, "main", source)
+        self.git(unopened, "config", "core.repositoryformatversion", "99")    # git refuses to open it
+
         os.makedirs(self.root + "/plain/sub")
         for name in ("feat", "docs"):
             os.makedirs(self.root + "/other/" + name)
@@ -153,6 +160,7 @@ class Rig:
         os.symlink(self.root + "/feat/sub", self.root + "/main/link")
         os.symlink(self.root + "/main/sub", self.root + "/feat/rlink")
         os.symlink(self.root + "/main", self.root + "/lmain")
+        os.symlink(self.root + "/main/sub", self.root + "/lsub")    # <lsub>/../sub: only on disk
         write(self.root + "/feat/.env", "DUMMY\n")
         self.git(self.root + "/feat", "add", "-f", "--", ".env")
         self.git(self.root + "/feat", "commit", "-qm", "dummy")
@@ -162,7 +170,8 @@ class Rig:
         self.paths.update(
             link=self.root + "/main/link", rlink=self.root + "/feat/rlink", missing=self.root + "/missing",
             tmp=self.root, spaced=self.root + "/my\\ repo", accented=self.root + "/d\u00e9p\u00f4t",
-            apos=self.root + "/it's", homem=self.home + "/m")
+            apos=self.root + "/it's", homem=self.home + "/m", unopened=self.root + "/unopened",
+            newlined=self.root + "/new\nline", lsub=self.root + "/lsub")
         self._check_fixtures()
 
     def _check_fixtures(self):
@@ -174,21 +183,28 @@ class Rig:
 
         want = {"main": "main", "feat": "feat/x", "docs": "main", "empty": "main", "detached": "",
                 "rebmain": "", "rebfeat": "", "merging": "", "homem": "main", "home/feat": "feat/x",
-                "apos": "main", "accented": "main", "my repo": "main", "lmain": "main", "slow": "main"}
-        self.paths["home/feat"] = self.home + "/feat"
+                "apos": "main", "accented": "main", "my repo": "main", "lmain": "main", "slow": "main",
+                "home": "main", "newlined": "main"}
+        self.paths.update({"home": self.home, "home/feat": self.home + "/feat"})
         for name, expected in want.items():
             if branch(name) != expected:
                 raise Harness("{} should be on [{}], is on [{}]".format(name, expected, branch(name)))
         for name, expected in (("main", ["a.js"]), ("docs", ["docs/a.md"]), ("ledger", sorted(LEDGERS)),
                                ("docsh", ["docs/tool.sh"]), ("empty", []), ("detached", ["a.js"]),
-                               ("rebmain", ["a.js"]), ("rebfeat", ["a.js"]), ("merging", ["a.js"])):
+                               ("rebmain", ["a.js"]), ("rebfeat", ["a.js"]), ("merging", ["a.js"]),
+                               ("home", ["a.js"]), ("newlined", ["a.js"])):
             if staged(name) != expected:
                 raise Harness("{} should have {} staged, has {}".format(name, expected, staged(name)))
         for name, head in (("rebmain", "refs/heads/main"), ("rebfeat", "refs/heads/feat/x")):
             with open(self.paths[name] + "/.git/rebase-merge/head-name") as handle:
                 if handle.read().strip() != head:
                     raise Harness(name + " is not rebasing " + head)
-        for folder in ("plain", "other", "tmp"):
+        lsub = self.paths["lsub"] + "/../sub"
+        if os.path.exists(os.path.normpath(lsub)) or os.path.realpath(lsub) != self.paths["main"] + "/sub":
+            raise Harness("<lsub>/../sub is not a folder on disk only")
+        if not os.path.isdir(self.paths["unopened"] + "/.git"):
+            raise Harness("unopened is no repository at all")
+        for folder in ("plain", "other", "tmp", "unopened"):
             if self.git(self.paths[folder], "rev-parse", "--git-dir", check=False).returncode == 0:
                 raise Harness(folder + " is in a repository")
         if os.path.exists(self.paths["missing"]):

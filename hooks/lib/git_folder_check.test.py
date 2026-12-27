@@ -224,7 +224,7 @@ def check_child_process(rig, fill):
 def refusal_world(rig):
     """The folders of git_folder_check-cases-refusals.tsv, and the text that stands for each."""
     values = {"feat": rig.root + "/f", "main": rig.root + "/m", "plain": rig.root + "/plain",
-              "missing": rig.root + "/missing", "tmp": rig.root, "newline": "\n"}
+              "missing": rig.root + "/missing", "tmp": rig.root, "newline": "\n", "tab": "\t"}
     for name in ("docs", "detached"):
         values[name] = rig.root + "/" + name
         shutil.copytree(values["main"], values[name], symlinks=True)
@@ -266,6 +266,23 @@ def check_refusals(rig):
             check(ok, "refusals.tsv:{} [{}] {} {!r}".format(number, rule, want, text),
                   "" if ok else "exit {}, stdout {!r}, stderr {!r}".format(got.returncode, out[:80],
                                                                            got.stderr[-200:]))
+    return fill
+
+
+def check_reasons(rig, fill):
+    """The reason names the folder. A name with a control character is shown, never sent out raw."""
+    odd = rig.root + "/od\x1bd"
+    shutil.copytree(fill("<main>"), odd, symlinks=True)
+    rows = (
+        ("the folder of the cd", "cd <main> && git commit -m x", "in {}: ".format(fill("<main>"))),
+        ("an odd name, shown safely", "git -C '" + odd + "' commit -m x", "od\\x1bd"),
+    )
+    for name, text, named in rows:
+        got = subprocess.run([sys.executable, MODULE_PATH], input=fill(text).encode("utf-8"),
+                             capture_output=True, timeout=60, cwd=rig.root + "/f")
+        out = got.stdout.decode("utf-8", "replace")
+        check(out.startswith("refuse\t") and named in out and "\x1b" not in out,
+              "[main] the reason names {}".format(name), repr(out[:200]))
 
 
 def first_changes(changed):
@@ -313,7 +330,7 @@ def main():
                 check_written_rows(module, fill)
                 check_table(module)
                 check_child_process(rig, fill)
-                check_refusals(rig)
+                check_reasons(rig, check_refusals(rig))
             if "--written-only" not in sys.argv:
                 check_live_slice()
         except Exception as exc:  # a crashing check is a red check, never a silent skip

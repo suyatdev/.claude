@@ -29,6 +29,10 @@ same	A-R6 a variable	cd "$W" && git commit -m x
 same	A-R6 a relative path	cd ../m && git commit -m x
 same	A-R6 the cd is not at the start	true && cd <main> && git commit -m x
 pass	A-R6 nothing refused, a look-up	cd <main> && git log -1
+refuse	A-R6 white space in front	<newline><tab> cd <main> && git commit -m x
+refuse	A-R6 several spaces behind cd	cd    <main> && git commit -m x
+refuse	A-R6 a tab behind cd	cd<tab><main> && git commit -m x
+same	A-R6 cd counts anywhere in a step	cd <main> && echo cd && git commit -m x
 
 # --- A-R7: -C ----------------------------------------------------------------------------------------
 refuse	A-R7 -C	git -C <main> commit -m x
@@ -44,6 +48,12 @@ same	A-R7 a relative folder	git -C ../m commit -m x
 same	A-R7 a variable	W=<main>; git -C "$W" commit -m x
 same	A-R7 a folder that does not exist	git -C <missing> commit -m x
 same	A-R7 a folder in no repository	git -C <plain> commit -m x
+same	A-R7 -C twice, main first	git -C <main> -C <feat> commit -m x
+same	A-R7 a message with an apostrophe	git -C <feat> commit -m "it's done"
+same	A-R7 a message with && stays a message	git -C <feat> commit -m "a && git push --force"
+same	A-R7 a message with ; stays a message	git -C <feat> commit -m 'a; git push -f'
+refuse	A-R7 an apostrophe in the message, on main	git -C <main> commit -m "it's done"
+refuse	A-R7 && in the message, on main	git -C <main> commit -m 'a && b'
 
 # --- A-R7: forced pushes -----------------------------------------------------------------------------
 refuse	A-R7 --force	git -C <feat> push --force origin HEAD
@@ -57,3 +67,5 @@ refuse	A-R7 --force, no such folder	git -C <missing> push --force origin HEAD
 same	A-R7 a lease alone	git push --force-with-lease origin HEAD
 same	A-R7 a lease alone with -C, on main	git -C <main> push --force-with-lease origin HEAD
 same	A-R7 a plain push	git -C <feat> push origin HEAD
+same	A-R7 -f of another command	git add -f a.js && git commit -m x
+same	A-R7 -f of another command	git checkout -f && git commit -m x

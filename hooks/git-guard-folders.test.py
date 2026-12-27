@@ -16,8 +16,11 @@ No test marker: this suite has no paired subject. Python 3.9, standard library o
 
 import json
 import os
+import shutil
 import signal
+import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
@@ -186,7 +189,29 @@ def contract_wants(rig):
                           "git -C <feat> commit -m x", tree, quiet=True))
         wants.append(Want("check {}: quiet does not silence the broken-check question".format(name), "broken",
                           "cd <main> && git commit -m x", tree, quiet=True))
-    return wants + answer_wants(rig)
+    return wants + second_run_wants(rig) + answer_wants(rig)
+
+
+def guard_that(rig, name, folder, does):
+    """A copy of the hooks whose git-guard.sh does `does` instead when it is run in <folder>."""
+    tree = rig.copy_hooks(HOOKS, name)
+    os.rename(tree + "/git-guard.sh", tree + "/git-guard.real.sh")
+    rigs.write(tree + "/git-guard.sh", "#!/usr/bin/env bash\n"
+               "if [ \"$(pwd -P)\" = '{}' ]; then\n  {}\nfi\n"
+               "exec bash \"$(dirname \"$0\")/git-guard.real.sh\"\n".format(rig.paths[folder], does), 0o755)
+    return tree
+
+
+def second_run_wants(rig):
+    """A second run that ends with neither 0 nor 2 is neither an allow nor a refusal: the check is broken."""
+    tree = guard_that(rig, "fails", "main", "exit 1")
+    rows = (
+        ("broken", "cd, then commit", "cd <main> && git commit -m x"),
+        ("broken", "cd, then push", "cd <main> && git push origin HEAD"),
+        ("ask", "-C commit: today's question", "git -C <main> commit -m x"),
+        ("silent", "the second run that works is still heard", "cd <feat> && git commit -m x"),
+    )
+    return [Want("second run fails: {}".format(rule), kind, line, tree) for kind, rule, line in rows]
 
 
 def answer_wants(rig):
@@ -252,12 +277,8 @@ class Slow:
 
     def __init__(self, rig):
         self.marker = rig.root + "/slow.pids"
-        self.tree = rig.copy_hooks(HOOKS, "slow")
-        os.rename(self.tree + "/git-guard.sh", self.tree + "/git-guard.real.sh")
-        rigs.write(self.tree + "/git-guard.sh", "#!/usr/bin/env bash\n"
-                   "if [ \"$(pwd -P)\" = '{}' ]; then\n  echo $$ >> '{}'\n  exec sleep {}\nfi\n"
-                   "exec bash \"$(dirname \"$0\")/git-guard.real.sh\"\n".format(
-                       rig.paths["slow"], self.marker, SLOW_SLEEP_SECONDS), 0o755)
+        self.tree = guard_that(rig, "slow", "slow",
+                               "echo $$ >> '{}'\n  exec sleep {}".format(self.marker, SLOW_SLEEP_SECONDS))
         self.wants = [
             Want("over 10 seconds, no -C question: asks and says broken", "broken",
                  "cd <slow> && git commit -m x", self.tree),
@@ -271,27 +292,65 @@ class Slow:
             check(SLOW_AT_LEAST <= result.seconds <= SLOW_AT_MOST,
                   "{}: ended by the limit".format(want.label),
                   "{:.1f} s, want {} to {}".format(result.seconds, SLOW_AT_LEAST, SLOW_AT_MOST))
+        reached_then_end(self.marker, len(self.wants), "fixture: the slow second run was reached by both lines")
+
+
+def reached_then_end(marker, times, label):
+    """The hanging program wrote its process number each time it started. What still runs is ended."""
+    try:
+        with open(marker) as handle:
+            pids = [int(word) for word in handle.read().split()]
+    except FileNotFoundError:
+        pids = []
+    check(len(pids) == times, label, "reached {} time(s)".format(len(pids)))
+    for pid in pids:
         try:
-            with open(self.marker) as handle:
-                pids = [int(word) for word in handle.read().split()]
-        except FileNotFoundError:
-            pids = []
-        check(len(pids) == len(self.wants), "fixture: the slow second run was reached by both lines",
-              "reached {} time(s)".format(len(pids)))
-        for pid in pids:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except OSError:
-                pass
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+class NoPs:
+    """The check where `ps` cannot be started and git hangs: the 10 seconds hold, with no answer."""
+
+    CALLERS = (("as usual", []),
+               ("the caller ignores SIGALRM", ["/bin/sh", "-c", "trap '' ALRM; exec \"$@\"", "sh"]))
+
+    def __init__(self, rig):
+        self.rig, self.marker, self.path = rig, rig.root + "/hang.pids", rig.root + "/no-ps"
+        self.tree = rig.copy_hooks(HOOKS, "no-ps-hooks")
+        rigs.write(self.path + "/git", "#!/bin/sh\necho $$ >> '{}'\nexec /bin/sleep {}\n".format(
+            self.marker, SLOW_SLEEP_SECONDS), 0o755)
+
+    def run(self, prefix):
+        started = time.monotonic()
+        got = subprocess.run(prefix + [sys.executable, self.tree + "/lib/git_folder_check.py"],
+                             input=self.rig.fill("cd <main> && git commit -m x").encode(),
+                             cwd=self.rig.paths["feat"], env=dict(self.rig.env, PATH=self.path),
+                             capture_output=True, timeout=rigs.HOOK_LIMIT_SECONDS)
+        return got, time.monotonic() - started
+
+    def judge(self, futures):
+        check(shutil.which("ps", path=self.path) is None, "fixture: no `ps` is on that PATH")
+        for (name, _prefix), future in zip(self.CALLERS, futures):
+            got, seconds = future.result()
+            answer = got.stdout.decode("utf-8", "replace").split("\t")[0].strip()
+            check(answer not in ("pass", "same", "refuse"), "over 10 seconds, no `ps`, {}: no answer".format(name),
+                  "answered {!r}, stderr {!r}".format(answer, got.stderr[-200:]))
+            check(SLOW_AT_LEAST <= seconds <= SLOW_AT_MOST,
+                  "over 10 seconds, no `ps`, {}: ended by the limit".format(name),
+                  "{:.1f} s, want {} to {}".format(seconds, SLOW_AT_LEAST, SLOW_AT_MOST))
+        reached_then_end(self.marker, len(self.CALLERS), "fixture: the hanging git was reached each time")
 
 
 def main():
     rig = rigs.Rig()
     try:
         rig.build()
-        with ThreadPoolExecutor(2) as waiting, ThreadPoolExecutor(WORKERS) as pool:
-            slow = Slow(rig)
+        with ThreadPoolExecutor(4) as waiting, ThreadPoolExecutor(WORKERS) as pool:
+            slow, no_ps = Slow(rig), NoPs(rig)
             futures = [waiting.submit(want.run, rig) for want in slow.wants]
+            hanging = [waiting.submit(no_ps.run, prefix) for _name, prefix in NoPs.CALLERS]
             run_all(rig, pool, written_rows() + quiet_rows())
             run_all(rig, pool, contract_wants(rig))
             check_quiet_log(rig)
@@ -300,6 +359,7 @@ def main():
             check_folder_switched_later(rig)
             check_when_it_runs(rig)
             slow.judge(futures)
+            no_ps.judge(hanging)
     except Exception as exc:  # a crashing check is a red check, never a silent skip
         check(False, "the suite did not crash", repr(exc))
     finally:

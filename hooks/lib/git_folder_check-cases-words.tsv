@@ -262,3 +262,26 @@ no	A-R3 fetch: no other option	fetch --stdin
 no	A-R3 fetch: no other option	fetch --atomic
 no	A-R3 fetch: no other option	fetch origin -x
 no	A-R3 fetch: no other option	fetch -qf
+
+# --- A-R2: no format or sort key checks a signature or prints a remote's address ---
+ask	A-R2 format: %G starts gpg	git -C <feat> log -1 --format='%G?'
+ask	A-R2 format: %G starts gpg	git -C <feat> log -1 --format=%GK
+ask	A-R2 format: %G starts gpg	git -C <feat> show --format='%+GK' HEAD
+ask	A-R2 format: %G starts gpg	git -C <feat> rev-list -1 --format='% GS' HEAD
+ask	A-R2 format: %G starts gpg	git -C <feat> log -1 '--format=%h %-GF'
+ask	A-R2 format: %G starts gpg	git -C <feat> log -1 --form"at=%GK"
+ask	A-R2 format: %G starts gpg	git -C <feat> log -1 --format='%h<newline>%G?'
+ask	A-R2 format: signature starts gpg	git -C <feat> for-each-ref --format='%(signature)'
+ask	A-R2 format: signature starts gpg	git -C <feat> for-each-ref --sort=signature:grade
+ask	A-R2 format: signature starts gpg	git -C <feat> branch --sort=signature:key
+ask	A-R2 format: signature starts gpg	git -C <feat> branch --format='%(signature:grade)'
+ask	A-R2 format: remotename	git -C <feat> for-each-ref --format='%(push:remotename)'
+ask	A-R2 format: remotename	git -C <feat> branch --format='%(upstream:remotename)'
+pass	A-R2 format: near misses	git -C <feat> log -1 --format=%gd
+pass	A-R2 format: near misses	git -C <feat> show --format='%h %an %s' HEAD
+pass	A-R2 format: near misses	git -C <feat> for-each-ref --format='%(refname:short) %(upstream:short)'
+pass	A-R2 format: near misses	git -C <feat> branch --sort=-committerdate
+pass	A-R2 format: near misses	git -C <feat> log -1 --date=format:%G-W%V
+pass	A-R2 format: near misses	git -C <feat> grep signature
+pass	A-R2 format: near misses	git -C <feat> log --format=%an -- signature.js
+pass	A-R2 format: near misses	git -C <feat> show HEAD:remotename

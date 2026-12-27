@@ -290,3 +290,20 @@ ask	A-R4 gh: no $ outside single quotes	gh pr view $(cat a.js)
 ask	A-R4 gh: no $ outside single quotes	gh pr view 3 --repo=$R
 ask	A-R4 gh: no $ outside single quotes	gh pr view $?
 ask	A-R4 gh: no $ outside single quotes	gh pr list --search "$x"
+
+# --- A-R4: no word of a gh step holds env, as gh's jq reads every environment variable ---
+ask	A-R4 gh: no env in a word	gh pr view 1 --json title --jq env
+ask	A-R4 gh: no env in a word	gh pr view 1 --json title -q env.X
+ask	A-R4 gh: no env in a word	gh pr view 1 --json title --jq '$ENV'
+ask	A-R4 gh: no env in a word	gh pr view 1 --json title --jq=env
+ask	A-R4 gh: no env in a word	gh pr view 1 --json title -qenv
+ask	A-R4 gh: no env in a word	gh run list --json name --jq '.[0] | $ENV.X'
+ask	A-R4 gh: no env in a word	gh pr view 1 --json title --jq e'nv'
+ask	A-R4 gh: no env in a word	git -C <feat> status; gh pr view 1 --json title -q env
+pass	A-R4 gh: env in another step	gh pr view 1 | grep env
+pass	A-R4 gh: env in another step	echo ENV; gh pr list; cat env.md
+
+# --- a new line inside quotes: the lists and the diff rule read past it ---
+pass	A-R2 a new line inside a quoted value	git -C <feat> log -1 --format='%h<newline>%s'
+pass	A-R2 a new line inside a quoted value	git -C <feat> branch --format='%(refname)<newline>x'
+ask	A-R2 diff: a new line does not hide the way out	git -C <feat> diff 'a<newline>/../../main/a.js' a.js
