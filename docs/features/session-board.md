@@ -75,6 +75,9 @@ The board only shows. It cannot approve anything, answer a question or send text
     then says "Check link".
 - **Mark, 2026-12-25, after the results of Tasks 1 and 2:** the project goes on, with the board first, in its free order by
   stage. He is asked again before Claude's ranking (Task 11) is built.
+- **Mark, 2026-12-27, from a question put to him:** "Disconnected" comes when the connection is broken and not back within 3
+  seconds, because in the spike the iPhone said it for a moment after unlocking, although nothing was wrong (M2). The 60
+  seconds without a sign of life stay, for a connection that goes silent without breaking.
 - **Claude:** everything else, such as what ends that reminder and what brings it back (Contract 2).
 
 ### What the design rests on
@@ -904,16 +907,41 @@ One `index.html`, made for a phone and working on the Mac, light and dark. Names
 - **Bottom:** "Ranked by Claude at 2:10 PM, 4 of 24 today, 8,808 tokens", the sum of the four figures Claude reports (input,
   cache write, cache read, output), with "no more today" after it when capped, or "Not ranked yet", or "Ranking is off";
   hidden jobs; missed pings.
-- **Connection.** "Connected" means only that a heartbeat came in the last 60 seconds; the time beside it says how old the list
-  is. If none came, the page says "Disconnected. This list is from 2:09 PM", fades every card and stops the clocks. A
-  hidden page closes its stream; when it returns it opens a new one, which reads everything again. If its token is refused
-  after a restart, the page reloads itself once.
+- **Connection.** The page says "Connected, sessions last read at 2:09 PM"; that time says how old the list is. It says
+  "Disconnected. This list is from 2:09 PM", fades every card and stops the clocks in two cases: a connection that broke has
+  not been back for 3 seconds, or one that looks open has brought nothing, neither a heartbeat nor a list, for 60. During
+  those 3 seconds the page keeps the word it had, however long ago the last heartbeat came, and tries to get the connection
+  back. After them it goes on trying. Only something that comes over the stream counts as back, and it ends "Disconnected" at
+  once.
+- **A page that comes back** from being hidden, or whose device slept, has the same 3 seconds. A hidden page closes its
+  stream; when it returns it opens a new one, which reads everything again.
+- **A page without a list yet** says "Connecting", and after the same 3 seconds "Disconnected. No list has come yet".
+- If the page's token is refused after a restart of the board, the page reloads itself once.
 - Clocks tick in the page, from the server's time, and ask for nothing. Text contrast is at least 4.5:1, reduced motion is
   respected, and no meaning rests on color alone.
 
 ```gherkin
 Scenario: The Mac goes away while the page is open
+  Given no goodbye reaches the page, as when the Mac loses its power
   Then within 60 seconds the page says "Disconnected" and since when, and no clock keeps counting
+
+Scenario: The connection breaks and is back within 3 seconds
+  Given the page is open and says "Connected"
+  When the connection breaks and the board answers again 2 seconds later
+  Then the page never says "Disconnected", and no card fades
+
+Scenario: The connection breaks and stays away
+  Given the page is open and says "Connected"
+  When the connection breaks and the board does not answer
+  Then after 3 seconds, and not before, the page says "Disconnected. This list is from 2:09 PM", every card is faded and no
+    clock keeps counting
+
+Scenario: He unlocks his phone
+  Given the page said "Connected" when he locked the phone 5 minutes ago
+  When he unlocks it and the board answers within 3 seconds
+  Then the page says "Connected" all the time, and then shows the list as it is now
+  When he locks it again, and the board does not answer after he unlocks it
+  Then the page says "Connected" for 3 seconds, and then "Disconnected"
 
 Scenario: No mouse and no touch
   When he opens a card's menu with the keyboard and chooses "Up"
@@ -1008,8 +1036,10 @@ to see its test fail.
 - `board.sh setup`: Tailscale not signed in, a missing folder, and a second run that keeps the topic.
 - Page: the count steps through every card that needs him, by tap and by Enter; the merge count in each of its forms; the
   words of S5, of both forms of Idle and of each ranking state; the judge banner; the link menu with its two fixed choices, on
-  a Done card too, and with what it offers to keep, a link or "No card". In headless Chrome, as the hook dashboard's suite
-  does, skipped by name when Chrome is missing.
+  a Done card too, and with what it offers to keep, a link or "No card"; a connection that breaks and is back within 3
+  seconds, one that is not, one that goes silent, a page that was hidden for longer than 60 seconds, a device that slept, and a
+  page that never got a list. In headless Chrome,
+  as the hook dashboard's suite does, skipped by name when Chrome is missing.
 
 ### Observability
 

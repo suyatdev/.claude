@@ -64,8 +64,9 @@ costs almost no tokens. Four things pull against each other:
    read, or the next time he opens the page.
 7. **Private data lives outside the repo,** in `~/.local/state/session-board/`, and what may reach a browser is a fixed list of
    fields that a test guards.
-8. **An old page must look old.** Lost heartbeats and a failed read show at once. On a page that just stays open, a session
-   bell that dies silently, or a ping that never comes, goes unnoticed until the backup read, up to about 5 minutes later.
+8. **An old page must look old.** A lost connection shows within the limits of Contract 9, a failed read at once. On
+   a page that just stays open, a session bell that dies silently, or a ping that never comes, goes unnoticed until the
+   backup read, up to about 5 minutes later.
    So the times of the last reads, of the sessions and of GitHub, are always at the top, and the next opening puts the page
    right. And when the judge hook would not run, the page says that judges are not being tracked.
 

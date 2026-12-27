@@ -15,8 +15,9 @@ last, each on its own, after the board works without them.
 `/usr/bin/jq` 1.7.1-apple; `gh` 2.96.0; launchd; Tailscale serve; one `index.html` without a build step; headless Chrome for
 the page tests.
 
-**Spec:** `docs/features/session-board.md` (blob `ec77bac6`) with
-`docs/decisions/0059-the-session-board-wakes-only-on-change-and-github-rings-an-empty-bell.md` (blob `cc70c601`). Both are
+**Spec:** `docs/features/session-board.md` (blob `19eb1ba8`; Contract 9 "Connection" is new since 2026-12-27, for
+Mark's ruling on the 3 seconds) with
+`docs/decisions/0059-the-session-board-wakes-only-on-change-and-github-rings-an-empty-bell.md` (blob `11788ac4`). Both are
 final. "Contract 1" to "Contract 9" below are the spec's sections. Where this plan and the spec differ, the spec wins and the
 plan is the bug.
 
@@ -1150,7 +1151,7 @@ enough on one of them, the main session adds the event that was, before part 6A 
 |---|---|
 | Needs, focus | `3 need you`, `1 needs you`*, `Nothing needs you`; the field's label is `What matters most now`* |
 | Merge count | `2 to merge, 1 without a card, GitHub last read at 2:06 PM`; without the middle part at 0; `Nothing to merge, GitHub last read at 2:06 PM`; `at least 97 to merge, …`; `GitHub has not answered yet`; in place of the last part `GitHub not answering, last read at 1:55 PM` |
-| Connection | `Connected, sessions last read at 2:09 PM`; `Disconnected. This list is from 2:09 PM`; `Sessions have not been read yet`* |
+| Connection | `Connected, sessions last read at 2:09 PM`; `Disconnected. This list is from 2:09 PM`; `Sessions have not been read yet`*; `Connecting` and `Disconnected. No list has come yet`, before the first board |
 | Banners | `Live updates are not working`; `Judges are not being tracked: their hook is off or not working`; `The session list cannot be read. This one is from 2:09 PM.`*; `Pins, links and the focus note were reset at 2:09 PM`* |
 | Stages | The bold words of S1 to S7. S5: `Merged, steps left`, `Merged, steps unknown`, `Merged, wrapping up`, and the same after `PR closed`. S7: `No card linked`, or `Stage unknown` if `link` is set |
 | Lines | The bold words of L1 to L7, then `, 12 min` or `, at least 12 min`; `Judge started 12 min ago`, from 2 hours on `Judge started 2 h 5 min ago, no end seen` |
@@ -1172,8 +1173,29 @@ enough on one of them, the main session adds the event that was, before part 6A 
 
 **What the tests do not say.** The page closes a broken `EventSource` itself. It then sends `POST /api/focus` without a body:
 403 means that the token is old, so it reloads once (remembered in `sessionStorage` until a board arrives); any other answer
-or none means "try the stream again in 5 seconds". Clocks add the difference between the object's `now` and the device's
-clock. The focus field takes a new text only while he is not typing in it.
+means "open the stream again now", and none counts as a failed try. Clocks add the difference between the object's `now` and
+the device's clock. The focus field takes a new text only while he is not typing in it.
+
+**When the connection breaks** (Contract 9). Mark ruled the 3 seconds, and that the 60 stay; the pace of the tries, the device
+that slept and the words before a first list are Claude's picks.
+
+- One try is the question above and then a new stream, until its first event. The first begins at the break, each further one
+  half a second after the last one failed, and from 10 seconds after the break on, 5 seconds after. A stream that has lived
+  for 10 seconds starts this count again, a shorter one does not: otherwise a stream that breaks after each first object
+  would be opened again without a pause, and each one makes the board read everything.
+- A try without an event after 10 seconds has failed: a Mac that lost its power refuses nothing, it just never answers.
+  Never two tries at once.
+- The 3 seconds count from the first break since the last event. A try that fails, or a stream that opens and says nothing,
+  does not start them again. Only an event ends them, not the opening of the stream.
+- 60 seconds without an event on a stream that looks open: the page says "Disconnected" at once, closes that stream and
+  tries as after a break. Otherwise it would wait on a dead line for good.
+- During the 3 seconds the page keeps the word it had. So a break after 59 silent seconds can take until 62 to be said.
+- The device slept with the page in front: the page's tick of a second comes more than 10 seconds late. That counts like a
+  return from hidden, before the 60 seconds are looked at.
+- Hidden: the stream, the try and every timer end. Back again: a new stream at once, without the question first, and the 3
+  seconds and the quick tries from that moment, however long the page was hidden and whatever broke before. If it said
+  "Disconnected" before, it says so until an event comes.
+- `BREAK_LIMIT`, `SILENCE_LIMIT`, `TRY_LIMIT` and the pauses are named constants in the script.
 
 **What the server asks of the page** (from the review of Task 5)
 
@@ -1209,17 +1231,28 @@ clock. The focus field takes a new text only while he is not typing in it.
 | `banners: each one alone, all together, and none` | The four sentences of the table; none → `#banners` is empty |
 | `bottom: each ranking state, hidden jobs, missed pings, pings off, and nothing of pings while they are null` | `off`, `failed`, `unused`, `capped`, `ok`, `at` null; `hidden` 0, 1, 2; `missed_pings` null, 0, 1, 3; `health.ping` null, good, bad |
 | `clock: times go on from the server's time and ask for nothing` | Device clock 10 minutes off; no request |
-| `scenario: The Mac goes away while the page is open` | 60 seconds without an event: "Disconnected", since when, every card faded, no clock moves; the next event ends it |
+| `scenario: The Mac goes away while the page is open` | A stream that stays open and silent: nothing at 59 seconds; at 60 "Disconnected", since when, every card faded, no clock moves; a new stream is asked for, and the next event ends it |
+| `scenario: The connection breaks and is back within 3 seconds` | The stream ends, the server refuses, then answers after 2 seconds → "Disconnected" was never on the page, not for one drawing, and no card was faded |
+| `scenario: The connection breaks and stays away` | Still "Connected" at 2.5 seconds; at 3.5 "Disconnected", since when, cards faded, clocks still; it goes on trying, and the first event ends it |
+| `scenario: He unlocks his phone` | Hidden for 5 minutes on the page's clock, back, an event after 1 second → `Connected, …` is the only text all the time, then the new list is there. Hidden again, back, no answer → `Connected, …` at 2.5 seconds, "Disconnected" at 3.5 |
+| `connection: a try that fails or a stream that opens without an event does not start the 3 seconds again` | Tries that are refused, answered with 503, or opened without an event → "Disconnected" at 3, not later |
+| `connection: the next try comes after half a second, and from 10 seconds on after 5` | Counted at the server, also for a stream that breaks after each first object: no more tries than that |
+| `connection: a device that slept with the page in front is not disconnected at once` | The page's clock jumps by 5 minutes → "Connected" stays, a new stream; no answer → "Disconnected" 3 seconds later |
+| `connection: a try that never answers is given up after 10 seconds, and there are never two at once` | A server that takes the call and stays silent → the next try comes, one open connection at a time |
+| `connection: hidden during a break asks for nothing, and back again it has 3 new seconds` | Broken for 1 second, then hidden: no request while hidden; back, refused → `Connected, …` at 2.5 seconds, "Disconnected" at 3.5. Broken for 20 seconds, then hidden, back, refused → "Disconnected" stays, and the tries come every half second again |
 | `connection: a hidden page closes its stream, and opens a new one when it returns` | The server sees the stream end, then a new one, and no page load |
 | `connection: a refused token reloads the page once, not twice` | Another token at the server → 1 page load, then connected; refused again → no second load |
 | `start: before the first read nothing says that nothing needs him` | `health.sessions.at` null → `Sessions have not been read yet`, and `#needs` is empty |
+| `start: a page that gets no list says so after 3 seconds` | `Connecting` at 2.5 seconds, `Disconnected. No list has come yet` at 3.5; the first board ends it |
 | `layout: two across at 390 pixels, nothing to scroll sideways at 320` | The first two cards have the same top; at 320 `scrollWidth <= innerWidth`, also with a name of 60 letters |
 | `contrast: every text has 4.5 to 1, light and dark` | Measured on the drawn page |
 | `motion: with reduced motion nothing moves` | Every transition and animation lasts 0 seconds |
 | `focus note: Enter saves it once, a board that arrives while he types changes nothing, 200 characters fit` | 1 `POST /api/focus`; typed text and cursor stay; a 201st character is not taken |
 
 **Break on purpose:** `innerHTML` for the name → "is text"; the device's clock alone → "from the server's time"; no memory of
-the reload → "not twice"; overwrite the field on every board → "while he types".
+the reload → "not twice"; overwrite the field on every board → "while he types"; say "Disconnected" at the break → "back
+within 3 seconds"; count the 3 seconds from the last try → "does not start the 3 seconds again"; keep the time of the last
+event over a hidden page → "He unlocks his phone"; no limit for a try → "is given up".
 
 - [ ] **Tests only.** Red: the suite says that `index.html` is missing, once per test.
 - [ ] **Code only.** Green on both Pythons, and ten times in a row.
