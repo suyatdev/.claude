@@ -103,6 +103,13 @@ written out (one of them with `||` behind it); those the new check follows. Of t
 or `push` in their text it would refuse two that passed or asked, both in folders that have no branch checked out today.
 A line that it judges in another folder takes about 0.2 seconds longer; other lines with a commit or a push about 0.05.
 
+**On the finished code** (96439644, 2026-12-26; every number above is the prototype's): of the 135 stops 19 pass and 1 is
+refused, as before. Of the older `-C` commands 808 pass, not 833, mostly because a `$` in a `sed` step now asks, and 27
+are refused. Of the 8,105 commands 167 that asked pass and 1 is refused, a `-C` commit in a folder that has no branch
+checked out today; the 7,439 lines without the question, a commit or a push keep their answer. Everything that newly
+passes reads, prints or fetches. A plain commit or push takes 0.04 to 0.08 seconds longer, one that is judged in another
+folder 0.13 to 0.31 (two measurements, by the replay and by the reviewer).
+
 ## Requirements, Part A
 
 **A-R1. One pattern; everything else asks.** A line that gets today's `-C` question passes without it only when the
@@ -143,6 +150,10 @@ letter for letter; where the words here and the pattern differ, the pattern coun
   that is in no repository git does this with any two names. So a `diff` with two or more words that do not start with
   `-` also asks when its `-C` folder is written out and is in no repository, does not exist, or does not start with `/`
   or `~/`. The check looks that up on disk, as for A-R7. Mark chose both on 2026-12-23.
+- **No format or sort key checks a signature or prints a remote's address.** A word that starts with `--format=` or
+  `--sort=` asks when it holds `%G` (also with a `-`, `+` or space between the two), `signature` or `remotename`. The
+  first two start `gpg`, which writes into `~/.gnupg`; the third prints an address that can hold a stored token
+  (measured in round 1). Mark chose this on 2026-12-26.
 
 | Command | What may follow; anything else asks |
 |---|---|
@@ -166,7 +177,9 @@ none of them has an option that writes a file or starts a program (manual pages;
 `sed` only as `sed -n <line>p` or `sed -n <line>,<line>p`, then files; no word behind that starts with `-`. `gh` only with
 `pr view|list|checks|diff|status`, `run view|list|watch`, `issue view|list` or `repo view`, without `--web` (also
 `--web=…`) or a `w` among its joined short options (`-w`, `-cw`): those open a browser. No word of a `gh` or
-`sed` step holds a `$` outside single quotes, so nothing can hide there either.
+`sed` step holds a `$` outside single quotes, so nothing can hide there either. No word of a `gh` step holds `env`, in
+either case: with `--jq env` or `--jq '$ENV'`, `gh` prints every environment variable, tokens among them (measured with
+one made-up variable; Mark, 2026-12-26).
 
 **So a line that passes reads and prints. The one thing it changes on disk is what `fetch` brings,** apart from what
 the tools keep for themselves: git's index, which `git status` refreshes, and the state and cache files of `gh`
@@ -215,7 +228,8 @@ mode is consulted. Input: the text of the command on stdin. Output: one of the f
 - **When it runs:** on a line with the `-C` question, or in which the shared lexer sees a commit or a push. That was
   666 of the 8,105 commands in the 72 hours.
 - **The 10 seconds** end the whole check, its runs of the guard included. Claude Code lets a command run when a hook
-  passes Claude Code's own limit (600 seconds by default, by its documentation), so the check has to end first.
+  passes Claude Code's own limit (600 seconds by default, by its documentation), so the check has to end first. A run
+  of the guard that hangs is not waited for; it lives on until it ends by itself.
 - **Which text a second run gets:** for A-R6 the line behind the opening `cd`; for A-R7 the one step, without
   `-C <folder>`. So a second run never finds a `cd` to follow.
 
@@ -500,14 +514,16 @@ answer, and tried in bash and zsh on throwaway repositories. "Silent" means that
 
 | Way | Answer |
 |---|---|
-| **The folder is given in another way than by one written-out `cd` at the very start:** a second `cd`; a `cd` behind another step, in brackets, braces or an `if`; a `cd` with `-P`, `--`, `>/dev/null` or a comment next to it; `pushd`, or `chdir` in zsh; a relative path, a variable or `$(...)` as its folder; a path with a backslash (`my\ repo`), with an accented letter outside quotes, or with an apostrophe in double quotes; `HOME=<other>; cd ~/feat`; `GIT_DIR=<main>/.git git commit` | silent |
+| **The folder is given in another way than by one written-out `cd` at the very start:** a second `cd`; a `cd` behind another step, in brackets, braces or an `if`; a `cd` with `-P`, `--`, `>/dev/null` or a comment next to it; `pushd`, or `chdir` in zsh; a relative path, a variable or `$(...)` as its folder; a path with a backslash (`my\ repo`), with an accented letter outside quotes, or with an apostrophe in double quotes; `HOME=<other>; cd ~/feat`; `GIT_DIR=<main>/.git git commit`; `cd ~` or `cd ~/` with nothing behind it; `command cd`, `builtin cd`, `\cd`, `"cd"` or `X=1 cd`; the word `cd` anywhere behind it, also as a message (`cd <main> && git commit -m cd`) | silent |
 | **git stands behind another word:** `if`, `while`, `!`, `do` in a loop (`for F in <main>; do git -C $F commit …`), `env`, `timeout 5`, `time -p`, `command -p`, `noglob`, `exec -a`, `nice`, `caffeinate`, `xargs`, `find -exec`, `bash -c '…'`, `eval '…'`, `trap '…'` | silent, also with `-C` |
 | **git or its command is not in the text:** `$G`, `$(echo git)`, `/usr/bin/gi?`, `git-commit`, `git $S`, `git {commit,-mx}`, `git $C <main> commit`, `git push $F` | silent; asks when the text shows both `git` and `-C`, as in `git -C <main> $S` |
 | **The command stands inside `"$(...)"` or backticks** | silent, also with `-C` |
 | **The shared lexer misses it:** on the line after a comment that ends in `\` or after a line that ends in `\\`; after `$'\''`; behind a redirection that starts a line, such as `echo hi` and, on the next line, `>/dev/null git commit -m x`. That one also commits on `main` from a session on `main` | silent, also with `-C` |
+| **A forced push that only the shell puts together:** `git push origin $'+HEAD'`, `git push $'--force' origin HEAD`, `git push origin {+HEAD,feat/x}` | silent; asks with `-C` |
+| **A shell alias of this machine:** `gcmsg x`, `gc -m x`, `gpf! origin HEAD` | silent |
 | **Another command moves `main`:** `merge`, `cherry-pick`, `revert`, `rebase` or `pull` there; `git push origin HEAD:main` or `--mirror`; `git switch main && git commit`; `update-ref`; an alias such as `git ci`; a write into the git folder (`echo 'ref: refs/heads/main' > "$D/HEAD"`) | silent; asks when a step has `-C` |
 | **A forced push with joined or shortened options:** `git push -fq`, `git push --forc` | silent; asks with `-C` |
-| **`-C` with a variable or a relative path, or twice; `--git-dir`; another option before the command**, as in `git -c a.b=c push --force` | asks; some such options, `--no-pager` among them, get the refusal |
+| **`-C` with a variable or a relative path, or twice, or a folder with a new line in its name; `--git-dir`; another option before the command**, as in `git -c a.b=c push --force` | asks; some such options, `--no-pager` among them, get the refusal |
 
 **Proposed as a task of its own: the blind spots of the shared lexer** (`hooks/lib/shell_segments.py`). Every guard
 that reads commands with it has them, `doc-guard` and `merge-guard` among them (measured). A repair there closes the
@@ -519,6 +535,11 @@ Also open in Part A:
 - A repository's own git settings or hooks can run programs during an allowed step, and in a mirror `fetch` moves the
   local branches (measured).
 - `git-guard` sees only the Bash tool. A command given to another tool, such as `Monitor`, is not seen, as today.
+- `cat`, `grep` and the like may read any file on a line that passes, `<folder>/.git/config` with a stored token among
+  them. Without a `-C` step such a line is silent today. The token rules of A-R2 hold for git's own commands only.
+- `cd <link>/../repo`, when the folder worked out from the text does not exist: bash then goes to the one on disk and
+  committed on `main` there, unseen (measured). zsh, Claude's shell here, stops with an error.
+- A folder that git cannot open counts as in no repository: with `cd` that is silent, with `-C` it asks.
 - A look-up written after `do` in a loop (`for O in --output=f; do git -C <folder> diff $O; done`) passes, as it does
   today, and wrote a file in the test. The live lexer does not see the `-C` there, so today's question never comes up.
 - A commit or push made by a script file, or by Python, Node or other text that is not shell, is not seen, as today.
@@ -1129,9 +1150,14 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   - Only exit 2 of the second run counts as a refusal; any other failure of it means the check is broken. At 10 seconds
     the check ends its own child processes too. When `ps` could not be started, the limit was once swallowed and the
     answer was `same`; repaired, tried by hand, no test holds it yet.
-  - Found while building, for the gap table in A1.3: a `-C` folder with a new line in its name only asks; `cd ~ &&` with
-    a commit on `main` behind it is not followed, since only `/` and `~/` are; a folder git cannot open counts as in no
-    repository.
+  - 2026-12-26, reviewer round 1 (Opus xhigh, on 96439644): "ship after fixes 1 and 2". It counts as round 1 of the stop
+    rule. No line that passes changed a branch, a project file, a setting or a remote. Two kinds did more than read and
+    print: `gh` with `--jq env`, and formats that start `gpg` or print a stored token. Mark: both ask. A-R2 and A-R4 say so
+    now; none of the 828 passing commands of the replay sets is hit. Its other ways round are in the gap table.
+  - To do, tests first: those two rules; a row for each rule that could be taken out unseen (above all: a second run that
+    ends with neither 0 nor 2 means "broken"); rows for the new gaps. In the code: the plain signal for the 10 seconds
+    instead of ending the child processes, and the dead parts go.
+  - The replay (a helper's numbers) stands under "Evidence, Part A".
 - [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
   among it that Claude writes the folder variable in quotes: `git -C "$W"`
 - [ ] A1.4 — Merge, then a few clean days: Mark reviews what passed and what asked
