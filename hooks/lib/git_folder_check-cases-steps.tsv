@@ -213,6 +213,25 @@ ask	A-R4 sed: no word behind the script starts with -	sed -n 5p a.js --in-place
 ask	A-R4 sed: no word behind the script starts with -	sed -n 5p '-i' a.js
 ask	A-R4 sed: no word behind the script starts with -	sed -n 5p -- a.js
 
+ask	A-R4 sed: no $ outside single quotes	sed -n 1p $F
+ask	A-R4 sed: no $ outside single quotes	sed -n 1p "$F"
+ask	A-R4 sed: no $ outside single quotes	sed -n 1p $(cat list)
+ask	A-R4 sed: no $ outside single quotes	sed -n 1p "$(cat list)"
+ask	A-R4 sed: no $ outside single quotes	sed -n 1,5p "$F" a.js
+ask	A-R4 sed: no $ outside single quotes	sed -n 1p a.js $F
+ask	A-R4 sed: no $ outside single quotes	sed -n 1p "$D"/a.js
+ask	A-R4 sed: no $ outside single quotes	sed -n 1p src/$F
+ask	A-R4 sed: no $ outside single quotes	sed -n 1p $?
+ask	A-R4 sed: no $ outside single quotes	F=-i; git -C <feat> log -1; sed -n 1p "$F" a.js
+
+# the script and -n are matched exactly, so these ask already; they hold if that match is ever loosened
+ask	A-R4 sed: no $ in the script or in place of -n	sed -n "$S" a.js
+ask	A-R4 sed: no $ in the script or in place of -n	sed -n "$N"p a.js
+ask	A-R4 sed: no $ in the script or in place of -n	sed "$O" 1p a.js
+
+pass	A-R4 sed: a $ in single quotes, or in another step	sed -n 1p 'a$b.js'
+pass	A-R4 sed: a $ in single quotes, or in another step	echo "$F"; sed -n 1p a.js
+
 pass	A-R4 gh: the listed views	gh pr view 190
 pass	A-R4 gh: the listed views	gh pr list --state all
 pass	A-R4 gh: the listed views	gh pr checks 3

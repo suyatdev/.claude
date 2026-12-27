@@ -1048,7 +1048,7 @@ folders_ok=$(printf '%s\n' "$folders_out" | grep -c '^ok   — ')
 folders_bad=$(printf '%s\n' "$folders_out" | grep -c '^FAIL — ')
 folders_sentinel=$(printf '%s\n' "$folders_out" | grep -E '^git-guard folders: [0-9]+ passed, [0-9]+ failed$' | tail -1)
 pass=$((pass+folders_ok)); fail=$((fail+folders_bad))
-FOLDERS_EXPECTED_ASSERTIONS=488
+FOLDERS_EXPECTED_ASSERTIONS=489
 if [ "$folders_sentinel" != "git-guard folders: ${folders_ok} passed, ${folders_bad} failed" ] \
    || [ "$((folders_ok+folders_bad))" -ne "$FOLDERS_EXPECTED_ASSERTIONS" ]; then
   printf 'FAIL — git-guard-folders.test.py did not report a complete run (counted %s ok / %s FAIL, want %s in all; sentinel: %s)\n' \

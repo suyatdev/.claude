@@ -1110,6 +1110,8 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     Refusing `$` in a `sed` step, as for `gh`, would make 10 more of the 1,883 `git -C` commands ask that pass now, out
     of 4,258 in session logs touched in the last 14 days. Mark, 2026-12-26: yes, refuse it. A-R4 says so now; the code
     does not yet. Test first, in a step of its own.
+    2026-12-26: its rows are written. Ten are red until the code follows; the module's written rows give 2458 passed and
+    34 failed, `git-guard.test.sh` 664 and 222.
 - [ ] A1.2 — The two main-branch fixes (A-R6, A-R7) and the call in `git-guard.sh`, tests first; among them that
   `cd <link>/.. && git commit` is refused, and that every listed gap keeps today's answer
   - 2026-12-26, tests written, red until the code follows: `git-guard.test.sh`, which now also runs the new
