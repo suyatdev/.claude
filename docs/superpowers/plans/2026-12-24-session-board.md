@@ -114,7 +114,7 @@ code.
 ## Files
 
 The spec names eight Python files and a limit of 400 lines each. The reads, the clock and the model do not fit in that, so
-ten files are added; they are marked *(added)*.
+more files are added; they are marked *(added)*.
 
 | File | Task | What it is for |
 |---|---|---|
@@ -134,7 +134,10 @@ ten files are added; they are marked *(added)*.
 | `session-board/desk.py` *(added)* | 4F, 10, 11 | The one lock: the board, its health, saving, the object, who hears of it |
 | `session-board/engine.py` *(added)* | 4F, 7, 10, 11 | Which bell causes which read, in which order |
 | `session-board/engine_kit.py` *(added)* | 4F | The fake machine and clock of the engine's suites; not a suite |
-| `session-board/server.py` | 5 | HTTP, the checks, the streams, start-up |
+| `session-board/wire.py` *(added)* | 5 | The bytes from and to one page, the time limits, and when that page has gone |
+| `session-board/checks.py` *(added)* | 5 | Contract 6's table: is this request his, and what does it ask |
+| `session-board/server.py` | 5 | The routes, the streams, start-up |
+| `session-board/server_kit.py` *(added)* | 5, 6 | The fake engine, a server on a free port and the client of the server's and the page's suites; not a suite |
 | `session-board/index.html` | 6, 10, 11 | The page |
 | `hooks/board-judge.sh` | 7 | Marks a running judge |
 | `session-board/board.sh`, `session-board/launchd/local.session-board.plist.template` | 8, 10 | `setup`, `on`, `off`, `status` |
@@ -142,11 +145,11 @@ ten files are added; they are marked *(added)*.
 | `session-board/rank.py` | 11 | Claude's ranking |
 | `session-board/fixtures/*.json` | 1, 2, 7 | Real answers, scrubbed, that the tests build their fakes from |
 
-Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`, `engine_kit.py` and the four files that
-are tested through the engine's suites: `when.py`, `reads.py`, `bells.py`, `desk.py`. The commit guard does not know that, so a change
-in one of them means: run the three engine suites by hand. Suites without a partner file are `engine_failures.test.py`,
+Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`, `engine_kit.py`, `server_kit.py` and the six files that
+are tested through other suites: `when.py`, `reads.py`, `bells.py`, `desk.py` through the three of the engine, `wire.py` and `checks.py`
+through the two of the server. The commit guard does not know that, so after a change in one of them run those suites by hand. Suites without a partner file are `engine_failures.test.py`,
 `store_failures.test.py`, `watch_failures.test.py`, `collect_run.test.py`, `model_scenarios.test.py`,
-`engine_live.test.py`, `page.test.py`, `page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard
+`engine_live.test.py`, `server_live.test.py`, `page.test.py`, `page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard
 never asks for them, so run them by hand before every commit that touches their code.
 
 Changed: `settings.json`, `hooks/switch-rules.conf`, `hooks/catalog.json`, `hooks/dashboard/catalog.test.py`,
@@ -1007,7 +1010,7 @@ read → "a slow read …".
 
 Spec: Contract 6, Security, "Running it".
 
-**Files:** Create `session-board/server.py`; test `session-board/server.test.py`; extend `testkit.py` with `FakeEngine` (same
+**Files:** Create `session-board/server.py`; tests `session-board/server.test.py` and `session-board/server_live.test.py`; `server_kit.py` with `FakeEngine` (same
 methods as `Engine`, records every call, `publish(obj)`) and `board_object(**changes)`.
 
 **Interfaces — consumes:** `Engine` (part 4F), `model.Refused`, `store.Config`, `store.Stop`, `store.Log`,
@@ -1084,13 +1087,36 @@ differs from Contract 6, stop and report.
 | `scenario: Private text never reaches a browser` | Real engine, fake tools, a marker word in the folder, prompt, command, transcript, card text and pull request title; page, stream, names and log are read |
 | `start: a bad config and a taken port end with 0 and one line in the log, another failure with 1` | `stopped why=config_type field=folders`, `stopped why=port_taken` |
 
+**Settled in Task 5,** each with a test unless it says otherwise:
+
+- `FakeEngine`, `board_object` and the client stand in `server_kit.py`, not in `testkit.py`; Task 6 uses them too. The rows that need the real
+  engine, the streams and the start are in `server_live.test.py`.
+- The page is `server.PAGE`, read once by `make_server`; if it cannot be read, that is a failure to start.
+- One file would have been over 400 lines, so `wire.py` and `checks.py` stand beside `server.py`.
+- Only an error of the page's own socket means that the page has gone. Any other, also one of the operating system, is a line in the log and a 500.
+- A path is what stands before the first `?`, matched exactly. A query is ignored, except `t` of the stream, which must be there once.
+- `localhost` is not one of the two names. The login header must be there exactly once.
+- `application/json` may carry `; charset=utf-8` and nothing else. Any `Transfer-Encoding` is 413.
+- A doubled key, `NaN` and nesting that is too deep are 400. A note may have no line break that `str.splitlines` knows, so also no U+2028.
+- The words in the log: `host login path method token origin type size fields card streams`, and `request` for one that Python cannot parse
+  (no test for that word). `write_failed` is logged by the engine alone; any other error as `error type= file= line=`.
+- Every answer is the error object, also where Python's server would send HTML: 405 for an unknown method, 400 for a request it cannot parse.
+- A request that is cut off, or not whole after `READ_LIMIT` (10 seconds), ends without an answer. A page that takes nothing for `SEND_LIMIT` (10
+  seconds) has gone.
+- "With `select`" above means `select.poll`: `select.select` raises an error for a socket number of 1,024 or more, and the board raises its own
+  limit of open files past that (measured on both Pythons).
+- A stream takes its place, listens, tells the engine and makes the first object before it answers, so a start that fails is a 500 and keeps no place.
+- `main` takes the port before it starts the engine: a second copy reads nothing and leaves one line in the log. `SIGTERM` and `SIGINT` end it with 0.
+- Known, no test: a page that leaves while its 500 is being written; the start of the beat counted anew after each object; a stream that begins in the
+  moment in which the server ends.
+
 **Break on purpose:** remove each check of Contract 6's table in turn → its own test; `value in (True, False)` in place of
 the type check → "1, 0, 1.0 …"; notice a closed stream only at the next beat → "makes room at once".
 
-- [ ] **Tests only.** Red: `ModuleNotFoundError: No module named 'server'`.
-- [ ] **Code only.** Green on both Pythons, and ten times in a row.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] **Main session.** Checked, receipts, card. Commit `feat(session-board): the server and its checks`. Then the task's
+- [x] **Tests only.** Red: `ModuleNotFoundError: No module named 'server'`.
+- [x] **Code only.** Green on both Pythons, and ten times in a row.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): the server and its checks`. Then the task's
   review.
 
 ---
