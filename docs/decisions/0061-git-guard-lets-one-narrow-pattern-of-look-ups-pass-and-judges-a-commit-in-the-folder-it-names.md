@@ -27,8 +27,9 @@ judged the session's own folder. So did `git push origin +HEAD`, a forced push t
 2. **A commit is judged in the folder it names.** For a line that opens with one written-out `cd`, and for
    `git -C <folder> commit`, git-guard runs again in that folder, with its own rules and exemptions. There is no second
    set of rules.
-3. **Forced pushes are refused in every spelling the reader sees:** `--force`, `-f`, and a ref that starts with `+`,
-   with or without `-C`, also beside `--force-with-lease`.
+3. **Forced pushes are refused in three spellings:** `--force`, `-f`, and a ref that starts with `+`, with or without
+   `-C`, also beside `--force-with-lease`. Joined or shortened options (`git push -uf`, `--forc`) are not seen; the card
+   lists them.
 4. **This amends ADR 0051 in one point.** There, quiet off meant that every `-C` line asks. Now some pass with quiet off,
    and some that asked are refused, with quiet on or off. The rest of 0051 stands: quiet turns asks into allows and
    never adds or clears a refusal.
@@ -57,7 +58,8 @@ other (a `fetch` that the server turns down) is listed as a gap, and the look-up
 Why it was recommended: `cat <folder>/.git/config` shows the same token without a question today, and none of the 14
 repositories looked at on this machine holds a login in an address.
 
-**The exception is used up.** If a line that passes is found to change something, the look-ups go and only the refusals stay.
+**The exception is used up.** If a line that passes is found to change something, the look-ups go and only the refusals
+stay. Cases that the card listed on that day do not count, such as `fetch` in a mirror, which moves the mirror's branches.
 
 ## Options not taken
 

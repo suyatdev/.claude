@@ -6,8 +6,10 @@ branch: feature/git-folder-lookups
 
 # git-guard judges the folder a command points at, and secret files cannot be read in any folder
 
-Planned 2026-12-21 at Mark's request. **Part B1 is built and merged (2026-12-25, #136); nothing else here is built.** Mark typed `gate confirmed` for part A1 on 2026-12-26. For
-the other parts no hook, switch or setting changes until Mark types `gate confirmed`. Each part below ships as its own pull request, in the order B1, A1, B2, B3.
+Planned 2026-12-21 at Mark's request. **Part B1 is built and merged (2026-12-25, #136). Part A1 is built
+(2026-12-27) and not merged. Nothing else here is built.** Mark typed `gate confirmed` for part A1 on 2026-12-26. For
+the other parts no hook, switch or setting changes until Mark types `gate confirmed`. Each part below ships as its own
+pull request, in the order B1, A1, B2, B3.
 
 - **Part A (git):** approved by Mark 2026-12-21. This card builds step A1 in the small version he chose on 2026-12-22:
   a very plain line of look-ups and fetches passes in any folder, and everything else keeps today's answer. It also
@@ -237,7 +239,8 @@ mode is consulted. Input: the text of the command on stdin. Output: one of the f
 - **Python runs apart from the folder.** `git-guard.sh` starts every Python call with `-I`, this check too. Without it a
   file such as `types.py` or `json.py` in the folder is loaded instead of Python's own: the guard then let everything
   through, and it ran that file (measured in round 2, on `main` as well). When the first call, which reads the command,
-  fails, the line is refused, as the head of `git-guard.sh` promises.
+  crashes, the line is refused, as the head of `git-guard.sh` promises. Input that is not JSON, or that it cannot decode,
+  counts as empty and passes, as before (measured).
 - **Which text a second run gets:** for A-R6 the line behind the opening `cd`; for A-R7 the one step, without
   `-C <folder>`. So a second run never finds a `cd` to follow.
 
@@ -516,7 +519,8 @@ the check off for up to 8 hours.
 
 Part A:
 
-A line that passes only reads and fetches, so A1 opens no new way to change a branch. **These ways to reach `main`,
+A line that passes only reads and fetches, so A1 opens no new way to change a branch, but for
+`fetch` in a mirror (see "Also open in Part A"). **These ways to reach `main`,
 or to force a push, are open today and stay open.** Each was put to the live guard and to the prototype, with the same
 answer, and tried in bash and zsh on throwaway repositories. "Silent" means that no question comes, today or after A1.
 
@@ -530,8 +534,8 @@ answer, and tried in bash and zsh on throwaway repositories. "Silent" means that
 | **A forced push that only the shell puts together:** `git push origin $'+HEAD'`, `git push $'--force' origin HEAD`, `git push origin {+HEAD,feat/x}`, `git push origin ${X:-+HEAD}` | silent; asks with `-C` |
 | **A shell alias of this machine:** `gcmsg x`, `gc -m x`, `gpf! origin HEAD` | silent |
 | **Another command moves `main`:** `merge`, `cherry-pick`, `revert`, `rebase` or `pull` there; `git push origin HEAD:main` or `--mirror`; `git switch main && git commit`; `update-ref`; `send-pack --force`; a `+` in the setting `remote.origin.push`; an alias such as `git ci`; a write into the git folder (`echo 'ref: refs/heads/main' > "$D/HEAD"`) | silent; asks when a step has `-C` |
-| **A forced push with joined or shortened options:** `git push -fq`, `git push --forc` | silent; asks with `-C` |
-| **`-C` with a variable or a relative path, or twice, or a folder with a new line in its name; `--git-dir`; another option before the command**, as in `git -c a.b=c push --force` | asks; some such options, `--no-pager` among them, get the refusal |
+| **A forced push with joined or shortened options:** `git push -fq`, `git push -uf`, `git push --forc` | silent; asks with `-C` |
+| **`-C` with a variable or a relative path, or twice, or a folder with a new line in its name; `--git-dir`; another option before the command**, as in `git -c a.b=c push --force` | a commit asks; some such options, `--no-pager` among them, get the refusal. A forced push is refused (A-R7), but for `--git-dir` and another option before the command, which ask |
 
 **Proposed as a task of its own: the blind spots of the shared lexer** (`hooks/lib/shell_segments.py`). Every guard
 that reads commands with it has them, `doc-guard` and `merge-guard` among them (measured). A repair there closes the
@@ -541,11 +545,13 @@ Also open in Part A:
 
 - Another session switches the folder to main between the check and the commit.
 - With the text setting `LC_ALL=en_US.US-ASCII`, a command that holds an accented letter is not read at all, so a
-  forced push in it is silent (measured on 2026-12-27; older than this card, no row pins it). `C`, `POSIX`, UTF-8 and
-  ISO8859-1 refuse it, and this machine uses UTF-8. To be repaired with the Python calls of the other hooks.
+  forced push in it is silent (measured on 2026-12-27; no row pins it). Older than this card, but for one case: with
+  `PYTHONUTF8=1` or `PYTHONIOENCODING=utf-8` beside it the guard used to refuse, and `-I` ignores those two. `C`,
+  `POSIX`, UTF-8 and ISO8859-1 refuse it, and this machine uses UTF-8. To be repaired with the Python calls of the other hooks.
 - A repository's own git settings or hooks, and the user's, can run programs during an allowed step, and in a mirror
   `fetch` moves the local branches (measured). A `core.fsmonitor` program of the judged folder also runs while the guard
-  judges a commit there, before any question (measured in round 2).
+  judges a commit there, before any question (measured in round 2). Mark, 2026-12-27: ship, and repair it in the next
+  change.
 - `git-guard` sees only the Bash tool. A command given to another tool, such as `Monitor`, is not seen, as today.
 - `cat`, `grep` and the like may read any file on a line that passes, `<folder>/.git/config` with a stored token among
   them. Without a `-C` step such a line is silent today. The token rules of A-R2 hold for git's own commands only.
@@ -692,6 +698,7 @@ Scenario Outline: a plain line of look-ups and fetches passes (paths shortened)
     | git -C <feat> show HEAD:a.js \| sed -n '1,5p' |
     | git -C <feat> diff --stat HEAD~1..HEAD -- a.js sub/b.js |
     | git -C <feat> diff HEAD~1 HEAD |
+    | git -C <feat> rev-parse '@{u}' |
     | git -C <feat> branch --list 'feat/*' && git -C <feat> fetch 2>/dev/null |
 
 Scenario Outline: Mark's other two waiting commands keep asking
@@ -767,6 +774,12 @@ Scenario: a broken check opens nothing
   And "cd <main> && git commit -m x" asks, and the question says that the check is broken
   And "cd <main> && git push --force" is still refused
 
+Scenario: a file in the project cannot stand in for Python's own
+  Given the session's folder holds a types.py or a json.py
+  When Claude runs "git push --force origin HEAD"
+  Then git-guard refuses it
+  And the file in the folder is not run
+
 Scenario Outline: doubtful lines still ask
   Given <newline> stands for a line break
   When Claude runs <line>
@@ -821,6 +834,12 @@ Scenario Outline: doubtful lines still ask
     | git -C <missing> diff feat docs |
     | git -C <feat> status; gh pr merge 3 |
     | git -C <feat> status; sed -n 1p -e p a.js |
+    | git -C <feat> status; sed -n 1p "$S" a.js |
+    | git -C <feat> status; gh pr view 1 --json title --jq env |
+    | git -C <feat> log -1 --format='%G?' |
+    | git -C <feat> for-each-ref --format='%(push:remotename)' |
+    | git -C <feat> rev-parse '@{push}' |
+    | git -C '~/feat' diff HEAD~1 HEAD |
     | git -C <feat> fetch origin main:main |
     | git -C <feat> ls-remote --upload-pack=/tmp/x origin |
     | git -C <feat> ls-remote |
@@ -1028,7 +1047,8 @@ Scenario: a template file stays readable by commands
 - **Exception to the stop rule for A1 (Mark, 2026-12-27).** Round 2 found two ways to print a token stored in a remote's
   address, and none to change anything. By the rule the look-ups would not ship. Mark chose to repair the first
   (`@{push}`), to list the second (`fetch`) as a gap, and to ship. If a line that passes is later found to change a
-  branch, a project file, a setting or a remote, the look-ups go, without a further exception.
+  branch, a project file, a setting or a remote, the look-ups go, without a further exception. This does not count the
+  cases listed on that day under "What could slip through", Part A, such as `fetch` in a mirror (Mark, 2026-12-27).
 
 ## Toolchain
 
@@ -1192,7 +1212,8 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
   - To do, tests first: `@{push}` asks; `-I` on every Python call of `git-guard.sh`; a reader that fails refuses; the
     10 seconds also hold when the caller blocks the signal; a row for `:` in a remote name; rows for the new gaps.
   - `secret-command-guard`, `merge-guard` and other hooks have the same Python calls without `-I`. Mark: repair them right
-    after this part, in a change of its own.
+    after this part, in a change of its own. On 2026-12-27 he added two repairs in `git-guard` to that change:
+    `core.fsmonitor` off for the second run, and joined force options such as `git push -uf`.
   - 2026-12-27, those tests are written, red until the code follows: module suite 2563 passed and 24 failed,
     `git-guard.test.sh` 949 and 44, all for the new behaviour; `git-guard-quiet.test.sh` 219, none failed. As written, a
     search such as `git grep '@{push}'` asks too, and a line with half a surrogate pair is refused whatever it does.
@@ -1229,10 +1250,10 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
 - Whether `sandbox.filesystem.allowRead` can open `.env.example` again under a `Read` rule for `.env.*`. B3.0 tests
   it.
 - Whether new `Read(//**/*.secret)` rules match as expected, upper case included. The syntax suggests so; B1.2 tests
-  it.
+  it. (Answered: B1.2 is done, see there.)
 - Whether settings rules reach MCP tools. The permissions page speaks only of Claude's built-in file tools. B2 does
   not rely on it.
-- How often the folder search will refuse ordinary work. B1.5's replay counts it.
+- How often the folder search will refuse ordinary work. B1.5's replay counts it. (Answered: B1.5 is done, see there.)
 - Whether the pattern (A-R1) holds for other shells than bash 3.2.57 and zsh 5.9. Only those two were tried, zsh also
   with the options Claude's shell has here.
 - Whether the programs of A-R4 stay readers. In Claude's shell `grep` is a function of Claude Code; on 2.1.356 it
