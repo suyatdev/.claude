@@ -62,6 +62,8 @@ repositories looked at on this machine holds a login in an address.
 stay. Cases that the card listed on that day do not count, such as `fetch` in a mirror, which moves the mirror's branches.
 The judge then found that `fetch --prune` in a mirror also deletes branches. That was not listed; Mark had it ask again
 on 2026-12-27 and kept the look-ups. Where the settings ask for a prune, a plain `fetch` still deletes without a question; the card lists the cases.
+Mark was also told that a plain `fetch` in a mirror can leave a commit made only there on no branch, and shipped it
+(2026-12-28).
 
 ## Options not taken
 
@@ -73,8 +75,8 @@ on 2026-12-27 and kept the look-ups. Where the settings ask for a prune, a plain
 
 ## Consequences
 
-- Of the 135 stops 19 pass on the finished code, and 23 on the prototype when the folder variable stands in quotes. So the
-  rules ask for `git -C "$W"`. Most stops held a commit, a push or a program that is not on the list, and still ask.
+- Of the 135 stops 19 passed on 96439644, an upper limit, because `fetch --prune` still passed then; 23 passed on the
+  prototype when the folder variable stands in quotes. So the rules ask for `git -C "$W"`. Most stops held a commit, a push or a program that is not on the list, and still ask.
 - A plain commit or push takes 0.04 to 0.08 seconds longer, one that is judged in another folder 0.13 to 0.31.
 - With `-C`, `git log -p` and `git show` could print a secret that was committed long ago, and asked first. Now they do
   not ask. `secret-command-guard` refuses only commands that name such a file.

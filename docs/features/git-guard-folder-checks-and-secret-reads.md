@@ -551,10 +551,12 @@ Also open in Part A:
   `PYTHONUTF8=1` or `PYTHONIOENCODING=utf-8` beside it the guard used to refuse, and `-I` ignores those two. `C`,
   `POSIX`, UTF-8 and ISO8859-1 refuse it, and this machine uses UTF-8. To be repaired with the Python calls of the other hooks.
 - A repository's own git settings or hooks, and the user's, can run programs during an allowed step, and in a mirror
-  `fetch` moves the local branches (measured).
+  `fetch` moves the local branches (measured). A commit made only in the mirror, on a branch the server also has, is then
+  held by no branch; a bare repository that fetches onto its own branches does the same (measured by the judge). Mark was
+  told and accepted it on 2026-12-28.
 - A plain `fetch` also deletes when the settings of the folder or the user ask for it: with `fetch.prune` or
   `remote.<name>.prune` in a mirror every branch and tag that exists only there, and with `fetch.prune` and
-  `fetch.pruneTags` together the tags that exist only in an ordinary clone (measured). This machine has none of these
+  `fetch.pruneTags` together (or their `remote.<name>` forms) the tags that exist only in an ordinary clone (measured). This machine has none of these
   settings, globally or in the 9 repositories looked at. Mark, 2026-12-27: `-p` and `--prune` ask, this stays a gap.
 - A `core.fsmonitor` program of the judged folder also runs while the guard judges a commit there, before any question
   (measured in round 2). Before A1 the guard started none there. Mark, 2026-12-27: ship, and repair it in the next change.
