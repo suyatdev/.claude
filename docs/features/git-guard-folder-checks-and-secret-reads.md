@@ -540,6 +540,9 @@ fifth row for all of them, and most of the same row under Part B. The task has n
 Also open in Part A:
 
 - Another session switches the folder to main between the check and the commit.
+- With the text setting `LC_ALL=en_US.US-ASCII`, a command that holds an accented letter is not read at all, so a
+  forced push in it is silent (measured on 2026-12-27; older than this card, no row pins it). `C`, `POSIX`, UTF-8 and
+  ISO8859-1 refuse it, and this machine uses UTF-8. To be repaired with the Python calls of the other hooks.
 - A repository's own git settings or hooks, and the user's, can run programs during an allowed step, and in a mirror
   `fetch` moves the local branches (measured). A `core.fsmonitor` program of the judged folder also runs while the guard
   judges a commit there, before any question (measured in round 2).
@@ -1195,9 +1198,18 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     search such as `git grep '@{push}'` asks too, and a line with half a surrogate pair is refused whatever it does.
   - No row pins the `core.fsmonitor` gap. A payload that is not valid UTF-8 is let through, as today; Claude Code
     is not known to send one.
+  - 2026-12-27, the code for round 2 is in: `-I` on every Python call, a reader that fails refuses, `@{push}` asks, and a
+    blocked signal no longer stops the 10 seconds. Module suite 2587 passed, `git-guard.test.sh` 993,
+    `git-guard-quiet.test.sh` 219, none failed. Full size with real git: 99,190
+    runs of the listed forms and 20,000 made-up lines (4,126 passed, seed 33); none changed anything but what `fetch`
+    brings. Of the other hook suites four fail, and the same four fail on `main` (be7921e): `install-layer2`,
+    `reference-transaction`, `write-test-marker`, and `switch_status`, whose failing cases differ from run to run.
   - The replay (a helper's numbers) stands under "Evidence, Part A".
-- [ ] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
+- [x] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
   among it that Claude writes the folder variable in quotes: `git -C "$W"`
+  - 2026-12-27: ADR 0061, `rules/gates.md`, the catalog and the guide built from it. The replay ran on 96439644 and was
+    not run again; the rules added since only make more lines ask. Of 8,850 `git -C` commands in session logs touched in
+    the last 14 days, 3 hold `@{push}`.
 - [ ] A1.4 — Merge, then a few clean days: Mark reviews what passed and what asked
 - [ ] B2.1 — Check for non-Bash tools, tests first; add to the launcher, catalog and switch rules (`timer`); take the
   list of tools without a path or command field from the installed version

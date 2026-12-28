@@ -85,6 +85,8 @@ def is_look_up(command, words):
     """A-R2 and A-R3: `git <command> <words>` in a listed form. The words come without their quotes."""
     if any(w.startswith(FORMATS) and UNSAFE_FORMAT.search(w) for w in words):
         return False
+    if any("@{push}" in w.lower() for w in words):    # git can print the remote's address, and a token in it
+        return False
     if command == "worktree":
         return words in (["list"], ["list", "--porcelain"])
     if command == "config":
@@ -295,6 +297,7 @@ def refusal(line):
 
 def main():
     signal.signal(signal.SIGALRM, signal.SIG_DFL)  # ends this process; also replaces an inherited "ignore"
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})    # an inherited block would stop the limit
     signal.alarm(WHOLE_CHECK_SECONDS)
     line = sys.stdin.buffer.read().decode("utf-8")
     reason = refusal(line)
