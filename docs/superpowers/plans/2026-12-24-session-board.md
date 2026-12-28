@@ -139,6 +139,7 @@ more files are added; they are marked *(added)*.
 | `session-board/checks.py` *(added)* | 5 | Contract 6's table: is this request his, and what does it ask |
 | `session-board/server.py` | 5 | The routes, the streams, start-up |
 | `session-board/server_kit.py` *(added)* | 5, 6 | The fake engine, a server on a free port and the client of the server's and the page's suites; not a suite |
+| `session-board/page_kit.py` *(added)* | 6 | Chrome, the clock, the gate between page and server and the builders of the page's suites; not a suite |
 | `session-board/index.html` | 6, 10, 11 | The page |
 | `hooks/board-judge.sh` | 7 | Marks a running judge |
 | `session-board/board.sh`, `session-board/launchd/local.session-board.plist.template` | 8, 10 | `setup`, `on`, `off`, `status` |
@@ -146,12 +147,12 @@ more files are added; they are marked *(added)*.
 | `session-board/rank.py` | 11 | Claude's ranking |
 | `session-board/fixtures/*.json` | 1, 2, 7 | Real answers, scrubbed, that the tests build their fakes from |
 
-Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`, `engine_kit.py`, `server_kit.py` and the six files that
+Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`, `engine_kit.py`, `server_kit.py`, `page_kit.py` and the six files that
 are tested through other suites: `when.py`, `reads.py`, `bells.py`, `desk.py` through the three of the engine, `wire.py` and `checks.py`
 through the two of the server. The commit guard does not know that, so after a change in one of them run those suites by hand. Suites without a partner file are `engine_failures.test.py`,
 `engine_retry.test.py`,
 `store_failures.test.py`, `watch_failures.test.py`, `collect_run.test.py`, `model_scenarios.test.py`,
-`engine_live.test.py`, `server_live.test.py`, `page.test.py`, `page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard
+`engine_live.test.py`, `server_live.test.py`, `page.test.py`, `page_connection.test.py`, `page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard
 never asks for them, so run them by hand before every commit that touches their code.
 
 Changed: `settings.json`, `hooks/switch-rules.conf`, `hooks/catalog.json`, `hooks/dashboard/catalog.test.py`,
@@ -1133,8 +1134,9 @@ the type check → "1, 0, 1.0 …"; notice a closed stream only at the next beat
 
 Spec: Contract 9, the words in Contracts 1, 4, 5, 7 and 8, and the "Page" line under Tests. Two parts, one file.
 
-**Files:** Create `session-board/index.html` (under 800 lines); tests `session-board/page.test.py` and
-`session-board/page_moves.test.py`. Both load `hooks/dashboard/page_testkit.py` by its path for `Chrome`, `Tab`,
+**Files:** Create `session-board/index.html` (under 800 lines); tests `session-board/page.test.py`,
+`session-board/page_connection.test.py` (every row that begins with `clock:`, `scenario:`, `connection:` or `start:`) and
+`session-board/page_moves.test.py`, with their kit `session-board/page_kit.py`. They load `hooks/dashboard/page_testkit.py` by its path for `Chrome`, `Tab`,
 `shared_chrome` and `close_shared_chrome`, and run the real `server.py` with `FakeEngine`. Without Chrome each test is
 reported as skipped, by name.
 
@@ -1155,9 +1157,10 @@ enough on one of them, the main session adds the event that was, before part 6A 
 | Banners | `Live updates are not working`; `Judges are not being tracked: their hook is off or not working`; `The session list cannot be read. This one is from 2:09 PM.`*; `Pins, links and the focus note were reset at 2:09 PM`* |
 | Stages | The bold words of S1 to S7. S5: `Merged, steps left`, `Merged, steps unknown`, `Merged, wrapping up`, and the same after `PR closed`. S7: `No card linked`, or `Stage unknown` if `link` is set |
 | Lines | The bold words of L1 to L7, then `, 12 min` or `, at least 12 min`; `Judge started 12 min ago`, from 2 hours on `Judge started 2 h 5 min ago, no end seen` |
-| Durations* | `under 1 min`, `12 min`, `2 h 5 min`, `3 d 4 h` |
+| Durations* | `under 1 min`, `12 min`, `2 h 5 min`, `3 d 4 h`; `1 h` and `1 d` without a rest; cut, never rounded up |
+| Times* | `2:09 PM` in the device's zone; on another day `Dec 26, 2:09 PM` |
 | Tags | `Judge`, `PR draft`, `PR unknown`, `Check link`, `PR merged`, `PR closed` |
-| Bottom | `Ranked by Claude at 2:10 PM, 4 of 24 today, 8,808 tokens` (then `, no more today`), `Not ranked yet`, `Ranking is off`, `Ranking failed at 2:10 PM`, `Ranking at 2:10 PM not used`; `1 change came without a ping today`, `3 changes came …`*; `Pings are off`*; `1 background job without a running process is not shown`*, `2 background jobs … are not shown`* |
+| Bottom | `Ranked by Claude at 2:10 PM, 4 of 24 today, 8,808 tokens` (then `, no more today`), `Not ranked yet`, `Ranking is off`, `Ranking failed at 2:10 PM`, `Ranking at 2:10 PM not used`, and `Ranking failed`*, `Ranking not used`* without a time; `1 change came without a ping today`, `3 changes came …`*; `Pings are off`*; `1 background job without a running process is not shown`*, `2 background jobs … are not shown`* |
 
 **Colors** (contrast calculated: text at least 5 to 1). Ink `#202124`, softer ink `#4a4e53`, Done ink `#5a5e63`, border
 `#75797e` on `#f1f3f4`; dark: `#f1f3f4`, `#d0d4d8`, `#a9adb2`, `#8b9096` on `#17181a`.
@@ -1249,15 +1252,72 @@ that slept and the words before a first list are Claude's picks.
 | `motion: with reduced motion nothing moves` | Every transition and animation lasts 0 seconds |
 | `focus note: Enter saves it once, a board that arrives while he types changes nothing, 200 characters fit` | 1 `POST /api/focus`; typed text and cursor stay; a 201st character is not taken |
 
+More rows, written after the main session had read the page:
+
+| Test | Given → expected |
+|---|---|
+| `cards: an object that comes twice changes nothing, and a card keeps its element` | The same `li` as long as its `id` is there, also in another order |
+| `cards: a stage and a line nobody has seen are said to be unknown, and an object that cannot be read changes nothing` | `Stage unknown`, `State unknown`; no cards, or one `id` twice → the last list stays |
+| `contrast: the words in the empty field have 4.5 to 1 too, light and dark` | The placeholder; the browser's own color has 3.49 in dark |
+| `focus note: leaving the field …`, `… an error answer and a lost one …` | Leaving saves like Enter, Escape saves nothing; `#trouble` says what failed, the next save that works empties it |
+| `focus note: a field that he only entered saves nothing and shows the newest text` | Otherwise the phone would write its old note over a newer one from the Mac |
+| `focus note: the board's own text typed again while another is on its way is sent too` | Two `POST`s |
+| `focus note: a late error to an older text …`, `… what he types while a save is on its way …` | The newest text is his, whatever the older answer says |
+| `focus note: the board's text put back by hand ends the error`, `… hiding the page saves what he typed, once` | No error left standing; one `POST`, and a text whose save failed is still there |
+| `clock: the difference to the server is taken anew from each object` | The device's clock is put on by 10 minutes |
+| `connection: any event is a sign of life …`, `… a stream that lived 9 seconds …`, `… comes back from the browser's own store …` | A beat counts like a board; 9 and 10 seconds; `pageshow` |
+
+**Settled in Task 6A,** each with a test unless it says otherwise:
+
+- The focus note has a text that is not saved yet from the first letter he types until a save of it works, he presses Escape, or he puts the text
+  back that the board has. Only such a text is sent, and only such a text, or one on its way, keeps a board from changing the field.
+- `Connecting` and `#needs` without a word until the sessions have been read once. The banners about the session list and the judges wait for that too.
+- Fading is done with colors, not with `opacity`, so the text keeps its contrast. A name is cut after two lines with `…` (no test).
+- One column at 320 pixels, two from about 340 (the test asks for two at 390).
+- The field's label is for screen readers; what he sees in the empty field is the same words as a placeholder.
+- Known, no test: that sending a note ends its draft (leaving the field ends it too), and `opacity: 1` of the placeholder.
+- With one card that needs him, a second tap on the count goes to it again but is not read out again (no test).
+- A lost reply to a note is said at once if the connection fails at once, else after 3 seconds. Contract 6 asks for 3 seconds in both cases: part 6B
+  builds one way to send for note, pin and link, and it waits.
+
 **Break on purpose:** `innerHTML` for the name → "is text"; the device's clock alone → "from the server's time"; no memory of
 the reload → "not twice"; overwrite the field on every board → "while he types"; say "Disconnected" at the break → "back
 within 3 seconds"; count the 3 seconds from the last try → "does not start the 3 seconds again"; keep the time of the last
 event over a hidden page → "He unlocks his phone"; no limit for a try → "is given up".
 
-- [ ] **Tests only.** Red: the suite says that `index.html` is missing, once per test.
-- [ ] **Code only.** Green on both Pythons, and ten times in a row.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] **Main session.** Checked, receipts, card. Commit `feat(session-board): the page`.
+- [x] **Tests only.** Red: the suite says that `index.html` is missing, once per test.
+- [x] **Code only.** Green on both Pythons, and ten times in a row.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): the page`.
+
+#### Part 6A2: the page in several files
+
+Mark ruled on 2026-12-27: the page's program goes into files of its own, and the server joins them into the one page when it starts. The browser
+still gets one page with one script and one style. Reason: part 6A fills 741 of 800 lines, and part 6B needs far more than the rest.
+
+- `index.html` keeps the head, the style and the markup. Its one script holds `'use strict';`, a line `__PAGE_SCRIPT__` and `start();`.
+- The parts, joined in this order, each under 400 lines and with a heading comment: `page_words.js` (numbers in, text out), `page_draw.js` (the state
+  and the drawing), `page_note.js` (the focus note), `page_live.js` (the connection, and `start`). Part 6B adds `page_moves.js` before the last.
+  They share one scope, as today; nothing in a part runs before `start()` but its constants and the first state.
+- `page_join.py`, new, with `page_join.test.py`: `PARTS` and `read_page(path) -> str`, which puts the parts that lie beside `path` in the place of
+  `__PAGE_SCRIPT__`. A page without that line is returned as it is (the server's own suites use one). A part that is missing raises, so the server
+  does not start; a part with `</script`, `<!--` or a placeholder in it raises too. `server.make_server` calls it: `server.py` has 16 lines left.
+- `page_kit.page_source` reads through `read_page`, so `BOARD_PAGE_UNDER_TEST` points to an `index.html` with its parts beside it, and a break copies
+  the folder's `index.html` and `page_*.js`. `file: one script, one style …` looks at the joined page, and at the lines of each file.
+- Nothing he sees or that the suites measure changes. The joined page is the page of part 6A but for headings, order and `start()`.
+
+| Test (`page_join.test.py`) | Given → expected |
+|---|---|
+| `join: the parts stand in the page in their order, once` | Three parts → one text, nothing left of the placeholder |
+| `join: a page without the place is returned as it is` | Byte for byte |
+| `join: a part that is missing raises, and the server does not start` | Exit 1, one `error` line, no port taken |
+| `join: a part that would end the script, or holds a place of the server, raises` | `</script`, `<!--`, `__CSP_NONCE__`, `__BOARD_TOKEN__` |
+| `join: the real page has one script, and every page_*.js of the folder is in it` | A part that is forgotten in `PARTS` turns it red |
+
+- [ ] **Tests only,** with the change of `page_kit.py` and of `file: …`.
+- [ ] **Code only.** All page and server suites green on both Pythons.
+- [ ] **Breaks.** Another order, a part left out, the check for `</script` taken away.
+- [ ] **Main session.** Checked, receipts, card. Commit `refactor(session-board): the page in several files`.
 
 #### Part 6B: what he can move
 
