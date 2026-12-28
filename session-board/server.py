@@ -35,6 +35,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, Optional, Set
 
+import page_join
 import store
 import watch
 from checks import (BAD_REQUEST, EVENTS, HOST, INTERNAL, TOO_MANY, Refusal, check_fields, check_host, check_login,
@@ -316,9 +317,7 @@ class BoardServer(ThreadingHTTPServer):
 
 def make_server(engine: Engine, config: Config, log: Log, port: int = PORT) -> BoardServer:
     """The page is read first: a page that cannot be read is a failure to start, and no port is taken for it."""
-    with open(PAGE, "rb") as handle:
-        page = handle.read().decode("utf-8")
-    return BoardServer(engine, config, log, port, page)
+    return BoardServer(engine, config, log, port, page_join.read_page(PAGE))
 
 
 # ------------------------------------------------------------------ the program

@@ -1,8 +1,9 @@
 """Kit for the session board's page suites (page.test.py, page_connection.test.py). Not a suite itself.
 
-The page under test is `BOARD_PAGE_UNDER_TEST`, or `index.html` beside this file; a page that is not there turns each test
-red by name and never stops a suite. `hooks/dashboard/page_testkit.py` is loaded by its path (its Chrome, Tab and helpers);
-`hooks/dashboard` itself is never put on sys.path, because it holds a `server.py` of its own.
+The page under test is `BOARD_PAGE_UNDER_TEST` (an `index.html` with its `page_*.js` parts beside it), or `index.html` beside
+this file; a page or a part that is not there turns each test red by name and never stops a suite.
+`hooks/dashboard/page_testkit.py` is loaded by its path (its Chrome, Tab and helpers); `hooks/dashboard` itself is never put on
+sys.path, because it holds a `server.py` of its own.
 
 What a test gets from `open_board(...)`: the real `server.py` with a `FakeEngine`, a relay (`Gate`) on another port between
 page and server, a headless Chrome tab, and a clock that stands still until a test moves it.
@@ -82,13 +83,36 @@ TAG_WORDS = ("Judge", "PR draft", "PR unknown", "Check link", "PR merged", "PR c
 
 # ------------------------------------------------------------------ the page under test
 
-def page_source() -> str:
-    """The page's text; red, saying that it is missing, when it is not there."""
+def _joiner():
+    """The module that puts the parts into the page, loaded here so that a suite without it is red by name, not unloadable."""
     try:
-        with open(PAGE_PATH, "rb") as handle:
-            return handle.read().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as err:
-        raise Fail("index.html is missing or unreadable at {}: {}".format(PAGE_PATH, err))
+        import page_join
+    except ImportError as err:
+        raise Fail("page_join.py is missing or unreadable: {}".format(err))
+    return page_join
+
+
+def page_source() -> str:
+    """The page's text with its parts put in; red, saying what is missing, when it cannot be put together."""
+    joiner = _joiner()
+    try:
+        return joiner.read_page(PAGE_PATH)
+    except Exception as err:  # the type is the joiner's own: OSError, ValueError
+        raise Fail("the page cannot be put together at {}: {}".format(PAGE_PATH, err))
+
+
+def page_files() -> list:
+    """[(name, number of lines)] of the page and of each part of `PARTS`, read from the folder of the page."""
+    joiner = _joiner()
+    folder = os.path.dirname(PAGE_PATH)
+    found = []
+    for name in (os.path.basename(PAGE_PATH),) + tuple(joiner.PARTS):
+        try:
+            with open(os.path.join(folder, name), "rb") as handle:
+                found.append((name, len(handle.read().decode("utf-8").splitlines())))
+        except (OSError, UnicodeDecodeError) as err:
+            raise Fail("{} is missing or unreadable in {}: {}".format(name, folder, err))
+    return found
 
 
 def forbidden_in(src: str) -> list:

@@ -6,7 +6,8 @@ Run: /usr/bin/python3 -I session-board/page.test.py        (and again with Homeb
 Spec: docs/features/session-board.md, Contract 9, the words in Contracts 1, 4, 5, 7 and 8, Contract 6 (the object), and the
 "Page" line under Tests. Plan: docs/superpowers/plans/2026-12-24-session-board.md, Task 6, Part 6A; brief:
 .claude/tmp/sb/6a-tests.md. The kit (clock, gate, recorder) is in page_kit.py; the page under test is
-`BOARD_PAGE_UNDER_TEST`, or `index.html` beside this file, and a missing one turns each test red, by name.
+`BOARD_PAGE_UNDER_TEST` (an `index.html` with its `page_*.js` parts beside it), or `index.html` beside this file, and a missing
+one turns each test red, by name.
 
 A timing suite with no partner file, so it writes no receipt. A wait on the page is a poll with a limit that ends as soon as
 the condition holds; the only fixed waits are the ones that show that nothing happens (marked NEGATIVE). Without Chrome each
@@ -28,7 +29,8 @@ import page_kit as pk  # noqa: E402
 
 kit, expect, test = pk.kit, pk.expect, pk.kit.test
 card, obj_of, at, NOW = pk.card, pk.obj_of, pk.at, pk.NOW
-MAX_LINES = 800
+MAX_LINES = 800  # index.html
+PART_LINES_BELOW = 400  # each page_*.js
 HTML_NAME = "<img src=x onerror=window.__pwned=1>"
 HTML_NOTE = "<img src=y onerror=window.__pwned=2> </script><b id=pwn>x</b>"
 HTML_ERROR = "That <img src=z onerror=window.__pwned=3> failed &amp; </script>."
@@ -121,7 +123,14 @@ def _file():
     expect(re.search(r"<link\b[^>]*\brel=[\"']?(?:shortcut )?icon[^>]*\bhref=[\"']?data:", markup, re.I),
            "the page needs an icon of its own as data:")
     expect(pk.forbidden_in(src) == [], "the script uses what it may not:", pk.forbidden_in(src))
-    expect(src.count("\n") + 1 <= MAX_LINES, "the page is longer than", MAX_LINES, "lines")
+    files = pk.page_files()
+    expect(files[0][1] <= MAX_LINES, files[0][0], "is longer than", MAX_LINES, "lines:", files[0][1])
+    folder = os.path.dirname(pk.PAGE_PATH)
+    for name, count in files[1:]:
+        expect(count < PART_LINES_BELOW, name, "must be under", PART_LINES_BELOW, "lines, not", count)
+        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+            first = handle.readline()
+        expect(first.startswith("// "), name, "must begin with a comment line, not", first[:40])
 
 
 # ------------------------------------------------------------------ the top

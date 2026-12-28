@@ -1315,11 +1315,12 @@ still gets one page with one script and one style. Reason: part 6A fills 741 of 
 | `join: a part that is missing raises, and the server does not start` | Exit 1, one `error` line, no port taken, as for a missing `index.html` (Task 5): a file can be missing for a moment while an update is pulled, and then the next start works |
 | `join: a part that would end the script, or holds a place of the server, raises` | `</script`, `<!--`, `__CSP_NONCE__`, `__BOARD_TOKEN__` |
 | `join: the real page has one script, and every page_*.js of the folder is in it` | A part that is forgotten in `PARTS` turns it red |
+| `join: the server serves the joined page` | The page that `GET /` sends is the joined one, no placeholder left |
 
-- [ ] **Tests only,** with the change of `page_kit.py` and of `file: …`.
-- [ ] **Code only.** All page and server suites green on both Pythons.
-- [ ] **Breaks.** Another order, a part left out, the check for `</script` taken away.
-- [ ] **Main session.** Checked, receipts, card. Commit `refactor(session-board): the page in several files`.
+- [x] **Tests only,** with the change of `page_kit.py` and of `file: …`.
+- [x] **Code only.** All page and server suites green on both Pythons.
+- [x] **Breaks.** Another order, a part left out, the check for `</script` taken away.
+- [x] **Main session.** Checked, receipts, card. Commit `refactor(session-board): the page in several files`.
 
 #### Part 6B: what he can move
 
@@ -1330,6 +1331,7 @@ still gets one page with one script and one style. Reason: part 6A fills 741 of 
 - The handle alone has `touch-action: none` and takes pointer events with `setPointerCapture`. The new place is before the
   first other card for which the pointer is above its lower edge and, in the same row, left of its middle; below the last
   numbered card it is the last number.
+- While he holds a card near the upper or lower edge of the window, the page scrolls by itself (Mark ruled on 2026-12-28).
 - While a finger is down or a menu is open, the newest board waits and is drawn afterwards. The list he sees at that moment,
   without the Done cards, is what `order` sends. The page draws his list at once and keeps it until a board arrives.
 - No reply: wait 3 seconds for a board, then say `That did not reach the board. Try again.` An error answer shows the
