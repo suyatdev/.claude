@@ -173,9 +173,11 @@ letter for letter; where the words here and the pattern differ, the pattern coun
 A plain remote name starts with a letter or digit and holds only letters, digits, `.`, `_` and `-`; a ref name may
 also hold `/`.
 
-**A-R3. Fetch.** `fetch`, alone or with `-q --quiet -v --verbose -p --prune -t --tags --no-tags --all --dry-run`, a
+**A-R3. Fetch.** `fetch`, alone or with `-q --quiet -v --verbose -t --tags --no-tags --all --dry-run`, a
 plain remote name and plain ref names. The remote name may be left out. A ref with `:` or `+`, a URL, `--force`,
-`--upload-pack` and `--depth` ask: they can move a local branch, run a program or hide history.
+`--upload-pack` and `--depth` ask: they can move a local branch, run a program or hide history. `-p` and `--prune` ask
+too: in a mirror they delete every branch that exists only there (measured by the judge and again by the main session;
+Mark, 2026-12-27).
 
 **A-R4. Programs beside a look-up.** `cat cd cut date echo grep head ls pwd readlink stat tail tr wc`, with any words:
 none of them has an option that writes a file or starts a program (manual pages; `grep` in Claude's shell tried).
@@ -535,7 +537,7 @@ answer, and tried in bash and zsh on throwaway repositories. "Silent" means that
 | **A shell alias of this machine:** `gcmsg x`, `gc -m x`, `gpf! origin HEAD` | silent |
 | **Another command moves `main`:** `merge`, `cherry-pick`, `revert`, `rebase` or `pull` there; `git push origin HEAD:main` or `--mirror`; `git switch main && git commit`; `update-ref`; `send-pack --force`; a `+` in the setting `remote.origin.push`; an alias such as `git ci`; a write into the git folder (`echo 'ref: refs/heads/main' > "$D/HEAD"`) | silent; asks when a step has `-C` |
 | **A forced push with joined or shortened options:** `git push -fq`, `git push -uf`, `git push --forc` | silent; asks with `-C` |
-| **`-C` with a variable or a relative path, or twice, or a folder with a new line in its name; `--git-dir`; another option before the command**, as in `git -c a.b=c push --force` | a commit asks; some such options, `--no-pager` among them, get the refusal. A forced push is refused (A-R7), but for `--git-dir` and another option before the command, which ask |
+| **`-C` with a variable or a relative path, or twice, or a folder with a new line in its name; `--git-dir`; another option before the command**, as in `git -c a.b=c push --force` | a commit asks; some such options, `--no-pager` among them, get the refusal. A forced push is refused (A-R7), but for `--git-dir` and options such as `-c` before the command, which ask |
 
 **Proposed as a task of its own: the blind spots of the shared lexer** (`hooks/lib/shell_segments.py`). Every guard
 that reads commands with it has them, `doc-guard` and `merge-guard` among them (measured). A repair there closes the
@@ -549,9 +551,13 @@ Also open in Part A:
   `PYTHONUTF8=1` or `PYTHONIOENCODING=utf-8` beside it the guard used to refuse, and `-I` ignores those two. `C`,
   `POSIX`, UTF-8 and ISO8859-1 refuse it, and this machine uses UTF-8. To be repaired with the Python calls of the other hooks.
 - A repository's own git settings or hooks, and the user's, can run programs during an allowed step, and in a mirror
-  `fetch` moves the local branches (measured). A `core.fsmonitor` program of the judged folder also runs while the guard
-  judges a commit there, before any question (measured in round 2). Mark, 2026-12-27: ship, and repair it in the next
-  change.
+  `fetch` moves the local branches (measured).
+- A plain `fetch` also deletes when the settings of the folder or the user ask for it: with `fetch.prune` or
+  `remote.<name>.prune` in a mirror every branch and tag that exists only there, and with `fetch.prune` and
+  `fetch.pruneTags` together the tags that exist only in an ordinary clone (measured). This machine has none of these
+  settings, globally or in the 9 repositories looked at. Mark, 2026-12-27: `-p` and `--prune` ask, this stays a gap.
+- A `core.fsmonitor` program of the judged folder also runs while the guard judges a commit there, before any question
+  (measured in round 2). Before A1 the guard started none there. Mark, 2026-12-27: ship, and repair it in the next change.
 - `git-guard` sees only the Bash tool. A command given to another tool, such as `Monitor`, is not seen, as today.
 - `cat`, `grep` and the like may read any file on a line that passes, `<folder>/.git/config` with a stored token among
   them. Without a `-C` step such a line is silent today. The token rules of A-R2 hold for git's own commands only.
@@ -841,6 +847,8 @@ Scenario Outline: doubtful lines still ask
     | git -C <feat> rev-parse '@{push}' |
     | git -C '~/feat' diff HEAD~1 HEAD |
     | git -C <feat> fetch origin main:main |
+    | git -C <feat> fetch -p |
+    | git -C <feat> fetch --all --prune |
     | git -C <feat> ls-remote --upload-pack=/tmp/x origin |
     | git -C <feat> ls-remote |
     | git -C <feat> config --get remote.origin.URL |
@@ -1049,6 +1057,8 @@ Scenario: a template file stays readable by commands
   (`@{push}`), to list the second (`fetch`) as a gap, and to ship. If a line that passes is later found to change a
   branch, a project file, a setting or a remote, the look-ups go, without a further exception. This does not count the
   cases listed on that day under "What could slip through", Part A, such as `fetch` in a mirror (Mark, 2026-12-27).
+  The judge then found that `fetch -p` in a mirror deletes branches, which was not listed. Mark had `-p` and `--prune`
+  ask, and kept the look-ups (2026-12-27).
 
 ## Toolchain
 
@@ -1225,6 +1235,12 @@ merged, or Mark has dropped it. The one exception is the lock's contract after B
     runs of the listed forms and 20,000 made-up lines (4,126 passed, seed 33); none changed anything but what `fetch`
     brings. Of the other hook suites four fail, and the same four fail on `main` (be7921e): `install-layer2`,
     `reference-transaction`, `write-test-marker`, and `switch_status`, whose failing cases differ from run to run.
+  - 2026-12-28, tests written for `-p` and `--prune` behind `fetch`, red until the code follows: module suite 2588 passed
+    and 10 failed, `git-guard.test.sh` 993 and 2, all for this rule.
+  - 2026-12-28, the code is in: `-p` and `--prune` ask. Module suite 2598 passed, `git-guard.test.sh` 995,
+    `git-guard-quiet.test.sh` 219, none failed. Full size with real git: 97,972 runs of the listed forms and 20,000 made-up
+    lines (4,134 passed, seed 41); none changed anything but what `fetch` brings. Those runs have no mirror among their
+    repositories, so they cannot see such a deletion: the written rows hold this rule.
   - The replay (a helper's numbers) stands under "Evidence, Part A".
 - [x] A1.3 — Replay; ADR (amends ADR 0051; says why one pattern, and why the rest stays open); guide and rules text,
   among it that Claude writes the folder variable in quotes: `git -C "$W"`

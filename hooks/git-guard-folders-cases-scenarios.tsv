@@ -72,6 +72,8 @@ ask	doubtful	git -C <feat> status; gh pr merge 3
 ask	doubtful	git -C <feat> status; sed -n 1p -e p a.js
 ask	doubtful	git -C <feat> status; sed -n 1p "$S" a.js
 ask	doubtful	git -C <feat> fetch origin main:main
+ask	doubtful	git -C <feat> fetch -p
+ask	doubtful	git -C <feat> fetch --all --prune
 ask	doubtful	git -C <feat> ls-remote --upload-pack=/tmp/x origin
 ask	doubtful	git -C <feat> ls-remote
 ask	doubtful	git -C <feat> config --get remote.origin.URL

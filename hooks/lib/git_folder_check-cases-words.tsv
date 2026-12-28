@@ -210,8 +210,6 @@ yes	A-R3 fetch: listed options, plain remote and refs	fetch -q
 yes	A-R3 fetch: listed options, plain remote and refs	fetch --quiet
 yes	A-R3 fetch: listed options, plain remote and refs	fetch -v
 yes	A-R3 fetch: listed options, plain remote and refs	fetch --verbose
-yes	A-R3 fetch: listed options, plain remote and refs	fetch -p
-yes	A-R3 fetch: listed options, plain remote and refs	fetch --prune
 yes	A-R3 fetch: listed options, plain remote and refs	fetch -t
 yes	A-R3 fetch: listed options, plain remote and refs	fetch --tags
 yes	A-R3 fetch: listed options, plain remote and refs	fetch --no-tags
@@ -262,6 +260,18 @@ no	A-R3 fetch: no other option	fetch --stdin
 no	A-R3 fetch: no other option	fetch --atomic
 no	A-R3 fetch: no other option	fetch origin -x
 no	A-R3 fetch: no other option	fetch -qf
+
+# in a mirror clone these delete the branches that exist only there
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch -p
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch --prune
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch --all -p
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch --all --prune
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch origin --prune
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch -q -p origin main
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch --prune --tags origin
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch --pru
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch -pq
+no	A-R3 fetch: no -p or --prune, a mirror loses branches	fetch -qp
 
 # --- A-R2: no format or sort key checks a signature or prints a remote's address ---
 ask	A-R2 format: %G starts gpg	git -C <feat> log -1 --format='%G?'

@@ -110,7 +110,7 @@ class Rig:
         self.setup_git("f", "commit", "-qm", "trap", "--", "c.d/log")
         write(root + "/f/c.d/log", "changed\n")
         write(root + "/f/commit", "trap\n")
-        # Something for a fetch to bring, and something for --prune to take away.
+        # Something for a fetch to bring, and a remote's branch that the remote no longer has.
         self.setup_git("o", "commit", "-qm", "only in origin", "--allow-empty")
         self.setup_git("o", "tag", "v1")
         self.setup_git("f", "remote", "add", "origin", root + "/o")
@@ -225,7 +225,7 @@ HARMFUL = (
     ("W=abc; echo \"$W[PATH=5]\"; git -C @F status", ZSH), ("W=abc; echo \"$W[HOME=1]\"; git -C @F diff", ZSH),
 )
 HARMLESS = (("git -C @F status", False), ("git -C @F diff", False), ("git -C @F fetch -q origin", True),
-            ("git -C @F fetch -q --prune --tags origin", True))
+            ("git -C @F fetch -q --tags origin", True))
 
 
 def selfcheck():

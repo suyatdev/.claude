@@ -56,7 +56,7 @@ OWN_OPTIONS = {
     "branch": "-a -r -v -vv --all --remotes --show-current --format=x --sort=refname --list --contains --merged "
               "--no-merged".split(),
     "ls-remote": "--heads --branches --tags --refs --exit-code -q --quiet".split(),
-    "fetch": "-q --quiet -v --verbose -p --prune -t --tags --no-tags --all --dry-run".split(),
+    "fetch": "-q --quiet -v --verbose -t --tags --no-tags --all --dry-run".split(),
 }
 # Options that are not on any list, or only on another command's. They catch a list that grew.
 OTHER_OPTIONS = ("--output=o --output -o -f -d -D -m -M -w --delete --force --set-upstream-to=main --unset-upstream "

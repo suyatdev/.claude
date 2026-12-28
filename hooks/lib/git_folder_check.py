@@ -54,7 +54,7 @@ READ_OPTIONS = re.compile(
 GREP_OPTIONS = re.compile(r"--|--cached|-[EFGHILPchilnoqvwe]+|-[ABC][0-9]+")
 NO_OPTIONS = re.compile(r"(?!)")                   # matches nothing
 REMOTE_OPTIONS = re.compile(r"--heads|--branches|--tags|--refs|--exit-code|-q|--quiet")
-FETCH_OPTIONS = re.compile(r"-q|--quiet|-v|--verbose|-p|--prune|-t|--tags|--no-tags|--all|--dry-run")
+FETCH_OPTIONS = re.compile(r"-q|--quiet|-v|--verbose|-t|--tags|--no-tags|--all|--dry-run")    # pruning deletes refs
 OPTIONS = {
     **dict.fromkeys(READS, READ_OPTIONS),
     "grep": GREP_OPTIONS,

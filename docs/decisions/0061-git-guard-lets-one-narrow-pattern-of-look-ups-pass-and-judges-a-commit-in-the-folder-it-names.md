@@ -60,6 +60,8 @@ repositories looked at on this machine holds a login in an address.
 
 **The exception is used up.** If a line that passes is found to change something, the look-ups go and only the refusals
 stay. Cases that the card listed on that day do not count, such as `fetch` in a mirror, which moves the mirror's branches.
+The judge then found that `fetch --prune` in a mirror also deletes branches. That was not listed; Mark had it ask again
+on 2026-12-27 and kept the look-ups. Where the settings ask for a prune, a plain `fetch` still deletes without a question; the card lists the cases.
 
 ## Options not taken
 

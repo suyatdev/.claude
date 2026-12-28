@@ -150,7 +150,7 @@ pass	A-R2 diff: the gaps the card accepts	git -C <feat> status; cd <plain>; git 
 pass	A-R3 fetch	git -C <feat> fetch
 pass	A-R3 fetch	git -C <feat> fetch -q origin
 pass	A-R3 fetch	git -C <feat> fetch origin main feat/x
-pass	A-R3 fetch	git -C <feat> fetch --prune --tags origin
+pass	A-R3 fetch	git -C <feat> fetch --tags origin
 pass	A-R3 fetch	git fetch origin
 
 ask	A-R3 fetch	git -C <feat> fetch origin main:main
@@ -161,6 +161,9 @@ ask	A-R3 fetch	git -C <feat> fetch --depth=1
 ask	A-R3 fetch	git -C <feat> fetch --upload-pack=x origin
 ask	A-R3 fetch	git -C <feat> fetch <main>
 ask	A-R3 fetch	git -C <feat> fetch origin main:sneak
+ask	A-R3 fetch	git -C <feat> fetch --prune --tags origin
+ask	A-R3 fetch	git -C <feat> fetch -p
+ask	A-R3 fetch	git -C <feat> fetch "--prune" origin
 
 pass	A-R4 programs, with any words	cat a.js
 pass	A-R4 programs, with any words	cd <feat>
