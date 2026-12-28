@@ -12,11 +12,11 @@ turn the answers into one object; a stream pushes that object to every open page
 last, each on its own, after the board works without them.
 
 **Tech Stack:** `/usr/bin/python3` 3.9.6, standard library only (every suite also passes on Python 3.14.6); bash 3.2.57;
-`/usr/bin/jq` 1.7.1-apple; `gh` 2.96.0; launchd; Tailscale serve; one `index.html` without a build step; headless Chrome for
+`/usr/bin/jq` 1.7.1-apple; `gh` 2.96.0; launchd; Tailscale serve; one page, joined from a few files when the server starts, without a build step; headless Chrome for
 the page tests.
 
-**Spec:** `docs/features/session-board.md` (blob `19eb1ba8`; Contract 9 "Connection" is new since 2026-12-27, for
-Mark's ruling on the 3 seconds) with
+**Spec:** `docs/features/session-board.md` (blob `41dc13f3`; new since 2026-12-27, for
+two rulings of Mark: Contract 9 "Connection", the 3 seconds, and the page's script in files of its own) with
 `docs/decisions/0059-the-session-board-wakes-only-on-change-and-github-rings-an-empty-bell.md` (blob `11788ac4`). Both are
 final. "Contract 1" to "Contract 9" below are the spec's sections. Where this plan and the spec differ, the spec wins and the
 plan is the bug.
@@ -114,7 +114,7 @@ code.
 
 ## Files
 
-The spec names eight Python files and a limit of 400 lines each. The reads, the clock and the model do not fit in that, so
+The spec names nine Python files and a limit of 400 lines each. The reads, the clock and the model do not fit in that, so
 more files are added; they are marked *(added)*.
 
 | File | Task | What it is for |
@@ -140,7 +140,9 @@ more files are added; they are marked *(added)*.
 | `session-board/server.py` | 5 | The routes, the streams, start-up |
 | `session-board/server_kit.py` *(added)* | 5, 6 | The fake engine, a server on a free port and the client of the server's and the page's suites; not a suite |
 | `session-board/page_kit.py` *(added)* | 6 | Chrome, the clock, the gate between page and server and the builders of the page's suites; not a suite |
-| `session-board/index.html` | 6, 10, 11 | The page |
+| `session-board/index.html` | 6, 10, 11 | The page: head, style, markup |
+| `session-board/page_words.js`, `page_draw.js`, `page_note.js`, `page_live.js`, `page_moves.js` | 6, 10, 11 | The page's script, in parts |
+| `session-board/page_join.py` | 6 | Puts the parts into the page |
 | `hooks/board-judge.sh` | 7 | Marks a running judge |
 | `session-board/board.sh`, `session-board/launchd/local.session-board.plist.template` | 8, 10 | `setup`, `on`, `off`, `status` |
 | `session-board/ping.py` | 10 | GitHub's bell |
@@ -1132,9 +1134,9 @@ the type check → "1, 0, 1.0 …"; notice a closed stream only at the next beat
 
 ### Task 6: The page
 
-Spec: Contract 9, the words in Contracts 1, 4, 5, 7 and 8, and the "Page" line under Tests. Two parts, one file.
+Spec: Contract 9, the words in Contracts 1, 4, 5, 7 and 8, and the "Page" line under Tests. Part 6A, the split 6A2, part 6B.
 
-**Files:** Create `session-board/index.html` (under 800 lines); tests `session-board/page.test.py`,
+**Files:** Create `session-board/index.html` (under 800 lines) and, in part 6A2, `page_join.py` and the `page_*.js` (each under 400 lines); tests `session-board/page_join.test.py`, `session-board/page.test.py`,
 `session-board/page_connection.test.py` (every row that begins with `clock:`, `scenario:`, `connection:` or `start:`) and
 `session-board/page_moves.test.py`, with their kit `session-board/page_kit.py`. They load `hooks/dashboard/page_testkit.py` by its path for `Chrome`, `Tab`,
 `shared_chrome` and `close_shared_chrome`, and run the real `server.py` with `FakeEngine`. Without Chrome each test is
@@ -1310,7 +1312,7 @@ still gets one page with one script and one style. Reason: part 6A fills 741 of 
 |---|---|
 | `join: the parts stand in the page in their order, once` | Three parts → one text, nothing left of the placeholder |
 | `join: a page without the place is returned as it is` | Byte for byte |
-| `join: a part that is missing raises, and the server does not start` | Exit 1, one `error` line, no port taken |
+| `join: a part that is missing raises, and the server does not start` | Exit 1, one `error` line, no port taken, as for a missing `index.html` (Task 5): a file can be missing for a moment while an update is pulled, and then the next start works |
 | `join: a part that would end the script, or holds a place of the server, raises` | `</script`, `<!--`, `__CSP_NONCE__`, `__BOARD_TOKEN__` |
 | `join: the real page has one script, and every page_*.js of the folder is in it` | A part that is forgotten in `PARTS` turns it red |
 
@@ -1320,6 +1322,8 @@ still gets one page with one script and one style. Reason: part 6A fills 741 of 
 - [ ] **Main session.** Checked, receipts, card. Commit `refactor(session-board): the page in several files`.
 
 #### Part 6B: what he can move
+
+**Files:** Create `page_moves.js`, joined before `page_live.js`, under 400 lines like every part; the style goes into `index.html`, under 800.
 
 **What the tests do not say**
 
@@ -1488,10 +1492,10 @@ with a test.
   folder), Tailscale `Running` with a name and a login. The name loses its final dot. The topic is 32 random letters and
   digits without a newline, made only if there is none.
 - `on`: needs a config; refuses if port 80 already leads somewhere else; job, then `tailscale serve --bg --http=80 8424`,
-  then waits up to 10 seconds for an answer on `127.0.0.1:8424`, else prints the reason of the last `stopped` line; prints
-  the address. A second `on` changes nothing.
+  then waits up to 10 seconds for an answer on `127.0.0.1:8424`, else prints the reason of the last `stopped` or `error` line,
+  whichever is newer; prints the address. A second `on` changes nothing.
 - `off`: stops the job and removes its file, takes the address down, removes the judges folder. Config, state and topic stay.
-- `status`: runs or not, and from which folder; served or not; the five marks with the age of that line; the last ping;
+- `status`: runs or not, and from which folder; if not, the reason, as `on` prints it; served or not; the five marks with the age of that line; the last ping;
   today's calls and tokens from `state.json`, 0 if its `day` is not today; the judge hook's sentence. Never the topic, the
   focus note or a name.
 
@@ -1504,7 +1508,7 @@ with a test.
 | `setup: a second run writes the config again, keeps the topic and a "ranking": false` | With another `--repo`: `repo` changes, the topic's bytes do not |
 | `on: loads the job, serves port 80, waits for the answer, prints the address; twice is once` | The fake `launchctl` holds one job, the fake `tailscale` one `--http=80`; the last line has `http://desk.example.ts.net/` |
 | `on: without a config, with port 80 in use, with a job or a serve that fails` | 1, 1, 2, 2, each named |
-| `on: a server that stops at once shows the reason from the log` | Exit 2, with `config_type` and `repo` from `stopped why=config_type field=repo` |
+| `on: a server that stops at once shows the reason from the log` | Exit 2, with `config_type` and `repo` from `stopped why=config_type field=repo`; with an older `stopped` line and a newer `error` line, the type and file of the `error` line; `status` says the same |
 | `on: started from another folder, the job runs the server.py beside it` | `ProgramArguments` holds that folder's `server.py` |
 | `off: job, address and judges folder are gone, config, state and topic are not; twice is no error` | The three files byte for byte as before; exit 0 both times |
 | `status: each mark on and off, not running, not served, no ping yet, yesterday's calls` | `sessions`, `bell`, `github`, `ping`, `judges`; 0 calls if `day` is yesterday |
@@ -1574,7 +1578,7 @@ Spec: Contract 7, the ping rows of Contract 4, the "Ping" line under Tests.
   stays `implementation`.
 
 **Files:** Create `session-board/ping.py`, `session-board/ping.test.py` (time). Modify `engine.py`, `github.py`, `server.py`,
-`index.html` and their suites, `board.sh` (`status` shows the last ping), `README.md`.
+the page (`index.html`, `page_*.js`) and their suites, `board.sh` (`status` shows the last ping), `README.md`.
 
 **Interfaces — produces:**
 
@@ -1657,7 +1661,7 @@ Spec: Contract 8, with Task 2's numbers; the ranking parts of Contracts 3, 5, 6 
   `branch: feat/session-board-ranking` in the card.
 
 **Files:** Create `session-board/rank.py`, `session-board/rank.test.py`, `session-board/rank_engine.test.py`. Modify
-`engine.py`, `model.py`, `index.html` and their suites, `README.md`.
+`engine.py`, `model.py`, the page (`index.html`, `page_*.js`) and their suites, `README.md`.
 
 **Interfaces — consumes:** `order.active`; `state["ranking"]`; `collect.run`; Task 2's `ranking-result.json`. **Produces:**
 

@@ -155,7 +155,8 @@ flowchart LR
 A new top-level folder, `session-board/`. No packages, no build step, Python files under 400 lines.
 
 - `server.py` (HTTP, checks, streams), `collect.py` (reads), `watch.py` (the bell), `ping.py` (GitHub's bell),
-  `stage.py` and `order.py` (pure rules), `rank.py`, `store.py` (state files), `index.html`.
+  `stage.py` and `order.py` (pure rules), `rank.py`, `store.py` (state files).
+- `index.html` (the page), `page_*.js` (the page's script, in several files) and `page_join.py` (puts them into the page).
 - `board.sh setup|on|off|status`, and a launchd template, `local.session-board`, with `__HOME__` in place of a path, as
   `memsearch/launchd/` has.
 - `hooks/board-judge.sh`, registered through `run-hook.sh` with the rule `keep`.
@@ -887,7 +888,8 @@ Scenario: Nobody is looking
 
 ### Contract 9 — the page
 
-One `index.html`, made for a phone and working on the Mac, light and dark. Names go in as text, never as HTML.
+One page, `index.html`; its script lies in files of its own beside it, and the server joins them into that one page when it
+starts. It is made for a phone and works on the Mac, light and dark. Names go in as text, never as HTML.
 
 - **Top,** always on screen: "3 need you"; the merge count (Contract 1), "2 to merge, 1 without a card, GitHub last read at
   2:06 PM", without the middle part when it would say 0; "Connected, sessions last read at 2:09 PM"; and the focus note, one
