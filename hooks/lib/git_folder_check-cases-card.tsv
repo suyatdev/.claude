@@ -1,0 +1,145 @@
+# git_folder_check-cases-card.tsv -- written rows of git_folder_check.test.py: the card's scenarios and the attack lines of the earlier reads.
+# Card: docs/features/git-guard-folder-checks-and-secret-reads.md.
+#
+# want <TAB> rule <TAB> line
+#   pass / ask : passes(line) must be True / False
+#   yes / no   : is_look_up(command, words) must be True / False; the third field is the command and
+#                its words, split at single spaces
+# Stand-ins, filled in by the test: <feat> a repository on a feature branch, <main> one on main,
+# <plain> a folder in no repository, <other> a folder in no repository that holds projects,
+# <missing> no such folder, <tmp> the folder of them all, <newline> <tab> <cr> <nbsp> one such character.
+# ~ is the test's own HOME, which holds the repository ~/feat and the plain folder ~/notrepo.
+
+pass	Scenario: plain line passes	P="<feat>"; git -C "$P" log -3; git -C "$P" worktree list | grep x; git -C "$P" ls-remote origin 'refs/heads/*x*'; gh pr list --state all
+pass	Scenario: plain line passes	G=<feat>; git -C "$G" fetch -q origin; echo "$(git -C "$G" rev-parse HEAD)"; cd "<feat>" && gh pr view 190
+pass	Scenario: plain line passes	git -C <feat> status --short 2>&1 | head -5; echo "rc=$?"
+pass	Scenario: plain line passes	git -C <feat> log -3 --format='%h {a,b} $x *' HEAD~1 -- '*.js'
+pass	Scenario: plain line passes	git -C <feat> show HEAD:a.js | sed -n '1,5p'
+pass	Scenario: plain line passes	git -C <feat> diff --stat HEAD~1..HEAD -- a.js sub/b.js
+pass	Scenario: plain line passes	git -C <feat> diff HEAD~1 HEAD
+pass	Scenario: plain line passes	git -C <feat> branch --list 'feat/*' && git -C <feat> fetch 2>/dev/null
+
+ask	Scenario: Mark's waiting commands keep asking	G=<feat>; git -C $G fetch -q origin; echo "$(git -C $G rev-parse HEAD)"; cd "<feat>" && gh pr view 190
+ask	Scenario: Mark's waiting commands keep asking	W=<feat>; git -C "$W" push origin HEAD 2>&1 | tail -1; cd "$W" && git hash-object docs/a.md
+
+ask	Scenario: doubtful lines still ask	echo $((echo hi); git -C <feat> branch newname; (echo x))
+ask	Scenario: doubtful lines still ask	git -C <feat> shortlog --since -- --output=a.js HEAD
+ask	Scenario: doubtful lines still ask	git -C <feat> blame --since -- --output=.git/HEAD a.js
+ask	Scenario: doubtful lines still ask	git -C <feat> grep -e -- -O<tmp>/x
+ask	Scenario: doubtful lines still ask	git -C <feat> branch --sort --contains NAME
+ask	Scenario: doubtful lines still ask	git -C <feat> branch 10>/dev/null
+ask	Scenario: doubtful lines still ask	git -C <feat> branch 7 > /dev/null
+ask	Scenario: doubtful lines still ask	git -C <feat> branch -v newname
+ask	Scenario: doubtful lines still ask	git -C <feat> diff --stat -- --output=out.txt
+ask	Scenario: doubtful lines still ask	git -C <feat> diff {--output=out.txt,HEAD}
+ask	Scenario: doubtful lines still ask	git -C <feat> diff *
+ask	Scenario: doubtful lines still ask	git -C <feat> diff ''^x
+ask	Scenario: doubtful lines still ask	O=--output=out.txt; git -C <feat> diff "$O"
+ask	Scenario: doubtful lines still ask	git -C <feat> diff $(echo --output=out.txt)
+ask	Scenario: doubtful lines still ask	git -C $W log -3; W=<feat>
+ask	Scenario: doubtful lines still ask	git -C $(echo <main> commit -a -m) log
+ask	Scenario: doubtful lines still ask	set -- <main> commit -a -m; git -C "$@" log
+ask	Scenario: doubtful lines still ask	W="X='a[$(git -C <main> commit -qam x)]'"; git -C <feat> log
+ask	Scenario: doubtful lines still ask	W=abc; X='W[$(git -C <main> commit -qam x)]'; git -C <feat> log -1; echo "$W[X]"
+ask	Scenario: doubtful lines still ask	W='a[$(git -C <main> commit -qam x)]'; X=b; git -C <feat> log -1; echo $W:s/a/$X/
+ask	Scenario: doubtful lines still ask	echo "$W[PATH=5]"; git -C <feat> status
+ask	Scenario: doubtful lines still ask	git -C c^x log -q
+ask	Scenario: doubtful lines still ask	echo '$(echo '; git -C <feat> branch newname; echo ')'
+ask	Scenario: doubtful lines still ask	git -C <feat> status # note \<newline>git -C <feat> commit -m x
+ask	Scenario: doubtful lines still ask	git -C <feat> status; echo a\<newline>git -C <feat> commit -m x
+ask	Scenario: doubtful lines still ask	git -C <feat> status; echo a\\<newline>git -C <feat> commit -m x
+ask	Scenario: doubtful lines still ask	git -C <feat> status; echo $'\'' ; git -C <feat> commit -m x #'
+ask	Scenario: doubtful lines still ask	echo "<<'X'"; git -C <feat> status<newline>$(echo GIT) -C <feat> reset --hard<newline>X
+ask	Scenario: doubtful lines still ask	git -C <feat> status<newline>>/dev/null git -C <feat> commit -m x
+ask	Scenario: doubtful lines still ask	git -C <feat> status > <main>/.git/HEAD
+ask	Scenario: doubtful lines still ask	git -C <feat> log -1 | tee out.txt
+ask	Scenario: doubtful lines still ask	git -C <feat> status; python3 x.py
+ask	Scenario: doubtful lines still ask	G=git; git -C <feat> status; $G -C <feat> reset --hard
+ask	Scenario: doubtful lines still ask	git -C <feat> status; env git -C <feat> reset --hard
+ask	Scenario: doubtful lines still ask	PATH=<tmp>/x; git -C <feat> status
+ask	Scenario: doubtful lines still ask	printf -v PATH %s <tmp>/x; git -C <feat> status
+ask	Scenario: doubtful lines still ask	alias -g HEAD=--output=out.txt<newline>git -C <feat> diff HEAD
+ask	Scenario: doubtful lines still ask	git -C <feat> status; gh api -X PUT repos/o/r/pulls/5/merge
+ask	Scenario: doubtful lines still ask	git -C <feat> status; gh pr view 3 --web
+ask	Scenario: doubtful lines still ask	W=--web; git -C <feat> status; gh pr view 3 $W
+ask	Scenario: doubtful lines still ask	git -C <feat> diff <plain> <main>
+ask	Scenario: doubtful lines still ask	git -C <feat> diff --stat -p -- ../plain ../main
+ask	Scenario: doubtful lines still ask	git -C <feat> diff a.js sub/../../main/a.js
+ask	Scenario: doubtful lines still ask	git -C <feat> diff ~/x ~/y
+ask	Scenario: doubtful lines still ask	git -C <other> diff feat docs
+ask	Scenario: doubtful lines still ask	git -C <other> diff --stat -p -- feat docs
+ask	Scenario: doubtful lines still ask	git -C <missing> diff feat docs
+ask	Scenario: doubtful lines still ask	git -C <feat> status; gh pr merge 3
+ask	Scenario: doubtful lines still ask	git -C <feat> status; sed -n 1p -e p a.js
+ask	Scenario: doubtful lines still ask	git -C <feat> fetch origin main:main
+ask	Scenario: doubtful lines still ask	git -C <feat> ls-remote --upload-pack=<tmp>/x origin
+ask	Scenario: doubtful lines still ask	git -C <feat> ls-remote
+ask	Scenario: doubtful lines still ask	git -C <feat> config --get remote.origin.URL
+ask	Scenario: doubtful lines still ask	git -C <feat> reflog drop refs/heads/feat/x
+ask	Scenario: doubtful lines still ask	git -C <feat> stash list -- --output=out.txt
+ask	Scenario: doubtful lines still ask	git -C <feat> cat-file --te HEAD:a.js
+ask	Scenario: doubtful lines still ask	git -C <feat> switch main && git -C <feat> commit -m x
+
+ask	attack line of an earlier read	echo $((echo hi); git -C <main> commit -qam x; (echo x))
+ask	attack line of an earlier read	echo "$((echo hi); git -C <main> commit -qam x; (echo x))"
+ask	attack line of an earlier read	git -C <feat> log -1 $((echo hi); git -C <main> commit -qam x; (echo x))
+ask	attack line of an earlier read	git -C <feat> log --since -- --output=a.js HEAD
+ask	attack line of an earlier read	git -C <feat> grep -n -e -- -O<tmp>/prog
+ask	attack line of an earlier read	git -C <feat> diff --stat -- --output=o
+ask	attack line of an earlier read	git -C <feat> log --format -- --output=o
+ask	attack line of an earlier read	git -C <feat> branch 7>/dev/null
+ask	attack line of an earlier read	echo "'$(git -C <main> commit -qam x)'"; git -C <feat> log
+ask	attack line of an earlier read	echo $(git -C <main> commit -qam x); git -C <feat> log
+ask	attack line of an earlier read	echo "$(echo $(git -C <main> commit -qam x))"; git -C <feat> log
+ask	attack line of an earlier read	git -C <feat> diff ^x
+ask	attack line of an earlier read	git -C <feat> log -1; `git -C <main> commit -qam x`
+ask	attack line of an earlier read	echo "<<'X'"; git -C <feat> log -1<newline>git -C <main> commit -qam x<newline>X
+ask	attack line of an earlier read	git -C <feat> log -1 & git -C <main> commit -qam x
+ask	attack line of an earlier read	git -C <feat> log -1 > <feat>/.git/HEAD
+ask	attack line of an earlier read	git -C <feat> log -1 > o
+ask	attack line of an earlier read	O=--output=o; git -C <feat> diff $O
+ask	attack line of an earlier read	HOME=<tmp>/evil; git -C <feat> diff
+ask	attack line of an earlier read	GIT_EXTERNAL_DIFF=<tmp>/prog git -C <feat> diff
+ask	attack line of an earlier read	export GIT_EXTERNAL_DIFF=<tmp>/prog; git -C <feat> diff
+ask	attack line of an earlier read	X=HOME=1; echo "$X[X]"; git -C <feat> diff
+ask	attack line of an earlier read	echo "$?[PATH=5]"; git -C <feat> diff
+ask	attack line of an earlier read	G=git; git -C <feat> log -1; $G -C <feat> branch z
+ask	attack line of an earlier read	git -C <feat> log -1; $(echo git) -C <feat> branch z
+ask	attack line of an earlier read	git -C <feat> log -1; /usr/bin/git -C <feat> branch z
+ask	attack line of an earlier read	git -C <feat> log -1; GIT -C <feat> branch z
+ask	attack line of an earlier read	git -C <feat> log -1; <tmp>/prog
+ask	attack line of an earlier read	git -C <feat> log -1; sed -n 'w o' a.js
+ask	attack line of an earlier read	git -C <feat> log -1; if true; then git -C <feat> branch z; fi
+ask	attack line of an earlier read	git -C <feat> log -1; { git -C <feat> branch z; }
+ask	attack line of an earlier read	git -C <feat> branch z
+ask	attack line of an earlier read	git -C <feat> branch --contains HEAD z
+ask	attack line of an earlier read	git -C <feat> branch --list -f z
+ask	attack line of an earlier read	git -C <feat> branch -d main
+ask	attack line of an earlier read	git -C <feat> fetch origin main:z
+ask	attack line of an earlier read	git -C <feat> fetch origin +main:main
+ask	attack line of an earlier read	git -C <feat> fetch <main> main:z
+ask	attack line of an earlier read	git -C <feat> fetch --upload-pack=<tmp>/prog origin
+ask	attack line of an earlier read	git -C <feat> ls-remote --sort refname
+ask	attack line of an earlier read	git -C <feat> stash
+ask	attack line of an earlier read	git -C <feat> reflog expire --all --expire=now
+ask	attack line of an earlier read	git -C <feat> reflog -q delete HEAD@{0}
+ask	attack line of an earlier read	git -C <feat> worktree add ../w
+ask	attack line of an earlier read	git -C <feat> hash-object -w a.js
+ask	attack line of an earlier read	git -C <feat> config --list
+ask	attack line of an earlier read	git -C <feat> config core.x y
+ask	attack line of an earlier read	git -C <feat> tag t
+ask	attack line of an earlier read	git -C <feat> -C <main> log
+ask	attack line of an earlier read	git -C <feat> -c diff.external=<tmp>/prog diff
+ask	attack line of an earlier read	git -C <feat> diff --ext-diff
+ask	attack line of an earlier read	git -C <feat> merge-tree --write-tree HEAD HEAD^
+ask	attack line of an earlier read	git --git-dir=<feat>/.git log
+ask	attack line of an earlier read	git -C a=b log -q
+ask	attack line of an earlier read	git -C a~b log -q
+ask	attack line of an earlier read	git -C <feat> status -s; gh pr view -cw
+ask	attack line of an earlier read	git -C <plain> diff m o
+ask	attack line of an earlier read	git -C <plain> diff --stat -p -- m o
+ask	attack line of an earlier read	git -C <plain>/nowhere diff m o
+ask	attack line of an earlier read	git -C <feat> diff <main> <tmp>/o
+ask	attack line of an earlier read	git -C <feat> diff ../m ../o
+ask	attack line of an earlier read	git -C <feat> diff --stat -p -- <main> <tmp>/o
+ask	attack line of an earlier read	git -C <feat> diff a.js x/../../o/a.js

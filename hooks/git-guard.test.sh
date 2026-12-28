@@ -790,10 +790,17 @@ run_case_in "$FEATURE_EXAMPLE_DIR" "SCOPE_UNKNOWN on branch 'feature/example' ->
   'git -C . commit -m x -- app.js'
 
 on_branch main
-run_case "force-push protection survives a global option -> asks, not the bare-force block" \
-  0 'git -C . push --force'
-assert_stdout "$REPO" "  ...reason names -C, not the force-push message" \
-  'git -C . push --force' '-C'
+# A forced push is refused on every branch, behind a global option too: the folder check does that
+# (docs/features/git-guard-folder-checks-and-secret-reads.md, A-R7).
+run_case "force-push protection survives a global option -> refused" \
+  2 'git -C . push --force'
+assert_stderr "$REPO" "  ...reason is the forced-push refusal, not the -C question" \
+  'git -C . push --force' 'force'
+# Guard 2 itself still steps aside behind a global option: a push the check does not refuse gets the question.
+run_case "lease push on main behind a global option -> asks, not Guard 2's block" \
+  0 'git -C . push --force-with-lease'
+assert_stdout "$REPO" "  ...reason names -C, not the lease refusal" \
+  'git -C . push --force-with-lease' '-C'
 
 run_case "unenumerated abbreviation --work-tre=/tmp -> asks" 0 'git --work-tre=/tmp commit -m x -- app.js'
 assert_stdout "$REPO" "  ...names --work-tre, without its value" \
@@ -1002,6 +1009,33 @@ else
 fi
 
 # =============================================================================
+# The reader of the payload (card: git-guard-folder-checks-and-secret-reads.md, "Contract, Part A"). A
+# reader that FAILS refuses the line; that row is in git-guard-folders.test.py. A payload without a command
+# is no failure and stays allowed. On main with source staged, so a command that was read would be judged.
+# =============================================================================
+on_branch main
+stage src/app.sh
+
+run_payload() { # $1 desc, $2 want-exit, $3 payload, as it is
+  local got out
+  out="$(cd "$REPO" && printf '%s' "$3" | bash "$HOOK" 2>&1)"
+  got=$?
+  if [ "$got" -eq "$2" ] && { [ "$2" -ne 0 ] || [ -z "$out" ]; }; then
+    printf 'ok   — %s (exit %s)\n' "$1" "$got"; pass=$((pass+1))
+  else
+    printf 'FAIL — %s (want %s, got %s: %s)\n' "$1" "$2" "$got" "$out"; fail=$((fail+1))
+  fi
+}
+
+run_payload "no command: an empty payload -> allow"                0 ''
+run_payload "no command: not JSON -> allow"                        0 'not json: git commit -m msg'
+run_payload "no command: another tool's fields -> allow"           0 '{"tool_name":"Edit","tool_input":{"file_path":"a"}}'
+run_payload "no command: no tool_input -> allow"                   0 '{"hook_event_name":"PreToolUse"}'
+run_payload "no command: tool_input is no object -> allow"         0 '{"tool_input":"git commit -m msg"}'
+run_payload "no command: the command is no text -> allow"          0 '{"tool_input":{"command":5}}'
+run_payload "control: the same way in, with a command -> block"    2 '{"tool_input":{"command":"git commit -m msg"}}'
+
+# =============================================================================
 # The quiet-decision suite, hook level (docs/features/git-guard-quiet.md; split out because this
 # file is past the 800-line cap). Per ADR 0044 this file stays the runner at the paired name: the
 # test-marker gate pairs git-guard.sh with THIS file only, so the split suite is invoked by
@@ -1018,7 +1052,7 @@ quiet_sentinel=$(printf '%s\n' "$quiet_out" | grep -E '^git-guard-quiet: [0-9]+ 
 pass=$((pass+quiet_ok)); fail=$((fail+quiet_bad))
 # Pinned total: the bump when an assertion is added is the moment a human confirms it was intended,
 # and it is what catches a child that skipped a block yet still reached its summary line.
-QUIET_EXPECTED_ASSERTIONS=209
+QUIET_EXPECTED_ASSERTIONS=219
 if [ "$quiet_sentinel" != "git-guard-quiet: ${quiet_ok} passed, ${quiet_bad} failed" ] \
    || [ "$((quiet_ok+quiet_bad))" -ne "$QUIET_EXPECTED_ASSERTIONS" ]; then
   printf 'FAIL — git-guard-quiet.test.sh did not report a complete run (counted %s ok / %s FAIL, want %s in all; sentinel: %s)\n' \
@@ -1026,6 +1060,29 @@ if [ "$quiet_sentinel" != "git-guard-quiet: ${quiet_ok} passed, ${quiet_bad} fai
   fail=$((fail+1))
 elif [ "$quiet_rc" -ne 0 ] && [ "$quiet_bad" -eq 0 ]; then
   printf 'FAIL — git-guard-quiet.test.sh exited %s with no failing assertion\n' "$quiet_rc"
+  fail=$((fail+1))
+fi
+
+# =============================================================================
+# The folder-check suite, hook level (docs/features/git-guard-folder-checks-and-secret-reads.md, A-R6,
+# A-R7, "Contract, Part A"), called the way the quiet suite is, for the same marker reason. It always
+# tests the hooks folder it stands in, whatever the caller's environment names.
+# =============================================================================
+FOLDERS_SUITE="$(cd "$(dirname "$0")" && pwd)/git-guard-folders.test.py"
+folders_out="$(env -u GIT_GUARD_HOOKS_UNDER_TEST python3 "$FOLDERS_SUITE" --list 2>&1)"; folders_rc=$?
+printf '%s\n' "$folders_out"
+folders_ok=$(printf '%s\n' "$folders_out" | grep -c '^ok   — ')
+folders_bad=$(printf '%s\n' "$folders_out" | grep -c '^FAIL — ')
+folders_sentinel=$(printf '%s\n' "$folders_out" | grep -E '^git-guard folders: [0-9]+ passed, [0-9]+ failed$' | tail -1)
+pass=$((pass+folders_ok)); fail=$((fail+folders_bad))
+FOLDERS_EXPECTED_ASSERTIONS=591
+if [ "$folders_sentinel" != "git-guard folders: ${folders_ok} passed, ${folders_bad} failed" ] \
+   || [ "$((folders_ok+folders_bad))" -ne "$FOLDERS_EXPECTED_ASSERTIONS" ]; then
+  printf 'FAIL — git-guard-folders.test.py did not report a complete run (counted %s ok / %s FAIL, want %s in all; sentinel: %s)\n' \
+    "$folders_ok" "$folders_bad" "$FOLDERS_EXPECTED_ASSERTIONS" "${folders_sentinel:-<none>}"
+  fail=$((fail+1))
+elif [ "$folders_rc" -ne 0 ] && [ "$folders_bad" -eq 0 ]; then
+  printf 'FAIL — git-guard-folders.test.py exited %s with no failing assertion\n' "$folders_rc"
   fail=$((fail+1))
 fi
 

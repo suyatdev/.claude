@@ -1,0 +1,102 @@
+# git-guard-folders-cases-scenarios.tsv -- the Part A scenarios of the card about lines that pass or ask.
+# Same columns as git-guard-folders-cases-fixes.tsv. The refusal scenarios are in that file.
+# Card: docs/features/git-guard-folder-checks-and-secret-reads.md, "Scenarios".
+@session feat
+
+# --- a plain line of look-ups and fetches passes ----------------------------------------------------
+silent	passes	P="<main>"; git -C "$P" log -3; git -C "$P" worktree list | grep x; git -C "$P" ls-remote origin 'refs/heads/*x*'; gh pr list --state all
+silent	passes	G=<feat>; git -C "$G" fetch -q origin; echo "$(git -C "$G" rev-parse HEAD)"; cd "<main>" && gh pr view 190
+silent	passes	git -C <feat> status --short 2>&1 | head -5; echo "rc=$?"
+silent	passes	git -C <feat> log -3 --format='%h {a,b} $x *' HEAD~1 -- '*.js'
+silent	passes	git -C <feat> show HEAD:a.js | sed -n '1,5p'
+silent	passes	git -C <feat> diff --stat HEAD~1..HEAD -- a.js sub/b.js
+silent	passes	git -C <feat> diff HEAD~1 HEAD
+silent	passes	git -C <feat> branch --list 'feat/*' && git -C <feat> fetch 2>/dev/null
+silent	passes, on a repository on main	git -C <main> status
+silent	passes, behind an opening cd to main	cd <main> && git -C <feat> log -1
+# A-R5: git-guard passes it, secret-command-guard refuses it (checked in the test itself)
+silent	a committed secret by name	git -C <feat> show HEAD:.env
+
+# --- the other two waiting commands keep asking -----------------------------------------------------
+ask	keeps asking	G=<feat>; git -C $G fetch -q origin; echo "$(git -C $G rev-parse HEAD)"; cd "<main>" && gh pr view 190
+ask	keeps asking	W=<feat>; git -C "$W" push origin HEAD 2>&1 | tail -1; cd "$W" && git hash-object docs/x.md
+
+# --- doubtful lines still ask -----------------------------------------------------------------------
+ask	doubtful	echo $((echo hi); git -C <feat> branch newname; (echo x))
+ask	doubtful	git -C <feat> shortlog --since -- --output=a.js HEAD
+ask	doubtful	git -C <feat> blame --since -- --output=.git/HEAD a.js
+ask	doubtful	git -C <feat> grep -e -- -O/tmp/x
+ask	doubtful	git -C <feat> branch --sort --contains NAME
+ask	doubtful	git -C <feat> branch 10>/dev/null
+ask	doubtful	git -C <feat> branch 7 > /dev/null
+ask	doubtful	git -C <feat> branch -v newname
+ask	doubtful	git -C <feat> diff --stat -- --output=out.txt
+ask	doubtful	git -C <feat> diff {--output=out.txt,HEAD}
+ask	doubtful	git -C <feat> diff *
+ask	doubtful	git -C <feat> diff ''^x
+ask	doubtful	O=--output=out.txt; git -C <feat> diff "$O"
+ask	doubtful	git -C <feat> diff $(echo --output=out.txt)
+ask	doubtful	git -C $W log -3; W=<feat>
+ask	doubtful	git -C $(echo <main> commit -a -m) log
+ask	doubtful	set -- <main> commit -a -m; git -C "$@" log
+ask	doubtful	W="X='a[$(git -C <main> commit -qam x)]'"; git -C <feat> log
+ask	doubtful	W=abc; X='W[$(git -C <main> commit -qam x)]'; git -C <feat> log -1; echo "$W[X]"
+ask	doubtful	W='a[$(git -C <main> commit -qam x)]'; X=b; git -C <feat> log -1; echo $W:s/a/$X/
+ask	doubtful	echo "$W[PATH=5]"; git -C <feat> status
+ask	doubtful	git -C c^x log -q
+ask	doubtful	echo '$(echo '; git -C <feat> branch newname; echo ')'
+ask	doubtful	git -C <feat> status # note \<newline>git -C <feat> commit -m x
+ask	doubtful	git -C <feat> status; echo a\\<newline>git -C <feat> commit -m x
+ask	doubtful	git -C <feat> status; echo $'\'' ; git -C <feat> commit -m x #'
+ask	doubtful	echo "<<'X'"; git -C <feat> status<newline>$(echo GIT) -C <feat> reset --hard<newline>X
+ask	doubtful	git -C <feat> status<newline>>/dev/null git -C <feat> commit -m x
+ask	doubtful	git -C <feat> status > <main>/.git/HEAD
+ask	doubtful	git -C <feat> log -1 | tee out.txt
+ask	doubtful	git -C <feat> status; python3 x.py
+ask	doubtful	G=git; git -C <feat> status; $G -C <feat> reset --hard
+ask	doubtful	git -C <feat> status; env git -C <feat> reset --hard
+ask	doubtful	PATH=/tmp/x; git -C <feat> status
+ask	doubtful	printf -v PATH %s /tmp/x; git -C <feat> status
+ask	doubtful	alias -g HEAD=--output=out.txt<newline>git -C <feat> diff HEAD
+ask	doubtful	git -C <feat> status; gh api -X PUT repos/o/r/pulls/5/merge
+ask	doubtful	git -C <feat> status; gh pr view 3 --web
+ask	doubtful	W=--web; git -C <feat> status; gh pr view 3 $W
+ask	doubtful	git -C <feat> diff <plain> <main>
+ask	doubtful	git -C <feat> diff --stat -p -- ../plain ../main
+ask	doubtful	git -C <feat> diff a.js sub/../../main/a.js
+ask	doubtful	git -C <feat> diff ~/x ~/y
+ask	doubtful	git -C <other> diff feat docs
+ask	doubtful	git -C <other> diff --stat -p -- feat docs
+ask	doubtful	git -C <missing> diff feat docs
+ask	doubtful	git -C <feat> status; gh pr merge 3
+ask	doubtful	git -C <feat> status; sed -n 1p -e p a.js
+ask	doubtful	git -C <feat> status; sed -n 1p "$S" a.js
+ask	doubtful	git -C <feat> fetch origin main:main
+ask	doubtful	git -C <feat> fetch -p
+ask	doubtful	git -C <feat> fetch --all --prune
+ask	doubtful	git -C <feat> ls-remote --upload-pack=/tmp/x origin
+ask	doubtful	git -C <feat> ls-remote
+ask	doubtful	git -C <feat> config --get remote.origin.URL
+ask	doubtful	git -C <feat> reflog drop refs/heads/feat/x
+ask	doubtful	git -C <feat> stash list -- --output=out.txt
+ask	doubtful	git -C <feat> cat-file --te HEAD:a.js
+ask	doubtful	git -C <feat> switch main && git -C <feat> commit -m x
+# a quoted ~ is a relative folder to git, so this diff is in a folder that is not on disk
+ask	doubtful: a quoted ~	git -C '~/feat' diff HEAD~1 HEAD
+ask	doubtful: a quoted ~	git -C "~/feat" diff HEAD~1 HEAD
+silent	the unquoted ~ passes	git -C ~/feat diff HEAD~1 HEAD
+
+# --- what the two fixes leave alone (the rows not already in the fixes file) -------------------------
+silent	leaves alone	cd <feat> && git commit -m x
+silent	leaves alone	cd <plain> && git init -q . && git commit -q --allow-empty -m x
+ask	leaves alone	git -C <feat> commit -m x
+ask	leaves alone	git -C <docs> commit -m x
+ask	leaves alone	git -C <main> push --force-with-lease origin HEAD
+
+# --- A-R2: a word that holds @{push} asks, since git can print the remote's address with its token ----
+ask	@{push}	git -C <feat> rev-parse '@{push}'
+ask	@{push}	git -C <feat> log --oneline '@{PUSH}..HEAD'
+ask	@{push}	git -C <feat> for-each-ref --format='%(ahead-behind:@{push})'
+silent	@{u} passes	git -C <feat> rev-parse '@{u}'
+silent	@{upstream} passes	git -C <feat> log --oneline '@{upstream}..HEAD'
+silent	@{push} outside a git step	git -C <feat> status; echo '@{push}'

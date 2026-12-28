@@ -15,9 +15,11 @@
 #      "may this file reach main unreviewed?", where it must not. Do not align them.
 #   2. Force-push guard: blocks a bare `git push --force`/`-f` on any branch;
 #      allows `--force-with-lease` except when the current branch is main/master.
-#      Scope note: this matches `--force`/`-f`/`--force-with-lease` specifically,
-#      not the `+refspec` force-push form (`git push origin +main`) — a momentum
-#      guardrail, not a security boundary.
+#      Scope note: Guard 2 itself matches `--force`/`-f`/`--force-with-lease`.
+#      The `+refspec` form (`git push origin +main`) and `--force` beside a lease
+#      are refused by lib/git_folder_check.py below, which also judges a commit in
+#      the folder of an opening `cd` or of `-C`. A momentum guardrail, not a
+#      security boundary.
 #
 # Which git command is being run is decided by lib/classify-git-command.py, which
 # lexes the command into shell segments. Both guards previously matched a regex
@@ -51,13 +53,14 @@ fi
 
 [ -n "$payload" ] || exit 0
 
+# Every "$py" call is -I: otherwise a json.py or re.py in the session folder is imported and switches this off.
 py=$(command -v python3 || command -v python) || py=""
 if [ -z "$py" ]; then
   printf 'git-guard: python3 not on PATH; cannot inspect the command -- failing closed.\n' >&2
   exit 2
 fi
 
-command_line=$(printf '%s' "$payload" | "$py" -c '
+command_line=$(printf '%s' "$payload" | "$py" -I -c '
 import json, sys
 try:
     payload = json.load(sys.stdin)
@@ -68,11 +71,14 @@ if isinstance(tool_input, dict):
     value = tool_input.get("command")
     if isinstance(value, str):
         sys.stdout.write(value)
-' 2>/dev/null)
+' 2>/dev/null) || {
+  printf 'git-guard: cannot read the command out of the payload; failing closed.\n' >&2
+  exit 2
+}
 
 [ -n "$command_line" ] || exit 0
 
-if ! facts=$(printf '%s' "$command_line" | "$py" "$CLASSIFIER" 2>/dev/null); then
+if ! facts=$(printf '%s' "$command_line" | "$py" -I "$CLASSIFIER" 2>/dev/null); then
   printf 'git-guard: cannot run %s; failing closed.\n' "$CLASSIFIER" >&2
   printf 'Restore it (it lives beside this hook) to unblock Bash calls.\n' >&2
   exit 2
@@ -341,7 +347,7 @@ fi
 # reimplemented -- purely to ask which bucket-1 options a COMMIT segment
 # skipped over; classify()'s own fact stream carries no such record.
 prints_and_exits_option() {
-  printf '%s' "$command_line" | "$py" -c '
+  printf '%s' "$command_line" | "$py" -I -c '
 import importlib.util, sys
 
 spec = importlib.util.spec_from_file_location("classify_git_command", sys.argv[1])
@@ -490,7 +496,7 @@ QUIET_LIB="$(cd "$(dirname "$0")" && pwd)/lib/git_guard_quiet.py"
 QUIET_STATE_SUBPATH=".claude/hooks/state/git-guard-quiet"
 
 quiet_session_id() {
-  printf '%s' "$payload" | "$py" -c '
+  printf '%s' "$payload" | "$py" -I -c '
 import json, re, sys
 try:
     session_id = json.load(sys.stdin).get("session_id")
@@ -502,7 +508,7 @@ if isinstance(session_id, str) and re.fullmatch(r"[A-Za-z0-9-]{1,128}", session_
 }
 
 quiet_request() {
-  printf '%s' "$payload" | "$py" -c '
+  printf '%s' "$payload" | "$py" -I -c '
 import json, sys
 payload = json.load(sys.stdin)
 print(json.dumps({
@@ -527,11 +533,10 @@ quiet_allows() {
   [ "$answer" = "allow" ]
 }
 
-if [ -n "$scope_option" ]; then
-  quiet_allows && exit 0
-  reason="This command carries $scope_option ahead of the subcommand, which git-guard cannot account for -- it may point git at a different repository or change how a pathspec is read. Confirm this is intended."
-  printf 'git-guard: %s\n' "$reason" >&2
-  "$py" -c '
+# Puts the question to the user. The caller exits 0 behind it.
+ask() {
+  printf 'git-guard: %s\n' "$1" >&2
+  "$py" -I -c '
 import json, sys
 sys.stdout.write(json.dumps({
     "hookSpecificOutput": {
@@ -540,8 +545,27 @@ sys.stdout.write(json.dumps({
         "permissionDecisionReason": sys.argv[1],
     }
 }, separators=(",", ":")) + "\n")
-' "$reason"
-  exit 0
+' "$1"
+}
+
+# --- The folder check (lib/git_folder_check.py; card: git-guard-folder-checks-and-secret-reads.md) ---
+# Runs behind every deny above and ahead of quiet mode, so it undoes neither. A child process for the
+# reason quiet mode is one: a crash, a missing file, no answer or too long is "broken", which on a line
+# without the `-C` question asks, and never lets the check allow anything by itself.
+FOLDER_CHECK="$(cd "$(dirname "$0")" && pwd)/lib/git_folder_check.py"
+if [ -n "$scope_option" ] || has_fact COMMIT || has_fact PUSH; then
+  answer=$(printf '%s' "$command_line" | "$py" -I "$FOLDER_CHECK" 2>/dev/null) || answer=broken
+  case "$answer" in
+    $'refuse\t'*) printf 'git-guard: %s\n' "${answer#refuse?}" >&2; exit 2 ;;
+    pass) exit 0 ;;
+    same) ;;
+    *) [ -n "$scope_option" ] || { ask "The folder check (lib/git_folder_check.py) is broken, so a forced push, or a commit or push on main in another folder, may go unseen. Confirm this is intended."; exit 0; } ;;
+  esac
+fi
+
+if [ -n "$scope_option" ]; then
+  quiet_allows && exit 0
+  ask "This command carries $scope_option ahead of the subcommand, which git-guard cannot account for -- it may point git at a different repository or change how a pathspec is read. Confirm this is intended."
 fi
 
 exit 0

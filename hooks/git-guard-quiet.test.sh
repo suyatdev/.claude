@@ -30,7 +30,10 @@ trap 'chmod -R u+rwx "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 SID='fb455a92-bc6d-49bf-93ff-b776fb118c9c'
 SID_OTHER='0c9d3a11-2b7e-4f55-8a06-1d2e3f4a5b6c'
 STATE_REL='.claude/hooks/state'
-SLOW_LIMIT_SECONDS=14
+# The longest a line may take while git stalls (R24). The folder check looks at a `-C` commit's folder
+# first and may use its whole 10 s before quiet mode's own 3 s git timeout starts. The other 3 s are for
+# starting the processes and because $SECONDS counts whole seconds.
+SLOW_LIMIT_SECONDS=16
 
 pass=0; fail=0
 ok()  { printf 'ok   — %s\n' "$1"; pass=$((pass+1)); }
@@ -154,16 +157,33 @@ same_as_origin() { # <desc> <command> <cwd> <want-today: ask|deny|allow> <home> 
   fi
 }
 
+# R1 for a refused line, which origin/main may answer differently: quiet off prints byte for byte
+# what quiet on prints, so the flag plays no part in the refusal.
+same_as_flagged() { # <desc> <command> <cwd> <home> <sid>
+  local rc out err dec
+  run_hook "$OURS" "$H" "$SID" "$3" "$2"; rc=$RC; err=$ERR; out="$(cat "$TMP/out")"; dec=$DEC
+  run_hook "$OURS" "$4" "$5" "$3" "$2"
+  if [ "$RC" = "$rc" ] && [ "$ERR" = "$err" ] && [ "$(cat "$TMP/out")" = "$out" ] && [ "$dec" = deny ] && [ "$DEC" = deny ]; then
+    ok "R1 $1 (quiet off, refused as with quiet on)"
+  else
+    bad "R1 $1 (quiet off, refused)" "  quiet on: dec=$dec rc=$rc  quiet off: dec=$DEC rc=$RC (wanted deny, identical)"
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # The case table: want-with-quiet-on | description | command (@F@ etc. are fixture paths)
+# `refused`: the folder check (lib/git_folder_check.py) refuses the line, with quiet on or off.
+# The other lines must not fit the check's pattern of plain look-ups, which would pass them before
+# quiet mode is consulted: hence `status -u`, `cat-file --batch-check` and `shortlog`.
 # ---------------------------------------------------------------------------
 CASES=(
-  'allow|R2 W + status + hash-object + wc|W=@F@; git -C "$W" status --short; git -C "$W" hash-object @F@/f.txt; wc -l @F@/f.txt'
-  'allow|R2 cat-file|git -C @F@ cat-file -t HEAD'
+  'allow|R2 W + status + hash-object + wc|W=@F@; git -C "$W" status --short -u; git -C "$W" hash-object @F@/f.txt; wc -l @F@/f.txt'
+  'allow|R2 cat-file|git -C @F@ cat-file --batch-check'
   'allow|R3 add, commit, push|git -C @F@ add -- f && git -C @F@ commit -m x -- f && git -C @F@ push -u origin HEAD'
   'allow|R4 wrapper|time git -C @F@ commit -m x'
-  'ask|R5 commit on main|git -C @M@ commit -m x'
+  'refused|R5 commit on main|git -C @M@ commit -m x'
   'ask|R5 push on main|git -C @M@ push origin HEAD'
+  'ask|R5 documentation commit on main|git -C @M@ commit -m x -- docs/a.md'
   'ask|R6 switch main then commit|git -C @F@ switch main && git -C @F@ commit -m x'
   'ask|R6 merge|git -C @M@ merge feat/x'
   'ask|R6 symbolic-ref|git -C @F@ symbolic-ref HEAD refs/heads/main'
@@ -175,8 +195,9 @@ CASES=(
   'ask|R7 branch name|git -C @F@ push origin feat/x'
   'ask|R8 bare push, upstream=origin/main|git -C @U@ push'
   'ask|R8 bare push|git -C @F@ push'
-  'ask|R9 --force|git -C @F@ push --force'
+  'refused|R9 --force|git -C @F@ push --force'
   'ask|R9 -uf|git -C @F@ push -uf origin HEAD'
+  'ask|R9 --forc, a shortened --force|git -C @F@ push --forc origin HEAD'
   'ask|R9 --force-with-lease=|git -C @F@ push --force-with-lease=feat/x'
   'ask|R8 push -o HEAD is a bare push|git -C @U@ push -o HEAD'
   'ask|R8 push --push-option HEAD is a bare push|git -C @U@ push --push-option HEAD'
@@ -185,7 +206,8 @@ CASES=(
   'ask|R10 cd|cd @M@ && git -C . commit -m x'
   'ask|R10 variable folder|git -C "$W" commit -m x'
   'ask|R10 GIT_DIR assignment|GIT_DIR=@M@/.git git -C @F@ status'
-  'ask|R11 detached folder|git -C @DET@ commit -m x'
+  'refused|R11 detached folder|git -C @DET@ commit -m x'
+  'ask|R11 documentation commit in a detached folder|git -C @DET@ commit -m x -- docs/a.md'
   'ask|R11 mid-rebase folder|git -C @REB@ commit -m x'
   'ask|R11 mid-merge folder|git -C @MRG@ commit -m x'
   'ask|R11 not a repository|git -C @NOTREPO@ commit -m x'
@@ -216,6 +238,12 @@ subst() { local s="$1"; s="${s//@F@/$F}"; s="${s//@M@/$M}"; s="${s//@U@/$U}"; s=
 for row in "${CASES[@]}"; do
   IFS='|' read -r want desc cmd <<< "$row"
   cmd="$(subst "$cmd")"
+  if [ "$want" = refused ]; then
+    same_as_flagged "$desc" "$cmd" "$S" "$H0" "$SID"
+    same_as_flagged "$desc [R14: another session's flag]" "$cmd" "$S" "$H" "$SID_OTHER"
+    expect "$desc" deny "$cmd"
+    continue
+  fi
   today="$want"; [ "$want" = allow ] && today=ask
   same_as_origin "$desc" "$cmd" "$S" "$today" "$H0" "$SID"
   same_as_origin "$desc [R14: another session's flag]" "$cmd" "$S" "$today" "$H" "$SID_OTHER"
@@ -228,47 +256,50 @@ done
 
 # R14 (session scoping) and the Task 0 rule: a RELATIVE -C folder on a commit/push asks even when it
 # is a valid feature worktree; the same folder written absolutely passes; a relative READ passes.
-expect "R14 other session, R2 line" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H" "$SID_OTHER"
+R2_CATFILE="git -C $F cat-file --batch-check"
+expect "R14 other session, R2 line" ask "$R2_CATFILE" "$S" "$OURS" "$H" "$SID_OTHER"
 expect "Task 0 relative folder, commit" ask "git -C feat-rel commit -m x" "$REL"
 expect "Task 0 relative folder, push" ask "git -C feat-rel push origin HEAD" "$REL"
-expect "Task 0 relative folder, read-only (D3: any folder)" allow "git -C feat-rel status" "$REL"
+expect "Task 0 relative folder, read-only (D3: any folder)" allow "git -C feat-rel shortlog HEAD" "$REL"
 expect "Task 0 control: absolute folder, commit" allow "git -C $F commit -m x" "$REL"
 # R27: a commit message whose later line looks like a fact is data.
 FORGED="$(printf 'git -C %s commit -m "x\nSEG_QUIET\t0\tread"' "$F")"
 expect "R27 forged fact in a message, feature folder" allow "$FORGED"
-expect "R27 forged fact in a message, main folder" ask "$(printf 'git -C %s commit -m "x\nSEG_QUIET\t0\tread"' "$M")"
+expect "R27 forged fact in a message, main folder" deny "$(printf 'git -C %s commit -m "x\nSEG_QUIET\t0\tread"' "$M")"
+expect "R27 forged fact in a message, documentation commit on main" ask "$(printf 'git -C %s commit -m "x\nSEG_QUIET\t0\tread" -- docs/a.md' "$M")"
 
 # Scenario "on restores the prompt": deleting the flag brings the ask back.
 rm -f "$H/$STATE_REL/git-guard-quiet/$SID"
-expect "flag removed: R2 line asks again" ask "git -C $F cat-file -t HEAD"
+expect "flag removed: R2 line asks again" ask "$R2_CATFILE"
 : > "$H/$STATE_REL/git-guard-quiet/$SID"
-expect "flag restored: R2 line passes" allow "git -C $F cat-file -t HEAD"
+expect "flag restored: R2 line passes" allow "$R2_CATFILE"
 
 # R15 (git-guard side): the session_id is validated BEFORE it becomes a path. Each case plants a flag
 # at the literal location a naive join would reach; none may be honoured.
+PROBE="git -C $F add -- f"
 S_DIR="$H/$STATE_REL/git-guard-quiet"
-: > "$H/$STATE_REL/x"; expect "R15 session_id ../x" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H" "../x"
-LONG="$(printf 'a%.0s' $(seq 1 129))"; : > "$S_DIR/$LONG"; expect "R15 129-char session_id" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H" "$LONG"
-LONG128="${LONG%a}"; : > "$S_DIR/$LONG128"; expect "R15 control: 128-char session_id" allow "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H" "$LONG128"
-: > "$S_DIR/a b"; expect "R15 session_id with a space" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H" "a b"
-: > "$S_DIR/$(printf 'a\nb')"; expect "R15 session_id with a newline" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H" "$(printf 'a\nb')"
-expect "R15 session_id missing from the payload" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H" "-"
-expect "R15 session_id empty" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H" ""
+: > "$H/$STATE_REL/x"; expect "R15 session_id ../x" ask "$PROBE" "$S" "$OURS" "$H" "../x"
+LONG="$(printf 'a%.0s' $(seq 1 129))"; : > "$S_DIR/$LONG"; expect "R15 129-char session_id" ask "$PROBE" "$S" "$OURS" "$H" "$LONG"
+LONG128="${LONG%a}"; : > "$S_DIR/$LONG128"; expect "R15 control: 128-char session_id" allow "$PROBE" "$S" "$OURS" "$H" "$LONG128"
+: > "$S_DIR/a b"; expect "R15 session_id with a space" ask "$PROBE" "$S" "$OURS" "$H" "a b"
+: > "$S_DIR/$(printf 'a\nb')"; expect "R15 session_id with a newline" ask "$PROBE" "$S" "$OURS" "$H" "$(printf 'a\nb')"
+expect "R15 session_id missing from the payload" ask "$PROBE" "$S" "$OURS" "$H" "-"
+expect "R15 session_id empty" ask "$PROBE" "$S" "$OURS" "$H" ""
 
 # R18: any error reading the flag, running a D7 git call or writing the log -> ask.
-UNSET_HOME=1 expect "R18 HOME unset" ask "git -C $F cat-file -t HEAD"
+UNSET_HOME=1 expect "R18 HOME unset" ask "$PROBE"
 H2="$TMP/home-flagdir"; mkhome "$H2"; mkdir "$H2/$STATE_REL/git-guard-quiet/$SID"
-expect "R18 flag path is a directory" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H2"
+expect "R18 flag path is a directory" ask "$PROBE" "$S" "$OURS" "$H2"
 H3="$TMP/home-state-locked"; mkhome "$H3"; : > "$H3/$STATE_REL/git-guard-quiet/$SID"; chmod 000 "$H3/$STATE_REL/git-guard-quiet"
-expect "R18 state dir unreadable" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H3"; chmod 700 "$H3/$STATE_REL/git-guard-quiet"
+expect "R18 state dir unreadable" ask "$PROBE" "$S" "$OURS" "$H3"; chmod 700 "$H3/$STATE_REL/git-guard-quiet"
 H4="$TMP/home-logdir"; mkhome "$H4"; : > "$H4/$STATE_REL/git-guard-quiet/$SID"; mkdir "$H4/$STATE_REL/git-guard-quiet.log"
-expect "R18 log cannot be appended (path is a directory)" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H4"
+expect "R18 log cannot be appended (path is a directory)" ask "$PROBE" "$S" "$OURS" "$H4"
 H5="$TMP/home-statero"; mkhome "$H5"; : > "$H5/$STATE_REL/git-guard-quiet/$SID"; chmod 500 "$H5/$STATE_REL"
-expect "R18 log cannot be created (state dir read-only)" ask "git -C $F cat-file -t HEAD" "$S" "$OURS" "$H5"; chmod 700 "$H5/$STATE_REL"
+expect "R18 log cannot be created (state dir read-only)" ask "$PROBE" "$S" "$OURS" "$H5"; chmod 700 "$H5/$STATE_REL"
 
 # R24: the child absent, unreadable, failing, raising, lying, or slow -> ask, and git-guard writes no log.
 R3LINE="git -C $F add -- f && git -C $F commit -m x -- f && git -C $F push -u origin HEAD"
-R2LINE="W=$F; git -C \"\$W\" status --short; wc -l f"
+R2LINE="W=$F; git -C \"\$W\" status --short -u; wc -l f"
 t="$(copy_tree absent)"; rm "$t/lib/git_guard_quiet.py"
 expect "R24 child absent: R2" ask "$R2LINE" "$S" "$t"; expect "R24 child absent: R3" ask "$R3LINE" "$S" "$t"
 t="$(copy_tree unreadable)"; chmod 000 "$t/lib/git_guard_quiet.py"
@@ -310,7 +341,7 @@ RUN_PATH="$(mkstub sleeprev "case \"\$*\" in *symbolic-ref*) exec $REALGIT \"\$@
 expect "R24 git stalls on the second call (rev-parse): R3" ask "$R3LINE"; [ "$LAST_SECONDS" -lt "$SLOW_LIMIT_SECONDS" ] && ok "R24 second-call stall answered in ${LAST_SECONDS}s" || bad "R24 second-call stall answered in time" "  took ${LAST_SECONDS}s"
 RUN_PATH="$(mkstub failall "exit 1")"
 expect "R18 a D7 git call that fails: R3" ask "$R3LINE"
-expect "a read line never calls git, so a broken git still passes" allow "git -C $F cat-file -t HEAD"
+expect "a read line never calls git, so a broken git still passes" allow "git -C $F shortlog HEAD"
 RUN_PATH=""
 
 printf '\ngit-guard-quiet: %s passed, %s failed\n' "$pass" "$fail"

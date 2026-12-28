@@ -191,17 +191,19 @@ Keep the main branch, the shared history and the shared working copy safe from m
 
 **When it runs:** Before Claude runs any shell command (the Bash tool).
 
-**In short:** Stops Claude from committing source code straight onto `main` or `master` and from force-pushing, and asks you first when a git command points at a different folder.
+**In short:** Stops Claude from committing source code straight onto `main` or `master` and from force-pushing, and asks you first when a git command points at a different folder, unless the whole line only looks things up.
 
 **Details:**
 
-It reads each shell command Claude is about to run and picks out the git parts, even inside a chain such as `git add x && git commit`. It refuses a commit while the checked-out branch is `main` or `master`, unless every file in the commit is a Markdown file under `docs/` or one of the two judge verdict files. It refuses a plain `git push --force` (or `-f`) on every branch, and refuses `--force-with-lease` while `main` or `master` is checked out. When a git command carries a `-C <folder>` option (which points git at another folder) it does not refuse; it asks you to confirm.
+It reads each shell command Claude is about to run and picks out the git parts, even inside a chain such as `git add x && git commit`. It refuses a commit while the checked-out branch is `main` or `master`, unless every file in the commit is a Markdown file under `docs/` or one of the two judge verdict files. It judges a commit by the folder it is made in: `cd <folder> && git commit` and `git -C <folder> commit` are refused when that folder is on `main`. It refuses a forced push on every branch, whether it is written `--force`, `-f` or with a `+` (`git push origin +HEAD`), and refuses `--force-with-lease` while `main` or `master` is checked out.
 
-It also refuses when it cannot tell where it is: a detached HEAD (a checkout that is on no branch), a rebase in progress that will move `main`, or a folder that is not a git repository. A command it cannot read at all, such as one with an unbalanced quote, is refused if it mentions git, and every command is refused if `python3` is missing. On a detached HEAD it stands down only while git has an unrelated operation, such as a merge or cherry-pick, waiting to be finished. There is no bypass variable: rewrite the command or work on a feature branch.
+When a git command carries a `-C <folder>` option (which points git at another folder), it asks you to confirm, with one exception. A line passes without a question when all of it fits one narrow pattern: look-ups such as `git -C <folder> status` or `log`, a plain `git fetch`, and simple readers such as `grep` or `head` beside them. Such a line changes no project file, and no branch but those that a `git fetch` updates: the copies of the server's branches, and in a mirror copy of a project the branches themselves. A fetch that also cleans up (`-p`, `--prune`) asks, because in a mirror it deletes branches. A folder variable has to stand in quotes for this, as in `git -C "$W" log`.
+
+It also refuses when it cannot tell where it is: a detached HEAD (a checkout that is on no branch), a rebase in progress that will move `main`, or a folder that is not a git repository. A command it cannot read at all, such as one with an unbalanced quote, is refused if it mentions git, and every command is refused if `python3` is missing. If the check of the other folder breaks or takes more than 10 seconds, it asks you. On a detached HEAD it stands down only while git has an unrelated operation, such as a merge or cherry-pick, waiting to be finished. There is no bypass variable: rewrite the command or work on a feature branch.
 
 It lets through commits on any other branch, commits on `main` that contain only `docs/*.md` files or the two judge ledgers (checked: a staged `docs/notes.md` commit on `main` passed), and `--force-with-lease` on a feature branch. If you have typed `git-guard quiet` in this session, the `-C` question is skipped for read-only lookups, `git add`, plain feature-branch commits and `push <remote> HEAD`; everything else still asks.
 
-What it misses: it is a speed bump, not a security boundary. It does not look at the `+branch` way of force-pushing (`git push origin +main`). It cannot see through `eval "..."`, wrappers such as `env` or `timeout`, backticks, heredoc bodies or a variable that holds the command; the git-guard design cards list these as accepted limits.
+What it misses: it is a speed bump, not a security boundary. It follows only one written-out `cd` at the very start of a line, so a second `cd`, or one with a variable, leads it to judge the wrong folder. It cannot see through `eval "..."`, wrappers such as `env` or `timeout`, backticks, heredoc bodies, shell aliases or a variable that holds the command. It does not see a forced push with joined options, as in `git push -uf`. A look-up that passes can print a password that is stored in the address of a project. The full list is in `docs/features/git-guard-folder-checks-and-secret-reads.md`, "What could slip through", Part A.
 
 **Examples:**
 
@@ -328,7 +330,7 @@ What it misses (from `rules/gates.md`): it cannot see what a shell command does 
 
 Only a message that is exactly `git-guard quiet` or exactly `git-guard on` does anything (spaces around it are ignored; capital letters are not). The hook sees your message before Claude does, so Claude cannot type the phrase for you. It creates or removes a small flag file for the current session, checks that the flag really is in the state it meant, and prints one line telling Claude what the state is. Any other message, including a pasted document that contains the phrase, prints nothing and touches nothing.
 
-While quiet is on, git-guard stops asking about read-only `git -C` lookups, `git add`, plain commits on a branch other than `main` or `master`, and `push <remote> HEAD`. Everything else still asks, and quiet never adds a refusal or removes one. It never blocks your message: if something goes wrong it prints a `FAILED to change state` line naming the state git-guard will actually see.
+Plain `git -C` look-ups pass without quiet too. While quiet is on, git-guard also stops asking about other read-only `git -C` lookups, `git add`, plain commits on a branch other than `main` or `master`, and `push <remote> HEAD`. Everything else still asks, and quiet never adds a refusal or removes one. It never blocks your message: if something goes wrong it prints a `FAILED to change state` line naming the state git-guard will actually see.
 
 What it misses (from `docs/features/git-guard-quiet.md`, Known gaps): the flag is a plain file that Claude could create without your phrase, so this is a convenience, not a security boundary. While quiet is on, a commit or push into another session's feature-branch worktree is silent too, and the card records zsh-only tricks and disguised `eval` spellings that can still get past the quiet check; the card says they were not fixed.
 
@@ -352,7 +354,7 @@ What it misses (from `docs/features/git-guard-quiet.md`, Known gaps): the flag i
 - **What the hook says:** git-guard quiet: OFF for this session (the -C prompt is back).
 - **What happens next:** git-guard asks about `git -C` commands again.
 
-**What you lose if it is off:** Typing `git-guard quiet` would do nothing, so git-guard would keep asking about every `git -C` command.
+**What you lose if it is off:** Typing `git-guard quiet` would do nothing, so git-guard would keep asking about every `git -C` command that is not a plain look-up.
 
 **Events:** `UserPromptSubmit`
 
