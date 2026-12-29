@@ -1,4 +1,4 @@
-// Page part 1 of 4: words, numbers in and text out, no document; it needs nothing from the other parts.
+// Page part 1 of 6: words, numbers in and text out, and the pure rules of order and place; no document, nothing from the other parts.
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const NEEDS = ['needs_approval', 'needs_answer', 'needs_other'];
 const STAGES = new Map([
@@ -11,6 +11,9 @@ const LINES = new Map([
 ]);
 const NO_LIST = 'Disconnected. No list has come yet';
 const LOST = 'That did not reach the board. Try again.';
+const UNREAD = 'The feature cards could not be read.';
+const FOLDER_SAYS = 'What the folder says';
+const NO_CARD = 'No card';
 const JUDGE_HOOK = 'Judges are not being tracked: their hook is off or not working';
 const JUDGE_END = 7200;
 const RANK_CAP = 24;
@@ -143,4 +146,38 @@ function bottomWords(board, now) {
 function flatten(text) {
   const chars = Array.from(text.replace(LINE_BREAKS, ' '));
   return chars.length > NOTE_LIMIT ? chars.slice(0, NOTE_LIMIT).join('') : chars.join('');
+}
+
+function isDone(card) {
+  return card.stage === 'done';
+}
+
+// His list first, then the cards he did not have, in the board's order; Done cards last. A card that is gone is skipped.
+function arrange(cards, order) {
+  const active = cards.filter((card) => !isDone(card));
+  const wanted = new Map(active.map((card) => [card.id, card]));
+  const mine = Array.from(new Set(order || [])).filter((id) => wanted.has(id)).map((id) => wanted.get(id));
+  const rest = active.filter((card) => !mine.includes(card));
+  return mine.concat(rest, cards.filter(isDone));
+}
+
+// Where a held card lands: before the first other card whose lower edge the pointer is above and, in that card's row, left of
+// its middle. Rectangles are page coordinates from the start of the drag; the answer is the new list of ids.
+function landing(rects, held, x, y) {
+  const others = rects.filter((rect) => rect.id !== held);
+  const at = others.findIndex((rect) => y < rect.bottom && (y < rect.top || x < (rect.left + rect.right) / 2));
+  const ids = others.map((rect) => rect.id);
+  return at < 0 ? ids.concat(held) : ids.slice(0, at).concat(held, ids.slice(at));
+}
+
+function menuWords(card, place, count) {
+  const pinned = Number.isInteger(card.pin) && card.pin > 0;
+  const words = [];
+  if (!isDone(card)) words.push('Move to top');
+  if (!isDone(card) && place > 0) words.push('Up');
+  if (!isDone(card) && place < count - 1) words.push('Down');
+  if (pinned && !isDone(card)) words.push('Release pin');
+  words.push('Link to a card');
+  if (card.check_link) words.push(card.link ? 'Keep this link' : 'Keep "No card"');
+  return words;
 }

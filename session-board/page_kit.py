@@ -397,6 +397,11 @@ class Gate:
             if time.monotonic() > end:
                 raise Fail("the gate did not change its listening state")
             time.sleep(0.005)
+        if mode == "refuse":  # a connection the browser opened ahead would carry the next request through, as if somebody listened
+            with self._lock:
+                spare = [rec for rec in self._conns if not rec.counted]
+            for rec in spare:
+                rec.close()
 
     def cut(self) -> None:
         with self._lock:

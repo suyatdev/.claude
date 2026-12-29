@@ -141,7 +141,8 @@ more files are added; they are marked *(added)*.
 | `session-board/server_kit.py` *(added)* | 5, 6 | The fake engine, a server on a free port and the client of the server's and the page's suites; not a suite |
 | `session-board/page_kit.py` *(added)* | 6 | Chrome, the clock, the gate between page and server and the builders of the page's suites; not a suite |
 | `session-board/index.html` | 6, 10, 11 | The page: head, style, markup |
-| `session-board/page_words.js`, `page_draw.js`, `page_note.js`, `page_live.js`, `page_moves.js` | 6, 10, 11 | The page's script, in parts |
+| `session-board/page_words.js`, `page_draw.js`, `page_note.js`, `page_live.js`, `page_moves.js`, `page_menu.js` | 6, 10, 11 | The page's script, in parts |
+| `session-board/moves_kit.py` *(added)* | 6 | Finger, mouse and menu of the two suites of part 6B; not a suite |
 | `session-board/page_join.py` | 6 | Puts the parts into the page |
 | `hooks/board-judge.sh` | 7 | Marks a running judge |
 | `session-board/board.sh`, `session-board/launchd/local.session-board.plist.template` | 8, 10 | `setup`, `on`, `off`, `status` |
@@ -149,12 +150,12 @@ more files are added; they are marked *(added)*.
 | `session-board/rank.py` | 11 | Claude's ranking |
 | `session-board/fixtures/*.json` | 1, 2, 7 | Real answers, scrubbed, that the tests build their fakes from |
 
-Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`, `engine_kit.py`, `server_kit.py`, `page_kit.py` and the six files that
+Each `X.py` or `X.sh` has a suite `X.test.py` or `X.test.sh` beside it, except `testkit.py`, `engine_kit.py`, `server_kit.py`, `page_kit.py`, `moves_kit.py` and the six files that
 are tested through other suites: `when.py`, `reads.py`, `bells.py`, `desk.py` through the three of the engine, `wire.py` and `checks.py`
 through the two of the server. The commit guard does not know that, so after a change in one of them run those suites by hand. Suites without a partner file are `engine_failures.test.py`,
 `engine_retry.test.py`,
 `store_failures.test.py`, `watch_failures.test.py`, `collect_run.test.py`, `model_scenarios.test.py`,
-`engine_live.test.py`, `server_live.test.py`, `page.test.py`, `page_connection.test.py`, `page_moves.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard
+`engine_live.test.py`, `server_live.test.py`, `page.test.py`, `page_connection.test.py`, `page_moves.test.py`, `page_menu.test.py`, `judge_hook.test.py` and `rank_engine.test.py`: the commit guard
 never asks for them, so run them by hand before every commit that touches their code.
 
 Changed: `settings.json`, `hooks/switch-rules.conf`, `hooks/catalog.json`, `hooks/dashboard/catalog.test.py`,
@@ -1138,7 +1139,8 @@ Spec: Contract 9, the words in Contracts 1, 4, 5, 7 and 8, and the "Page" line u
 
 **Files:** Create `session-board/index.html` (under 800 lines) and, in part 6A2, `page_join.py` and the `page_*.js` (each under 400 lines); tests `session-board/page_join.test.py`, `session-board/page.test.py`,
 `session-board/page_connection.test.py` (every row that begins with `clock:`, `scenario:`, `connection:` or `start:`) and
-`session-board/page_moves.test.py`, with their kit `session-board/page_kit.py`. They load `hooks/dashboard/page_testkit.py` by its path for `Chrome`, `Tab`,
+`session-board/page_moves.test.py` with `session-board/page_menu.test.py`, with their kits `session-board/page_kit.py` and, for the last two,
+`session-board/moves_kit.py`. They load `hooks/dashboard/page_testkit.py` by its path for `Chrome`, `Tab`,
 `shared_chrome` and `close_shared_chrome`, and run the real `server.py` with `FakeEngine`. Without Chrome each test is
 reported as skipped, by name.
 
@@ -1299,7 +1301,7 @@ still gets one page with one script and one style. Reason: part 6A fills 741 of 
 
 - `index.html` keeps the head, the style and the markup. Its one script holds `'use strict';`, a line `__PAGE_SCRIPT__` and `start();`.
 - The parts, joined in this order, each under 400 lines and with a heading comment: `page_words.js` (numbers in, text out), `page_draw.js` (the state
-  and the drawing), `page_note.js` (the focus note), `page_live.js` (the connection, and `start`). Part 6B adds `page_moves.js` before the last.
+  and the drawing), `page_note.js` (the focus note), `page_live.js` (the connection, and `start`). Part 6B adds `page_moves.js` and `page_menu.js` before the last.
   They share one scope, as today; nothing in a part runs before `start()` but its constants and the first state.
 - `page_join.py`, new, with `page_join.test.py`: `PARTS` and `read_page(path) -> str`, which puts the parts that lie beside `path` in the place of
   `__PAGE_SCRIPT__`. A page without that line is returned as it is (the server's own suites use one). A part that is missing raises, so the server
@@ -1324,7 +1326,9 @@ still gets one page with one script and one style. Reason: part 6A fills 741 of 
 
 #### Part 6B: what he can move
 
-**Files:** Create `page_moves.js`, joined before `page_live.js`, under 400 lines like every part; the style goes into `index.html`, under 800.
+**Files:** Create `page_moves.js` (the one way to send, and dragging) and `page_menu.js` (the menu, the list of links, the pin mark), joined in
+this order before `page_live.js`, under 400 lines like every part; the style goes into `index.html`, under 800. The tests are two suites,
+`page_moves.test.py` (`drag:`, `drop:`, `moves:`) and `page_menu.test.py` (the rest), because one would have passed 800 lines.
 
 **What the tests do not say**
 
@@ -1339,7 +1343,7 @@ still gets one page with one script and one style. Reason: part 6A fills 741 of 
 - The menu is a `role="menu"` with real buttons: arrows, Home, End and Escape work, and the focus returns to the card's menu
   button. "Link to a card" opens a second list in the same place, from `GET /api/links`.
 
-| Test (`page_moves.test.py`, time) | Given → expected |
+| Test (`page_moves.test.py`, `page_menu.test.py`, time) | Given → expected |
 |---|---|
 | `drag: a finger on the handle moves the card, and the whole list as he saw it is sent` | A to place 3 of A, B, C, D → `{"id": "A…", "order": [B, C, A, D]}`, Done cards left out |
 | `drag: a finger anywhere else scrolls and sends nothing` | `scrollY` grows, no `POST` |
@@ -1357,14 +1361,52 @@ still gets one page with one script and one style. Reason: part 6A fills 741 of 
 | `reply: a lost one waits 3 seconds for the stream; a board in time says nothing` | No reply, no board: words at 3 seconds, none at 2.5; a board after 1 second: none at all |
 | `reply: an error shows the server's sentence` | 404 `card_gone` → its `message`, word for word, and the list from before |
 
+Added to the table while building:
+
+| Test | Given → expected |
+|---|---|
+| `drag: a small movement on the handle is a tap and sends nothing` | 5 pixels: nothing; from 6 pixels it is a drag, and letting go at the old place sends too |
+| `drag: a cancelled one sends nothing and shows the newest board` | A cancel, Escape, a hidden page |
+| `drag: a second finger changes nothing` | On another handle, while the first one drags → one `POST`, the first one's |
+| `drag: with the page scrolled` | 30 cards, on 390 and on 1280 pixels → the right place |
+| `drag: held near an edge the page scrolls by itself, and stops when he moves away` | From the last row to place 1 in one go, and down |
+| `drag: an error in the middle leaves no card shifted, and the next board is drawn` | One call inside the page throws → no mark left, and a new drag works |
+| `drag: the mark for the last place stands behind the last numbered card` | With Done cards below → neither they nor the list as a whole are marked |
+| `drop: his list stays until the next board` | A tick and a heartbeat keep it; a board ends it |
+| `moves: names with HTML in them are text in the menu, in the links and in #say` | As for the cards |
+| `moves: the menu, the marks and the handle can be read and hit` | Contrast, 44 pixels, 60 names on 320 by 568 |
+| `menu: while one is open, the clocks and the connection line go on` | Only the board waits |
+| `menu: a tap outside closes it and presses nothing` | On the needs button and on a pin |
+| `menu: a page that gets hidden closes it, and the newest board is there` | The board that waited is drawn, nothing is sent |
+| `menu: after a press outside that makes no click, the next key press counts` | The right mouse button outside, then Enter on a menu button |
+| `link menu: a feature card that is called "No card" is still a card` | The fixed one sends `false`, the other its name |
+| `link menu: names that cannot be read leave the two fixed choices` | No answer, and an error |
+| `reply: a connection that fails at once is said after 3 seconds too, for a move, a link and a note` | For a note only a board with his text says it instead |
+| `reply: the late answer to an older move changes nothing` | The second list stays, no words |
+| `focus note: a board with the text of a failed save ends the error` | The next board may change the field again |
+| `focus note: a saved note does not go back to the old one while a menu is open` | The board with the new note waits → the field keeps his text; the same while he drags |
+
+**Settled while building**
+
+- One main pointer; with a mouse the left button. A drag that is cancelled in any way sends nothing. The cards do not flow while he drags: the held
+  card follows, and a bar stands where it would land.
+- What the menu offers is decided when it opens. Tab, a tap outside and a hidden page close it; a tap outside presses nothing else.
+- An answer to an older sending of its kind (note; move or link) changes nothing.
+- After a lost reply his list stays on the screen until the next board; only an error answer brings the board's list back at once.
+- Known, no test: iPhone's text selection and callout on the handle, `100dvh` with the address bar, and how fast 600 pixels a second feel. Task 9 looks.
+- Seen once in 12 runs of `page_moves.test.py`: Chrome quit by itself while a new tab was opened, and that one test was red. Not seen again in
+  20 more runs and 40 of that test alone; cause unknown.
+- Known: without `pointercancel` alone, or without `lostpointercapture` alone, no test turns red, because each covers for the other; without both one does.
+
 **Break on purpose:** listen on the whole card → "anywhere else scrolls"; draw boards during a drag → "waits until the finger
 lifts"; send the list the board has now → the same test; drop the wait of 3 seconds → "a lost one …".
 
-- [ ] **Tests only.** Red: each test names the handle, menu or list that is not there.
-- [ ] **Code only.** Green on both Pythons, and ten times in a row.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] **Main session.** Checked, receipts, card. Commit `feat(session-board): dragging, pins and the menu`. Then the task's
+- [x] **Tests only.** Red: each test names the handle, menu or list that is not there.
+- [x] **Code only.** Green on both Pythons, and ten times in a row.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): dragging, pins and the menu`. Then the task's
   review.
+- [ ] **Review of Task 6.** Not done yet; the box of Task 6 in the card waits for it.
 
 ---
 

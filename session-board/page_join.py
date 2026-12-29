@@ -15,7 +15,7 @@ import os
 from typing import List
 
 PLACE = "__PAGE_SCRIPT__"
-PARTS = ("page_words.js", "page_draw.js", "page_note.js", "page_live.js")
+PARTS = ("page_words.js", "page_draw.js", "page_note.js", "page_moves.js", "page_menu.js", "page_live.js")
 PLACES = ("__CSP_NONCE__", "__BOARD_TOKEN__", PLACE)  # the server's own, and this file's
 ENDS_SCRIPT = ("</script", "<!--")  # in any case of letters
 

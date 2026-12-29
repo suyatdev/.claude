@@ -1,7 +1,8 @@
-// Page part 2 of 4: the state and the drawing of the document; it needs the words, and drawNote from page_note.js.
+// Page part 2 of 6: the state and the drawing of the document, and the one gate for boards; it needs the words, and drawNote from page_note.js.
 let state = {
   board: null, skew: 0, down: false, frozen: 0, run: 0, liveSince: 0, quiet: 0, paceFrom: 0, pulse: 0,
   marked: '', say: '', trouble: '', note: {sent: null, pending: null, draft: null},
+  held: false, waiting: null, order: null, menu: null,
 };
 
 function update(patch) {
@@ -14,6 +15,30 @@ function shownNow() {
 
 function redraw() {
   draw(state.board, shownNow(), state.down);
+}
+
+// The newest board there is, drawn or not.
+function newest() {
+  return state.waiting || state.board;
+}
+
+// What is on the screen, in the order he sees it.
+function shownCards() {
+  return state.board ? arrange(state.board.cards, state.order) : [];
+}
+
+// The one place where a board that arrives is drawn or waits: a hand on a handle, or an open menu, holds it back. A board
+// that arrives ends his order; the order of a drop that is still to come is set when he lets go.
+function admit(board) {
+  if (state.held) update({waiting: board});
+  else update({board, waiting: null, order: null});
+}
+
+// He lets go (a drop, a cancel, a closed menu): the board that waited is drawn, after a drop in his order.
+function release(order) {
+  const next = state.waiting;
+  update({held: false, waiting: null, board: next || state.board, order: order || (next ? null : state.order)});
+  redraw();
 }
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +56,11 @@ function setText(node, text) {
 
 function setAttr(node, name, value) {
   if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+}
+
+function setOrDrop(node, name, value) {
+  if (value === null) node.removeAttribute(name);
+  else setAttr(node, name, value);
 }
 
 function setFlag(node, name, on) {
@@ -85,19 +115,23 @@ function drawTools(box, card) {
   const name = typeof card.name === 'string' ? card.name : '';
   const pin = Number.isInteger(card.pin) && card.pin > 0 ? card.pin : 0;
   const tools = {
-    pin: [pin ? 'Pinned at place ' + pin + '. Release' : 'Not pinned', pin ? String(pin) : ''],
-    handle: ['Move ' + name, '\u2261'],
-    menu: ['Menu for ' + name, '\u22EF'],
+    pin: [pin ? 'Pinned at place ' + pin + '. Release' : 'Not pinned', pin ? String(pin) : '', pin ? null : 'true'],
+    handle: ['Move ' + name, '\u2261', null],
+    menu: ['Menu for ' + name, '\u22EF', null],
   };
   const roles = card.stage === 'done' ? ['menu'] : ['pin', 'handle', 'menu'];
   Array.from(box.children).filter((one) => !roles.includes(one.getAttribute('data-role'))).forEach((one) => one.remove());
   roles.forEach((role, i) => {
     if (!box.children[i] || box.children[i].getAttribute('data-role') !== role) {
-      box.insertBefore(el('button', {type: 'button', 'data-role': role, 'aria-disabled': 'true'}), box.children[i] || null);
+      box.insertBefore(el('button', {type: 'button', 'data-role': role}), box.children[i] || null);
     }
     setAttr(box.children[i], 'aria-label', tools[role][0]);
     setText(box.children[i], tools[role][1]);
+    setOrDrop(box.children[i], 'aria-disabled', tools[role][2]);
   });
+  const menu = box.querySelector('[data-role="menu"]');
+  setAttr(menu, 'aria-haspopup', 'menu');
+  setAttr(menu, 'aria-expanded', state.menu === card.id ? 'true' : 'false');
 }
 
 function makeCard(id) {
@@ -160,7 +194,9 @@ function drawCards(cards, now, down, marked) {
     if (!items.includes(li)) li.remove();
   });
   items.forEach((li, i) => fillCard(li, cards[i], now, down, marked));
+  const had = document.activeElement;
   reorder(list, items);
+  if (had !== document.activeElement && list.contains(had)) had.focus({preventScroll: true}); // moving a node drops its focus
 }
 
 function draw(board, now, down) {
@@ -173,12 +209,12 @@ function draw(board, now, down) {
   setText($('merge'), mergeWords(board.health, board.merge, now));
   drawList($('banners'), bannerWords(board, now), 'p');
   drawList($('bottom'), bottomWords(board, now), 'p');
-  drawCards(board.cards, now, down, state.marked);
-  drawNote(board);
+  drawCards(arrange(board.cards, state.order), now, down, state.marked);
+  drawNote(newest());
 }
 
 function tap() {
-  const cards = state.board ? state.board.cards : [];
+  const cards = shownCards();
   const from = cards.findIndex((card) => card.id === state.marked);
   const next = cards.slice(from + 1).concat(cards.slice(0, from + 1)).find((card) => NEEDS.includes(card.line));
   if (!next) return;

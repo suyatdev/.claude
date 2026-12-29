@@ -103,6 +103,29 @@ main {
   border: 2px solid var(--c-soft); border-radius: 50%; font-size: 15px; font-weight: 700;
 }
 #bottom p { margin: 4px 0 0; font-size: 13px; color: var(--soft); }
+.tools [data-role="handle"] {
+  touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.tools [data-role="pin"][aria-disabled="true"] { cursor: default; }
+#cards li[data-dragged] {
+  position: relative; z-index: 3; cursor: grabbing; user-select: none; -webkit-user-select: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4), 0 0 0 3px var(--ink);
+}
+#cards li[data-drop] { box-shadow: -8px 0 0 0 var(--ink); }
+#cards[data-drop-last] > li:nth-last-child(1 of :not([data-stage="done"]):not([data-dragged])) { box-shadow: 8px 0 0 0 var(--ink); }
+#menu {
+  position: fixed; z-index: 10; min-width: 12rem; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 4px;
+  background: var(--no_card); color: var(--ink); border: 2px solid var(--ink); border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+#menu[hidden] { display: none; }
+#menu button {
+  display: block; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px; background: none;
+  color: var(--ink); font: inherit; font-size: 16px; text-align: left; overflow-wrap: anywhere; cursor: default;
+}
+#menu button:focus-visible { outline-offset: -3px; background: var(--bg); }
+#menu p { margin: 0; padding: 8px 12px; font-size: 14px; color: var(--soft); }
 </style>
 </head>
 <body>
@@ -119,6 +142,7 @@ main {
   <div id="bottom"></div>
 </main>
 <p id="say" class="sr" aria-live="polite" aria-atomic="true"></p>
+<div id="menu" role="menu" hidden></div>
 <script nonce="__CSP_NONCE__">
 'use strict';
 __PAGE_SCRIPT__

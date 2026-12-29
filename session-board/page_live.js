@@ -1,4 +1,4 @@
-// Page part 4 of 4: the connection, the wiring and start; it needs the state, the drawing and the note.
+// Page part 6 of 6: the connection, the wiring and start; it needs the state, the drawing, the note and the moves.
 const BREAK_LIMIT = 3000;
 const SILENCE_LIMIT = 60000;
 const TRY_LIMIT = 10000;
@@ -120,10 +120,13 @@ function heard(id, data) {
   clearTimeout(handles.silence);
   handles.silence = setTimeout(timed(silent), SILENCE_LIMIT);
   const patch = {down: false, quiet: 0, pulse: stamp, liveSince: state.liveSince || stamp};
-  const note = Object.assign({}, state.note, {sent: null});
-  if (board) Object.assign(patch, {board, skew: board.now * 1000 - stamp, note});
+  if (board) Object.assign(patch, {skew: board.now * 1000 - stamp}, noteAfter(board));
   update(patch);
-  if (board) forgetReload();
+  if (board) {
+    seeBoard(board);
+    admit(board);
+    forgetReload();
+  }
   redraw();
 }
 
@@ -167,6 +170,8 @@ function wake() {
 
 function visibility() {
   if (!document.hidden) return wake();
+  endDrag(false);
+  closeMenu();
   commit();
   stopAll();
 }
@@ -186,6 +191,8 @@ function wire() {
   });
   field.addEventListener('keydown', noteKey);
   field.addEventListener('blur', commit);
+  wireMoves();
+  wireMenu();
   document.addEventListener('visibilitychange', visibility);
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) wake();
