@@ -17,7 +17,7 @@ These skills load on demand, not on every turn. Read the one whose trigger match
 
 - `writing-specs` — writing a spec an agent will build from: BDD/Gherkin, contracts, pinned versions.
 - `diagramming-technical-docs` — embedding rendered Mermaid diagrams (architecture, sequence, state, ER, mindmap) in technical docs, designs, plans, and ADRs.
-- `dispatching-pane-agents` — routing a subagent across the three lanes (Explore/Plan in-process, judges always paned, workers under this session's `inline`/`panes max=N` policy); result-file contract, wait timeouts, fallback rules.
+- `dispatching-pane-agents` — routing a subagent across the three lanes (Explore/Plan and the two judges in-process, workers under this session's `inline`/`panes max=N` policy); result-file contract, wait timeouts, fallback rules.
 - `designing-agentic-architecture` — single-agent-with-skills vs. multi-agent, splitting a monolith, orchestrator routing, DAG workflows.
 - `integrating-mcp` — connecting to or building an MCP server: transports, trust tiers, scoping, debugging.
 - `securing-agentic-systems` — sandboxing, supply chain, agent identity, tool-call policy gating, agent observability.

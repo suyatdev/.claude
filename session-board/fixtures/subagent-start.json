@@ -1,0 +1,9 @@
+{
+ "session_id": "0b1f0c9e-1111-4222-8333-444455556663",
+ "transcript_path": "/tmp/home/.claude/projects/-tmp-home-watched-repo/0b1f0c9e-1111-4222-8333-444455556663.jsonl",
+ "cwd": "/tmp/home/watched-repo",
+ "prompt_id": "0b1f0c9e-1111-4222-8333-444455556699",
+ "agent_id": "a0123456789abcdef",
+ "agent_type": "compliance-judge",
+ "hook_event_name": "SubagentStart"
+}

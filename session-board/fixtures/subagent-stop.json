@@ -1,0 +1,22 @@
+{
+ "session_id": "0b1f0c9e-1111-4222-8333-444455556663",
+ "transcript_path": "/tmp/home/.claude/projects/-tmp-home-watched-repo/0b1f0c9e-1111-4222-8333-444455556663.jsonl",
+ "cwd": "/tmp/home/watched-repo",
+ "prompt_id": "0b1f0c9e-1111-4222-8333-444455556699",
+ "permission_mode": "default",
+ "agent_id": "a0123456789abcdef",
+ "agent_type": "compliance-judge",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "x",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "SubagentStop",
+ "stop_hook_active": false,
+ "agent_transcript_path": "/tmp/home/.claude/projects/-tmp-home-watched-repo/0b1f0c9e-1111-4222-8333-444455556663/subagents/agent-a0123456789abcdef.jsonl",
+ "last_assistant_message": "PONG",
+ "background_tasks": [],
+ "session_crons": []
+}

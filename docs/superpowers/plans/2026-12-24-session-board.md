@@ -1445,7 +1445,9 @@ Known limits ("Judges show only …").
 `session-board/fixtures/subagent-start.json`, `session-board/fixtures/subagent-stop.json`. Modify
 `panes/inprocess-agents.conf`, `hooks/switch-rules.conf`, `hooks/catalog.json`, `hooks/dashboard/catalog.test.py:54,59` and
 the names of its tests R2a and R2e, `hooks/run-hook.test.sh` (section 7), `docs/hooks-guide.md`, `hooks/README.md`,
-`settings.json`, `session-board/collect.py`, `session-board/engine.py`.
+`settings.json`, `session-board/collect.py`, `session-board/reads.py` (the wiring; not `engine.py`),
+`session-board/collect.test.py` (the test of `sys.path`), `panes/redirect-agents.conf`, `rules/gates.md`, `CLAUDE.md`,
+`skills/dispatching-pane-agents/SKILL.md`.
 
 **Interfaces — consumes:** `hook_state.build`, `hook_state.registrations`, `hook_state.LauncherProbe`, `catalog.load`,
 `hook_switches.load_rules`; `Reads.judge_hook` (part 4F).
@@ -1454,12 +1456,12 @@ the names of its tests R2a and R2e, `hooks/run-hook.test.sh` (section 7), `docs/
 and why not, in words), and `collect.py judge-hook` on the command line, which prints `on` or that sentence for
 `board.sh status`. In the object: `health.judges`.
 
-- [ ] **Step 1 (Claude): one real payload.** ⏸ Mark's OK for one small call. In a scratch folder, `claude -p` on the smallest
+- [x] **Step 1 (Claude): one real payload.** ⏸ Mark's OK for one small call. In a scratch folder, `claude -p` on the smallest
   model with `--agents` that defines an agent named `compliance-judge` ("Reply with PONG and stop.") and `--settings` that
   registers `cat > <scratch>/start.json` on `SubagentStart` and the same for `SubagentStop`; ask it to use that agent once.
   Expected: `hook_event_name`, `session_id`, `agent_id`, `agent_type`. Save both, scrubbed, as fixtures. If a name differs
   from the spec's, stop and report.
-- [ ] **Step 2: tests of the hook,** `hooks/board-judge.test.sh`, against a temporary home folder. After every case: no
+- [x] **Step 2: tests of the hook,** `hooks/board-judge.test.sh`, against a temporary home folder. After every case: no
   output at all, exit 0. Red: `board-judge.sh` is missing.
 
 | Test | Given → expected |
@@ -1472,12 +1474,12 @@ and why not, in words), and `collect.py judge-hook` on the command line, which p
 | `a folder without write permission, broken JSON, empty input and a closed input` | Exit 0, no output, over within 5 seconds |
 | `through run-hook.sh with a keep note it is skipped` | No file with the note, one without it |
 
-- [ ] **Step 3: code of the hook.** At most 40 lines; `/usr/bin/jq` reads and checks all four fields in one call with `\A…\z`
+- [x] **Step 3: code of the hook.** At most 40 lines; `/usr/bin/jq` reads and checks all four fields in one call with `\A…\z`
   patterns, as `hooks/run-hook.sh` does. `chmod +x hooks/board-judge.sh`. Then green.
-- [ ] **Step 4: the pinned counts, tests only.** 23 → 24 and 32 → 33 in `hooks/dashboard/catalog.test.py` (constants and test
+- [x] **Step 4: the pinned counts, tests only.** 23 → 24 and 32 → 33 in `hooks/dashboard/catalog.test.py` (constants and test
   names R2a, R2e); in `hooks/run-hook.test.sh` `board-judge` in `EXPECT_KEEP`, "16 keep" → "17 keep" in both messages, 23 →
-  24 lines. Red: exactly these four tests.
-- [ ] **Step 5: the entries.** `board-judge keep` in `hooks/switch-rules.conf`. In `settings.json`, one more group at the end
+  24 lines. Red: these four tests and a fifth, in `run-hook.test.sh`, that asks for the entry in `settings.json`.
+- [x] **Step 5: the entries.** `board-judge keep` in `hooks/switch-rules.conf`. In `settings.json`, one more group at the end
   of `SubagentStart` and the same at the end of `SubagentStop`:
 
 ```json
@@ -1500,7 +1502,7 @@ and why not, in words), and `collect.py judge-hook` on the command line, which p
   so."; two paragraphs of details (what the file is called and where it lies; what it misses: a judge in a terminal pane of
   its own, and one that is interrupted) and two examples (a judge runs; the board is off). Then
   `/usr/bin/python3 hooks/dashboard/build_guide.py`. The four tests and the guide's check are green.
-- [ ] **Step 6a: the check that tells the page, tests only.** `session-board/judge_hook.test.py`, on a temporary copy of
+- [x] **Step 6a: the check that tells the page, tests only.** `session-board/judge_hook.test.py`, on a temporary copy of
   `hooks/` and `settings.json`:
 
 | Test | Given → expected |
@@ -1512,18 +1514,18 @@ and why not, in words), and `collect.py judge-hook` on the command line, which p
 | `one running engine sees a settings entry, a catalog entry, a note and a launcher that change between two reads` | `health.judges.ok` follows each |
 | `scenario: The judge hook is switched off` | Note there → `health.judges.ok` false after the next read of the list; note gone → true |
 
-- [ ] **Step 6b: the check, code only.** Read all four inputs afresh, call `build()` with a new `LauncherProbe`, and
+- [x] **Step 6b: the check, code only.** Read all four inputs afresh, call `build()` with a new `LauncherProbe`, and
   `registrations()` once per event with only the groups whose matcher, split at `|`, holds both names. Any exception counts
   as not working.
-- [ ] **Step 7: the two lines** in `panes/inprocess-agents.conf`: exactly the lines that the live copy in `~/.claude/panes/`
+- [x] **Step 7: the two lines** in `panes/inprocess-agents.conf`: exactly the lines that the live copy in `~/.claude/panes/`
   has more, with their comment. `git diff --no-index` between the two files is then empty.
-- [ ] **Step 8: `hooks/README.md`:** `board-judge.sh` on `SubagentStart` and `SubagentStop` in the list of registered hooks,
+- [x] **Step 8: `hooks/README.md`:** `board-judge.sh` on `SubagentStart` and `SubagentStop` in the list of registered hooks,
   a short section on it, 17 `keep` and 24 switchable in "Who may be switched".
-- [ ] **Step 9:** ⏸ Step 7 makes sentences untrue that say the judges always run in a pane: `rules/gates.md` ("Pane-dispatch
+- [x] **Step 9:** ⏸ Step 7 makes sentences untrue that say the judges always run in a pane: `rules/gates.md` ("Pane-dispatch
   redirect"), `CLAUDE.md` (the `dispatching-pane-agents` line), `skills/dispatching-pane-agents/SKILL.md`,
   `panes/redirect-agents.conf`, and `pane-dispatch-guard` in `hooks/README.md` and `hooks/catalog.json`. Show Mark a one-line
   correction for each. With his OK they go into this commit; without it the pull request names them.
-- [ ] **Step 10: run.** All suites in `hooks/dashboard/`, `hooks/run-hook.test.sh`,
+- [x] **Step 10: run.** All suites in `hooks/dashboard/`, `hooks/run-hook.test.sh`,
   `hooks/registered-hooks-executable.test.sh` (after `git add`), `hooks/verify-hook-wiring.test.sh`,
   `hooks/verify-hook-wiring.launcher.test.sh`, `hooks/pane-dispatch-guard.test.sh`, both `statusline-command` suites,
   `hooks/lib/write-test-marker.test.py`.
@@ -1533,6 +1535,12 @@ and why not, in words), and `collect.py judge-hook` on the command line, which p
 
 - [ ] **Step 11 (main session):** check, receipts, card, commit `feat(hooks): mark running judges for the session board`.
   Then the task's review.
+
+**Settled in Task 7:** Mark said yes to the one small call and to all the corrections of Step 9 (2026-12-29). The suites hold
+more tests than the tables: `board-judge.test.sh` has 12 (the umask, a repeated start, a link or a folder at the name, more than
+one object, 2 MB of input), `judge_hook.test.py` has 9. The test of `sys.path` in `collect.test.py` names both folders now, as
+part 4D says of `collect.py`. `hooks/lib/write-test-marker.test.py` has two red tests that are older than this task: they ask for
+the receipt call in `panes/dispatch-pane-agent.test.sh` and `panes/run-pane-agent.test.sh`.
 
 ---
 

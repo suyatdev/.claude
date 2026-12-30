@@ -717,15 +717,15 @@ What it misses: it only watches the three edit tools, so a file changed through 
 
 **When it runs:** Before Claude starts a subagent (a helper Claude session) with the Task or Agent tool.
 
-**In short:** Sends the two judge subagents to their own terminal pane, and makes Claude ask you once how other helper agents should run.
+**In short:** Makes Claude ask you once how worker helper agents should run, and sends them to their own terminal pane if you choose panes. The two judge subagents run inside the session, because they are on the in-session list.
 
 **Details:**
 
-Every subagent falls into one of three lanes. Read-only helpers (`Explore` and `Plan`) always run inside the current session. The two judges (`compliance-judge` and `observability-judge`) must run in their own terminal pane whenever a terminal is available, whatever the session setting. Everything else is a worker, and follows the policy recorded for the session: `inline` (run inside the session) or `panes` with a maximum number of panes (from 1 to 16). With no policy recorded, the guard refuses and tells Claude to ask you once; it suggests 3 panes.
+Every subagent falls into one of three lanes. Read-only helpers (`Explore` and `Plan`) and the two judges (`compliance-judge` and `observability-judge`) stand in `panes/inprocess-agents.conf`, which the guard looks at first, so they always run inside the current session. `panes/redirect-agents.conf` still names the two judges: if they were taken out of the first file, they would have to run in their own terminal pane whenever a terminal is available, whatever the session setting. Everything else is a worker, and follows the policy recorded for the session: `inline` (run inside the session) or `panes` with a maximum number of panes (from 1 to 16). With no policy recorded, the guard refuses and tells Claude to ask you once; it suggests 3 panes.
 
 The guard only reads the request and prints instructions. It never starts an agent itself; starting one is the job of `dispatch-pane-agent.sh`, which Claude runs afterwards.
 
-It lets through `Explore` and `Plan`, any request made from inside a pane session, and any case where it cannot decide: no terminal found, an unreadable request, an unreadable or missing config file, or a pane that failed earlier in the session.
+It lets through every type in `panes/inprocess-agents.conf` (`Explore`, `Plan` and the two judges), any request made from inside a pane session, and any case where it cannot decide: no terminal found, an unreadable request, an unreadable or missing config file, or a pane that failed earlier in the session.
 
 What it misses: the script says it is not a security boundary. Because it lets the request through whenever something cannot be read, a broken config or a missing terminal turns it into a no-op.
 
@@ -733,9 +733,9 @@ What it misses: the script says it is not a security boundary. Because it lets t
 
 **Example 1:** A judge is started inside the session
 
-- **What you or Claude do:** Claude tries to start `observability-judge` as an ordinary in-session subagent while a terminal is available.
-- **What the hook says:** pane-dispatch-guard: "observability-judge" is a judge — it always runs in its own terminal pane … never in-process. … Redirect it to a pane: … Procedure and fallback rules: load the dispatching-pane-agents skill.
-- **What happens next:** The dispatch is refused. Claude is told the three steps for running the judge in a pane instead.
+- **What you or Claude do:** Claude starts `observability-judge` as an ordinary in-session subagent while a terminal is available.
+- **What the hook says:** It prints nothing and lets the request through, because `observability-judge` is on the list of agents that run inside the session.
+- **What happens next:** The judge starts inside the session.
 
 **Example 2:** A worker is started before any policy is set
 
@@ -749,9 +749,9 @@ What it misses: the script says it is not a security boundary. Because it lets t
 - **What the hook says:** It prints nothing and lets the request through, because `Explore` is on the list of read-only helpers that always run inside the session.
 - **What happens next:** The helper starts normally.
 
-**What you lose if it is off:** Judges and workers can run inside the main session instead of in their own panes, and Claude is no longer made to ask you for a pane policy.
+**What you lose if it is off:** Workers can run inside the main session instead of in their own panes, and Claude is no longer made to ask you for a pane policy. The judges run inside the session either way.
 
-**One-time way past it:** There is no `..._EXEMPT` prefix. For worker subagents, choosing the `inline` policy lets them run inside the session; the judges cannot be exempted that way.
+**One-time way past it:** There is no `..._EXEMPT` prefix. For worker subagents, choosing the `inline` policy lets them run inside the session; the judges are not governed by that policy and run inside the session while they stand in `panes/inprocess-agents.conf`.
 
 **Events:** `PreToolUse`
 
@@ -830,6 +830,39 @@ What it misses: it takes the file path from a `file_path` field only. When run b
 **What you lose if it is off:** Nothing changes today, because it never runs. If it were connected and then stopped, Claude could start writing project code in a new repository without the setup questions being asked.
 
 **Why there is no switch:** The script exists in the repo but `settings.json` does not register it anywhere, so it never runs (`rules/gates.md`, Dormant hooks).
+
+<a id="hook-board-judge"></a>
+### Judge marks for the session board
+
+**Status:** Can be switched off. **Effect:** Works quietly. **Switch:** Off for up to 8 hours, or kept off until switched back on.
+
+**When it runs:** When one of the two judges starts or stops inside a session.
+
+**In short:** Tells the session board that a judge is running, by making one small empty file and removing it again.
+
+**Details:**
+
+When `compliance-judge` or `observability-judge` starts, the hook makes one empty file named `<judge>.<session id>.<agent id>` in `~/.local/state/session-board/judges/`, and removes it when that judge stops. It makes nothing if that folder does not exist, which is the case while the board is off, and it accepts only IDs of 1 to 64 letters, digits, `_` or `-`. It prints nothing and costs no tokens.
+
+What it misses: a judge that runs in a terminal pane of its own is a separate session, so the hook never sees it; and a judge that is interrupted never sends its stop, so its file stays until the session is cleared or closed.
+
+**Examples:**
+
+**Example 1:** A judge runs
+
+- **What you or Claude do:** Claude starts `compliance-judge` inside a session while the session board is on.
+- **What the hook says:** It prints nothing. It makes the empty file `compliance-judge.<session id>.<agent id>` when the judge starts and removes it when the judge stops.
+- **What happens next:** The board shows the judge on that session's card for as long as it runs.
+
+**Example 2:** The board is off
+
+- **What you or Claude do:** Claude starts `observability-judge` while the session board is switched off, so its judges folder does not exist.
+- **What the hook says:** It prints nothing and makes nothing, because the folder is missing.
+- **What happens next:** The judge runs as usual and nothing is recorded.
+
+**What you lose if it is off:** The session board shows no judges, and a banner on its page says so.
+
+**Events:** `SubagentStart`, `SubagentStop`
 
 <a id="cat-memory"></a>
 ## Session memory and handoffs

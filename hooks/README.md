@@ -2,7 +2,7 @@
 
 **Three of these hooks are NOT installed.** `checkpoint-before-modify.sh`, `require-project-standards.sh` and `scan-invisible-unicode.sh` exist but have no test suite, and are registered nowhere — they never run. `scan-invisible-unicode.sh` in particular is advertised protection that is not currently protecting anything. Nothing inert here starts running until you deliberately wire it up by pasting one of the JSON blocks below into a `settings.json`. (`scan-secrets.sh` used to be on this list; it is now registered on file writes. `hooks/catalog.json` also marks `handoff/session-start.sh` as not connected; this file does not describe it.)
 
-**Everything else here is registered in this repo's own `settings.json` today** — the list below is derived from that file, not recalled: `git-guard.sh`, `doc-guard.sh`, `judge-guard.sh`, `merge-guard.sh`, `feature-sync-guard.sh`, `test-marker-guard.sh`, `worktree-guard.sh`, `secret-command-guard.sh`, `dependency-guard.sh`, `hook-exec-pr-guard.sh`, `phase-guard.sh`, `scan-secrets.sh` and `pane-dispatch-guard.sh` on `PreToolUse`; `verify-hook-wiring.sh`, `doc-guard.sh`, `memsearch-nudge.sh` and `handoff/slim-session-start.sh` on `SessionStart`; `context-handoff-watch.sh` on `PostToolUse`; the remaining `handoff/` scripts on `PreCompact`, `UserPromptSubmit`, `Stop` and `PostToolUse`; `git-quiet-toggle.sh` on `UserPromptSubmit`; and `create-worktree.sh` on `WorktreeCreate` and `WorktreeRemove`. Orca's own commands are also in that file and are not described here. Except for `verify-hook-wiring.sh` and `create-worktree.sh`, each is registered through a launcher, `run-hook.sh`, which is what lets a hook be switched off: see "The launcher and the switches" below. See the `git-guard.sh` and `judge-guard.sh` sections below for why those two are global. `verify-hook-wiring.sh` is the one that speaks up when that list stops matching reality.
+**Everything else here is registered in this repo's own `settings.json` today** — the list below is derived from that file, not recalled: `git-guard.sh`, `doc-guard.sh`, `judge-guard.sh`, `merge-guard.sh`, `feature-sync-guard.sh`, `test-marker-guard.sh`, `worktree-guard.sh`, `secret-command-guard.sh`, `dependency-guard.sh`, `hook-exec-pr-guard.sh`, `phase-guard.sh`, `scan-secrets.sh` and `pane-dispatch-guard.sh` on `PreToolUse`; `verify-hook-wiring.sh`, `doc-guard.sh`, `memsearch-nudge.sh` and `handoff/slim-session-start.sh` on `SessionStart`; `context-handoff-watch.sh` on `PostToolUse`; the remaining `handoff/` scripts on `PreCompact`, `UserPromptSubmit`, `Stop` and `PostToolUse`; `git-quiet-toggle.sh` on `UserPromptSubmit`; `create-worktree.sh` on `WorktreeCreate` and `WorktreeRemove`; and `board-judge.sh` on `SubagentStart` and `SubagentStop`. Orca's own commands are also in that file and are not described here. Except for `verify-hook-wiring.sh` and `create-worktree.sh`, each is registered through a launcher, `run-hook.sh`, which is what lets a hook be switched off: see "The launcher and the switches" below. See the `git-guard.sh` and `judge-guard.sh` sections below for why those two are global. `verify-hook-wiring.sh` is the one that speaks up when that list stops matching reality.
 
 ---
 
@@ -114,10 +114,21 @@ It does **not** block:
 PreToolUse, matcher `Task|Agent`. Denies in-process dispatch of subagent types
 listed in `panes/redirect-agents.conf` (the two judges) when
 `panes/terminal-detect.sh` finds a supported terminal, redirecting the model to
-`panes/dispatch-pane-agent.sh`. Fails open on parse errors, missing conf, no
+`panes/dispatch-pane-agent.sh`. Both judges also stand in `panes/inprocess-agents.conf`, which the guard reads first, so they run inside the session; `redirect-agents.conf` applies to them only if they are taken out of that file. Fails open on parse errors, missing conf, no
 terminal, `CLAUDE_PANE_AGENT=1`, or a per-session `adapter-failed-*` cooldown
 flag — every fallback is today's in-process behavior. Momentum redirect, not a
 security boundary.
+
+### `board-judge.sh`
+
+SubagentStart and SubagentStop, matcher `compliance-judge|observability-judge`, `"async": true`.
+Tells the session board that a judge is running: Start makes one empty file (mode 0600) named
+`<judge>.<session id>.<agent id>` in `~/.local/state/session-board/judges/`, Stop removes it. It
+makes nothing when that folder is missing (the board is off), never writes through a link, accepts
+only IDs of 1 to 64 letters, digits, `_` or `-`, prints nothing and always exits 0. It does not see a
+judge that runs in a terminal pane of its own, and an interrupted judge's file stays until its
+session is cleared or closed. Switchable (`keep`). Spec: `docs/features/session-board.md`,
+"The judge hook" in Contract 5.
 
 ### `context-handoff-watch.sh`
 
@@ -348,7 +359,7 @@ Added with ADR 0057 (`docs/decisions/0057-hooks-are-switched-off-through-a-launc
 
 **What a switch is.** `hooks/run-hook.sh <path to a hook> [arguments]` is a small launcher. It looks for a one-line note at `hooks/state/switches/<hook id>`, where the hook id is the script's file name without `.sh` (`handoff/live-handoff.sh` is `live-handoff`). No note: it hands straight over to the hook, which behaves exactly as before (same input, output and exit code). A valid note and a hook listed in `hooks/switch-rules.conf`: it appends one line to the skip record (see "What a skip leaves behind" below), reads all of the input, prints nothing and exits 0, so the hook is skipped. A note is either `until <epoch seconds>`, at most 8 hours (and 60 seconds) ahead, after which the hook runs again with nothing having to edit the note, or `keep`. A note at `hooks/state/switches/all` skips every listed hook at once, for at most 8 hours, and is never `keep`. `hooks/state/` is gitignored.
 
-**Who may be switched.** `hooks/switch-rules.conf` gives each switchable hook a rule: `timer` (off for at most 8 hours; a `keep` note is ignored) or `keep` (may also be kept off). A hook not listed there can never be switched off. Counted from that file and from `hooks/catalog.json`: 7 `timer` hooks (the ones that guard secrets, git history and installs, plus `git-quiet-toggle`), 16 `keep` hooks, and the catalog's `kind` field gives 23 switchable, 2 always-on (`create-worktree`, `verify-hook-wiring`: neither can be switched off), 3 outside our control (Orca's command, the superpowers plugin's hooks, and git's own `reference-transaction` hook) and 4 not connected.
+**Who may be switched.** `hooks/switch-rules.conf` gives each switchable hook a rule: `timer` (off for at most 8 hours; a `keep` note is ignored) or `keep` (may also be kept off). A hook not listed there can never be switched off. Counted from that file and from `hooks/catalog.json`: 7 `timer` hooks (the ones that guard secrets, git history and installs, plus `git-quiet-toggle`), 17 `keep` hooks, and the catalog's `kind` field gives 24 switchable, 2 always-on (`create-worktree`, `verify-hook-wiring`: neither can be switched off), 3 outside our control (Orca's command, the superpowers plugin's hooks, and git's own `reference-transaction` hook) and 4 not connected.
 
 **Anything doubtful runs the hook.** A missing rules file, an unlisted hook, a note that is unreadable, malformed, expired, too far ahead or not a plain file, or a clock that cannot be read: the hook runs. A guard switched off by mistake is recoverable; a guard that cannot run because its own switch was misread is not.
 

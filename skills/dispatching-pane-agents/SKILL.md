@@ -12,9 +12,10 @@ back through a file contract. Design:
 
 ## What goes in a pane
 
-- **The two judges** (`compliance-judge`, `observability-judge`): automatic —
-  `hooks/pane-dispatch-guard.sh` denies their in-process Agent dispatch and
-  points here. Don't fight the deny; follow the procedure below.
+- **The two judges** (`compliance-judge`, `observability-judge`): in-process, with
+  the Agent tool, while `panes/inprocess-agents.conf` lists them, as it does. If one
+  is taken off that list, `hooks/pane-dispatch-guard.sh` denies its in-process Agent
+  dispatch and points here. Don't fight the deny; follow the procedure below.
 - **Plan-task implementers**, `general-purpose`, and parallel fan-out: **workers**,
   routed by the session pane-split policy below — not by your judgment. Two
   implementers working disjoint tasks can run in two panes concurrently — result
@@ -27,11 +28,12 @@ back through a file contract. Design:
 
 Every dispatch sits in exactly one of three lanes:
 
-- **Read-only helpers** (`Explore`, `Plan` — `panes/inprocess-agents.conf`): always
-  in-process, never governed, never occupy a slot.
-- **The two judges** (`panes/redirect-agents.conf`): always paned, **outside** the
-  policy — never asked about, never inline, never counted against N. A judge pane
-  sits on top of the worker panes.
+- **Read-only helpers and the two judges** (`Explore`, `Plan`, `compliance-judge`,
+  `observability-judge` — `panes/inprocess-agents.conf`): always in-process, never
+  governed, never occupy a slot.
+- **A judge that is not on that list** (`panes/redirect-agents.conf`, checked second):
+  always paned, **outside** the policy — never asked about, never inline, never counted
+  against N. A judge pane sits on top of the worker panes.
 - **Workers** — plan implementers, `general-purpose`, fan-out: everything else. This
   is the lane the policy governs.
 
@@ -44,7 +46,7 @@ dispatch with no policy recorded, the guard denies with ask guidance. Ask via
 "$HOME"/.claude/panes/dispatch-pane-agent.sh set-policy panes --max <N>   # N bounded 1..16
 ```
 
-- **`inline`** — workers run in-process for the rest of the session. Judges still get panes.
+- **`inline`** — workers run in-process for the rest of the session, as the judges do under either policy.
 - **`panes max=N`** — up to N concurrent worker **panes**. At or over N, a worker opens a
   **tab inside an existing live worker pane**, selected round-robin. A worker pane whose
   agent finishes frees its slot, and the next worker reclaims a pane rather than tabbing.

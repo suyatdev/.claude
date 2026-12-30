@@ -498,7 +498,7 @@ check "hooks/run-hook.sh starts with a bash shebang" test "$(head -n 1 "$DEFAULT
 check "hooks/switch-rules.conf exists" test -r "$REAL_RULES"
 
 EXPECT_TIMER="secret-command-guard scan-secrets git-guard merge-guard worktree-guard dependency-guard git-quiet-toggle"
-EXPECT_KEEP="doc-guard judge-guard feature-sync-guard test-marker-guard hook-exec-pr-guard pane-dispatch-guard phase-guard memsearch-nudge slim-session-start pre-compact proactive-handoff pre-compact-handoff live-handoff handoff-keep-guard post-edit-hook context-handoff-watch"
+EXPECT_KEEP="doc-guard judge-guard feature-sync-guard test-marker-guard hook-exec-pr-guard pane-dispatch-guard phase-guard memsearch-nudge slim-session-start pre-compact proactive-handoff pre-compact-handoff live-handoff handoff-keep-guard post-edit-hook context-handoff-watch board-judge"
 want="$( { for i in $EXPECT_TIMER; do echo "$i timer"; done; for i in $EXPECT_KEEP; do echo "$i keep"; done; } | LC_ALL=C sort)"
 got=""; nlines=0; junk=0
 if [ -r "$REAL_RULES" ]; then
@@ -512,9 +512,9 @@ if [ -r "$REAL_RULES" ]; then
   done <"$REAL_RULES"
   got="$(printf '%s' "$got" | LC_ALL=C sort)"
 fi
-if [ "$got" = "$want" ] && [ -n "$got" ]; then ok "switch-rules.conf lists exactly the 7 timer and 16 keep hooks, each once, and no others"
-else bad "switch-rules.conf lists exactly the 7 timer and 16 keep hooks, each once, and no others" "$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") 2>&1 | head -20)"; fi
-check "switch-rules.conf has no line that is not a comment, blank or a two-field listing" test "$junk" -eq 0 -a "$nlines" -eq 23
+if [ "$got" = "$want" ] && [ -n "$got" ]; then ok "switch-rules.conf lists exactly the 7 timer and 17 keep hooks, each once, and no others"
+else bad "switch-rules.conf lists exactly the 7 timer and 17 keep hooks, each once, and no others" "$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") 2>&1 | head -20)"; fi
+check "switch-rules.conf has no line that is not a comment, blank or a two-field listing" test "$junk" -eq 0 -a "$nlines" -eq 24
 for notlisted in verify-hook-wiring create-worktree launcher-check all; do
   if grep -Eq "^[[:space:]]*$notlisted([[:space:]]|\$)" "$REAL_RULES" 2>/dev/null; then bad "switch-rules.conf does not list $notlisted" "    listed"; else
     if [ -r "$REAL_RULES" ]; then ok "switch-rules.conf does not list $notlisted"; else bad "switch-rules.conf does not list $notlisted" "    rules file missing"; fi

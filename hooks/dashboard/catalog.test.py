@@ -51,12 +51,12 @@ EFFECTS = ("blocks", "asks", "reminds", "works-quietly")
 # Fields that hold one non-empty string on every hook; kind_reason and bypass are handled separately.
 PLAIN_STRING_FIELDS = ("script", "name", "when", "summary", "if_off")
 
-EXPECTED_SWITCHABLE = 23
+EXPECTED_SWITCHABLE = 24
 EXPECTED_ALWAYS_ON = {"create-worktree", "verify-hook-wiring"}
 EXPECTED_NOT_CONNECTED = {"checkpoint-before-modify", "require-project-standards",
                           "scan-invisible-unicode", "session-start"}
 EXPECTED_OUTSIDE = 3
-EXPECTED_TOTAL = 32
+EXPECTED_TOTAL = 33
 
 passed = failed = 0
 TESTS = []  # (name, fn(cat, tmp)) in definition order
@@ -647,7 +647,7 @@ def _(cat, tmp):
     return (bool(a) and a == b == c, "rules {} / catalog {} / settings {}".format(len(a), len(b), len(c)))
 
 
-@test("repo R2a: 23 switchable hooks")
+@test("repo R2a: 24 switchable hooks")
 def _(cat, tmp):
     n = len(ids_of_kind(real_hooks(), "switchable"))
     return (n == EXPECTED_SWITCHABLE, "found {}".format(n))
@@ -671,7 +671,7 @@ def _(cat, tmp):
     return (n == EXPECTED_OUTSIDE, "found {}".format(n))
 
 
-@test("repo R2e: 32 hooks in all, and every hook ID is distinct")
+@test("repo R2e: 33 hooks in all, and every hook ID is distinct")
 def _(cat, tmp):
     hooks = real_hooks()
     return (len(hooks) == EXPECTED_TOTAL and len(set(h["id"] for h in hooks)) == len(hooks),

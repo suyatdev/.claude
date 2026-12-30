@@ -1,12 +1,14 @@
 """Every read the session board makes on this Mac: the session list from `claude`, a session's own file, a folder's
-branch and the feature card it names, the worktrees of the main checkout, and the feature cards themselves.
+branch and the feature card it names, the worktrees of the main checkout, the feature cards, and the judge hook.
 
 `run` is the one place that starts a program. Each read answers with None, or with a value that says "not answered",
 when its source is missing, slow or odd; none of them prints or logs, none keeps a cache, and none raises but
-`session_files`, which lets out an error in listing a folder that is there.
+`session_files`, which lets out an error in listing a folder that is there. `main` is no read: it is the command line
+(`collect.py judge-hook`), and the one place that prints.
 
 Spec: docs/features/session-board.md, Contract 1 (what a session's file and a feature card say), Contract 2 (which
-card a folder names, which copy answers) and Contract 4 (the limits). Standard library only, Python 3.9.
+card a folder names, which copy answers), Contract 4 (the limits) and Contract 5 (the judge hook). Standard library
+only, Python 3.9.
 """
 
 import json
@@ -16,17 +18,27 @@ import signal
 import stat
 import subprocess
 import sys
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set
+import time
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_LIB = os.path.join(os.path.dirname(_HERE), "hooks", "lib")
-if _LIB not in sys.path:
-    sys.path.append(_LIB)
+ROOT_TREE = os.path.dirname(_HERE)
+_LIB = os.path.join(ROOT_TREE, "hooks", "lib")
+# Appended, never put in front: hooks/dashboard holds a server.py of its own, and `import server` must go on finding
+# the one in this folder (which is ahead of it on the path), as the standard library must go on finding its own modules.
+sys.path += [folder for folder in (_LIB, os.path.join(ROOT_TREE, "hooks", "dashboard")) if folder not in sys.path]
 
 from feature_tasks import STRICT_RE  # noqa: E402
 import stage  # noqa: E402
 from stage import Card  # noqa: E402
 from links import BY_BRANCH, Copy, Entry, FileFacts, Folder, Named, best_copy, folder_names  # noqa: E402
+
+try:
+    import catalog as _catalog  # noqa: E402
+    import hook_state as _hook_state  # noqa: E402
+    import hook_switches as _switches  # noqa: E402
+except Exception:  # a missing or broken dashboard module must not stop the board; the judge hook then counts as broken
+    _catalog = _hook_state = _switches = None
 
 
 class Tools(NamedTuple):
@@ -46,6 +58,14 @@ SHELL_WORD = "shell"
 FEATURES = "docs/features"
 HEADS = "refs/heads/"
 NOT_ANSWERED = Folder(False, None, None, Named())
+HOOK_ID = "board-judge"
+HOOK_EVENTS = ("SubagentStart", "SubagentStop")
+HOOK_JUDGES = ("compliance-judge", "observability-judge")
+HOOK_ON = "on"
+NOT_WORKING = "The judge hook could not be checked, so running judges may not be shown."
+NOT_SET_UP = "The judge hook is not set up under {} for both judges, so running judges may not be shown."
+COMMAND_JUDGE_HOOK = "judge-hook"
+EXIT_USAGE = 64
 
 
 # ------------------------------------------------------------------ starting a program
@@ -315,3 +335,63 @@ def offered(trees_: Sequence[str]) -> List[str]:
     names = sorted(card_names(trees_))
     finished = {name for name in names if _finished(name, trees_)}
     return [name for name in names if name not in finished] + [name for name in names if name in finished]
+
+
+# ------------------------------------------------------------------ the judge hook
+
+def _wired(settings: Dict[str, Any], event: str, script: str, hooks_dir: str, root: str) -> bool:
+    """Whether `script` runs on `event` in a group whose matcher, split at `|`, names both judges."""
+    events = settings.get("hooks")
+    groups = events.get(event) if isinstance(events, dict) else None
+    if not isinstance(groups, list):
+        return False
+    picked = [group for group in groups if isinstance(group, dict) and isinstance(group.get("matcher"), str)
+              and set(HOOK_JUDGES) <= set(group["matcher"].split("|"))]
+    found = _hook_state.registrations({"hooks": {event: picked}}, hooks_dir, root)
+    return any(reg.script == script for reg in found)
+
+
+def _checked(now: int, root: str) -> Tuple[bool, str]:
+    hooks_dir = os.path.join(root, "hooks")
+    settings = _json(_read(os.path.join(root, "settings.json")) or b"")
+    if not isinstance(settings, dict):
+        return False, NOT_WORKING
+    data = _catalog.load(os.path.join(hooks_dir, "catalog.json"))
+    rules = _switches.load_rules(hooks_dir)
+    built, _ = _hook_state.build(settings, data, rules, hooks_dir, root, now, _hook_state.LauncherProbe(hooks_dir))
+    ours = next((hook for hook in built if hook["id"] == HOOK_ID), None)
+    if ours is None:
+        return False, NOT_WORKING
+    if ours["state"] != HOOK_ON:
+        return False, ours["state_reason"] or NOT_WORKING
+    script = os.path.normpath(os.path.join(hooks_dir, ours["script"]))
+    lacking = [event for event in HOOK_EVENTS if not _wired(settings, event, script, hooks_dir, root)]
+    if lacking:
+        return False, NOT_SET_UP.format(" or ".join(lacking))
+    return True, ""
+
+
+def judge_hook(now: int, root: str = ROOT_TREE) -> Tuple[bool, str]:
+    """(True, "") when the judge hook works in the checkout `root`, else (False, a sentence in plain words): the
+    dashboard's check says `on`, and both events run it for a matcher naming both judges. Everything is read afresh,
+    with a new launcher check; nothing is kept, and nothing raises."""
+    try:
+        if _hook_state is None or not os.path.isabs(root):
+            return False, NOT_WORKING
+        return _checked(now, os.path.normpath(root))
+    except Exception:
+        return False, NOT_WORKING
+
+
+def main(argv: Sequence[str]) -> int:
+    """`judge-hook` prints `on` or the sentence on one line and exits 0 either way (for `board.sh status`)."""
+    if list(argv) != [COMMAND_JUDGE_HOOK]:
+        sys.stderr.write("usage: collect.py {}\n".format(COMMAND_JUDGE_HOOK))
+        return EXIT_USAGE
+    works, why = judge_hook(int(time.time()))
+    sys.stdout.write((HOOK_ON if works else " ".join(why.split())) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

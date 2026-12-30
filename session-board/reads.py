@@ -18,7 +18,7 @@ from model import NO_FILE
 from stage import Card, Pulls
 from store import Config
 
-NOT_CHECKED = (False, "not checked")  # the judge hook, until the board looks at it
+NOT_CHECKED = (False, "not checked")  # the answer for the judge hook when its read raises
 NO_FOLDER: Tuple[str, List[str]] = ("", [])  # a sessions folder that was never found; the real one is never ""
 
 
@@ -50,7 +50,7 @@ def reads_for(config: Config, tools: Tools) -> Reads:
         trees=lambda: collect.trees(tools, main),
         card=collect.read_card,
         pulls=lambda: github.read(tools, config.repo),
-        judge_hook=lambda now: NOT_CHECKED,
+        judge_hook=lambda now: collect.judge_hook(now),
         offered=collect.offered,
         names=collect.card_names,
     )

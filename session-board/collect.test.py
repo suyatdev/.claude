@@ -225,14 +225,17 @@ def _default_tools():
     expect(collect.TOOLS == want, collect.TOOLS)
 
 
-@test("path: collect adds hooks/lib to sys.path, at the end, and nothing else")
+@test("path: collect adds hooks/lib and hooks/dashboard to sys.path, at the end, and nothing else")
 def _sys_path():
-    code = "import sys; sys.path.append({!r}); import collect; print(chr(10).join(sys.path))".format(_HERE)
+    code = ("import importlib.util, json, sys; sys.path.append({!r}); before = list(sys.path); import collect; "
+            "print(json.dumps([before, sys.path, importlib.util.find_spec('server').origin]))").format(_HERE)
     proc = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=30)
     expect(proc.returncode == 0, "collect cannot be imported on its own:", proc.stderr[-200:])
-    entries = [os.path.realpath(item) for item in proc.stdout.splitlines()]
-    expect(entries[-1] == os.path.realpath(J(_ROOT, "hooks", "lib")), "hooks/lib is not the last entry:", entries[-2:])
-    expect(os.path.realpath(J(_ROOT, "hooks", "dashboard")) not in entries, "hooks/dashboard is for Task 7")
+    before, after, server = json.loads(proc.stdout)
+    want = [os.path.realpath(J(_ROOT, "hooks", name)) for name in ("lib", "dashboard")]
+    expect([os.path.realpath(item) for item in after[-2:]] == want, "the last two are not lib, dashboard:", after[-3:])
+    expect(after[:-2] == before, "sys.path before them changed:", before, after)
+    expect(os.path.realpath(server) == os.path.realpath(J(_HERE, "server.py")), "`server` is not the board's:", server)
 
 
 @test("sessions_dir: follows the home folder at each call")
