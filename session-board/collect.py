@@ -1,10 +1,10 @@
 """Every read the session board makes on this Mac: the session list from `claude`, a session's own file, a folder's
 branch and the feature card it names, the worktrees of the main checkout, the feature cards, and the judge hook.
 
-`run` is the one place that starts a program. Each read answers with None, or with a value that says "not answered",
-when its source is missing, slow or odd; none of them prints or logs, none keeps a cache, and none raises but
-`session_files`, which lets out an error in listing a folder that is there. `main` is no read: it is the command line
-(`collect.py judge-hook`), and the one place that prints.
+`run` is the one place here that starts a program; the judge hook's check starts the launcher through `hook_state`.
+Each read answers with None, or with a value that says "not answered", when its source is missing, slow or odd; none
+of them prints or logs, none keeps a cache, and none raises but `session_files`, which lets out an error in listing a
+folder that is there. `main` is no read: it is the command line (`collect.py judge-hook`), and the one place that prints.
 
 Spec: docs/features/session-board.md, Contract 1 (what a session's file and a feature card say), Contract 2 (which
 card a folder names, which copy answers), Contract 4 (the limits) and Contract 5 (the judge hook). Standard library
@@ -22,11 +22,10 @@ import time
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT_TREE = os.path.dirname(_HERE)
-_LIB = os.path.join(ROOT_TREE, "hooks", "lib")
+_HOOKS = os.path.join(os.path.dirname(_HERE), "hooks")  # of the checkout this file lies in, for the imports only
 # Appended, never put in front: hooks/dashboard holds a server.py of its own, and `import server` must go on finding
 # the one in this folder (which is ahead of it on the path), as the standard library must go on finding its own modules.
-sys.path += [folder for folder in (_LIB, os.path.join(ROOT_TREE, "hooks", "dashboard")) if folder not in sys.path]
+sys.path += [path for path in (os.path.join(_HOOKS, "lib"), os.path.join(_HOOKS, "dashboard")) if path not in sys.path]
 
 from feature_tasks import STRICT_RE  # noqa: E402
 import stage  # noqa: E402
@@ -55,6 +54,7 @@ KILL_WAIT = 1.0  # how long to wait for a killed process; a grandchild outside t
 FILE_LIMIT = 1024 * 1024
 WORD_FIELD = "status"  # the field of a session's file that holds the word below
 SHELL_WORD = "shell"
+SESSION_FILE_RE = re.compile(r"[0-9]+\.json\Z", re.ASCII)
 FEATURES = "docs/features"
 HEADS = "refs/heads/"
 NOT_ANSWERED = Folder(False, None, None, Named())
@@ -120,9 +120,6 @@ def run(argv: Sequence[str], seconds: float, cwd: Optional[str] = None, env: Opt
 
 def sessions_dir() -> str:
     return os.path.expanduser("~/.claude/sessions")
-
-
-SESSION_FILE_RE = re.compile(r"[0-9]+\.json\Z", re.ASCII)
 
 
 def session_files(folder: str) -> List[str]:
@@ -371,7 +368,12 @@ def _checked(now: int, root: str) -> Tuple[bool, str]:
     return True, ""
 
 
-def judge_hook(now: int, root: str = ROOT_TREE) -> Tuple[bool, str]:
+def live_tree() -> str:
+    """Claude Code runs the hooks of `~/.claude`, whichever checkout the board lies in."""
+    return os.path.expanduser("~/.claude")
+
+
+def judge_hook(now: int, root: str) -> Tuple[bool, str]:
     """(True, "") when the judge hook works in the checkout `root`, else (False, a sentence in plain words): the
     dashboard's check says `on`, and both events run it for a matcher naming both judges. Everything is read afresh,
     with a new launcher check; nothing is kept, and nothing raises."""
@@ -388,7 +390,7 @@ def main(argv: Sequence[str]) -> int:
     if list(argv) != [COMMAND_JUDGE_HOOK]:
         sys.stderr.write("usage: collect.py {}\n".format(COMMAND_JUDGE_HOOK))
         return EXIT_USAGE
-    works, why = judge_hook(int(time.time()))
+    works, why = judge_hook(int(time.time()), live_tree())
     sys.stdout.write((HOOK_ON if works else " ".join(why.split())) + "\n")
     return 0
 

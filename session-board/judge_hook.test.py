@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for `collect.judge_hook`, the check that tells the page whether the judge hook works, and for the two places
-that ask it: `collect.py judge-hook` on the command line and `reads_for(...).judge_hook`.
+that ask it: `collect.py judge-hook` on the command line and `reads_for(...).judge_hook`. Both check `~/.claude` of the
+home folder, whichever checkout `collect.py` lies in.
 Run: /usr/bin/python3 -I session-board/judge_hook.test.py        (and again with Homebrew python3.14)
 
 Spec: docs/features/session-board.md, Contract 5 ("The judge hook", "If that hook would not run"), the row "The state of
@@ -11,7 +12,8 @@ Every case runs on a temporary copy of this checkout's `hooks/` and `settings.js
 hook (script, rules line, catalog entry, two settings groups) by adding only what the checkout lacks, so the suite means the
 same before and after the entries are written there. Each case starts from that working tree, proves that it works, and
 changes one thing, so a false is never a false for some other reason. `hook_state.build` is asked beside the check as an
-oracle for the sentence a state other than `on` must give. The real `~/.claude` is never read: HOME is a temporary folder.
+oracle for the sentence a state other than `on` must give. HOME is a temporary folder, so the home folder of whoever runs
+the suite is never read. One test reads this checkout's own `settings.json`, for the two groups the spec asks for.
 
 TEST_ONLY=<part of a name> runs only those tests. A missing `collect.judge_hook` turns every test red with that message.
 
@@ -248,6 +250,11 @@ def good(label: str, change: Callable[[Tree], None]) -> None:
         works(t, label)
 
 
+def only_names(why: str, event: str, label: str) -> None:
+    other = EVENTS[1 - EVENTS.index(event)]
+    expect(event in why and other not in why, label, "the sentence should name", event, "and not", other, ":", why)
+
+
 # ------------------------------------------------------------------ changes of settings.json
 
 def drop(event: str) -> Callable[[Tree], None]:
@@ -417,7 +424,7 @@ def _():
 @test("there for one event only, or with a matcher that lacks a judge")
 def _():
     for event in EVENTS:
-        broken("hook missing under " + event, drop(event), event)
+        only_names(broken("hook missing under " + event, drop(event), event), event, "hook missing")
     wrong = (("compliance-judge only", "compliance-judge"), ("observability-judge only", "observability-judge"),
              ("another agent", "Explore"), ("an empty matcher", ""), ("no matcher", MISSING),
              ("a null matcher", None), ("a number", 7), ("a list", list(JUDGES)),
@@ -428,7 +435,7 @@ def _():
              ("an empty part", "compliance-judge||"))
     for event in EVENTS:
         for label, matcher in wrong:
-            broken("%s, %s" % (event, label), matcher_of(event, matcher), event)
+            only_names(broken("%s, %s" % (event, label), matcher_of(event, matcher), event), event, label)
 
     def under_other_event(t):
         def inside(settings):
@@ -436,7 +443,8 @@ def _():
             settings["hooks"]["SubagentStop"] = [g for g in settings_hooks(settings, "SubagentStop") if g is not group]
             settings["hooks"].setdefault("PreToolUse", []).append(group)
         t.edit_settings(inside)
-    broken("the hook moved to another event with the right matcher", under_other_event, "SubagentStop")
+    only_names(broken("the hook moved to another event with the right matcher", under_other_event, "SubagentStop"),
+               "SubagentStop", "moved to another event")
 
     def only_under_other_event(t):
         def inside(settings):
@@ -453,7 +461,8 @@ def _():
                     group["matcher"] = "Explore"
             settings_hooks(settings, "SubagentStart").append(_judge_group(MATCHER, OTHER_COMMAND))
         t.edit_settings(inside)
-    broken("the right matcher holds another hook", other_hook_in_right_group, "SubagentStart")
+    only_names(broken("the right matcher holds another hook", other_hook_in_right_group, "SubagentStart"),
+               "SubagentStart", "the right matcher holds another hook")
 
     def not_a_command(t):
         def inside(settings):
@@ -461,7 +470,8 @@ def _():
                 if _holds(group):
                     group["hooks"][0]["type"] = "prompt"
         t.edit_settings(inside)
-    broken("an entry that is no command", not_a_command, "SubagentStop")
+    only_names(broken("an entry that is no command", not_a_command, "SubagentStop"),
+               "SubagentStop", "an entry that is no command")
 
     def one_bad_group_only(t):
         def inside(settings):
@@ -470,7 +480,8 @@ def _():
                     group["matcher"] = "compliance-judge"
             settings_hooks(settings, "SubagentStop").append(_judge_group("observability-judge"))
         t.edit_settings(inside)
-    broken("each judge in a group of its own", one_bad_group_only, "SubagentStop")
+    only_names(broken("each judge in a group of its own", one_bad_group_only, "SubagentStop"),
+               "SubagentStop", "each judge in a group of its own")
 
 
 @test("a launcher that hangs is not working within 4 seconds")
@@ -483,6 +494,16 @@ def _():
         took = time.monotonic() - began
         expect(ok is False and len(why.split()) >= 3, "a hanging launcher:", (ok, why))
         expect(took < HANG_LIMIT_SECONDS, "it took", round(took, 2), "seconds")
+
+
+@test("this checkout's settings.json runs the script in one group under each event, the spec's, with async true")
+def _():
+    with open(J(_ROOT, "settings.json"), encoding="utf-8") as handle:
+        settings = json.load(handle)
+    for event in EVENTS:
+        ours = [group for group in settings_hooks(settings, event) if _holds(group)]
+        expect(ours == [_judge_group()], event, "should hold exactly the group of the spec:", ours)
+        expect(ours[0]["hooks"][0]["async"] is True, event, "async should be true itself:", ours)
 
 
 # ------------------------------------------------------------------ one running engine
@@ -568,31 +589,112 @@ def _copy_board(t: Tree) -> str:
     return J(target, "collect.py")
 
 
-def _command_line(script: str) -> "subprocess.CompletedProcess[str]":
+@contextlib.contextmanager
+def user_home(live: bool = True) -> Iterator[Tuple[str, Tree]]:
+    """A home folder of its own and the tree at its `.claude`: one in which the hook works, or with `live` False none."""
+    folder = os.path.realpath(tempfile.mkdtemp(prefix="judge-hook-user-"))
+    try:
+        claude = J(folder, ".claude")
+        if live:
+            shutil.copytree(_master(), claude, symlinks=True)
+        yield folder, Tree(claude)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _python(script: str, args: List[str], home: str) -> "subprocess.CompletedProcess[str]":
     # Without -I, as board.sh runs it: the script's own folder must be on the path for its sibling imports.
-    env = {"HOME": _HOME, "PATH": "/usr/bin:/bin"}
-    return subprocess.run([sys.executable, "-B", script, "judge-hook"], capture_output=True, text=True, env=env,
+    env = {"HOME": home, "PATH": "/usr/bin:/bin"}
+    return subprocess.run([sys.executable, "-B", script] + args, capture_output=True, text=True, env=env,
                           stdin=subprocess.DEVNULL, cwd=os.path.dirname(script), timeout=CLI_LIMIT_SECONDS)
+
+
+def _command_line(script: str, home: str) -> "subprocess.CompletedProcess[str]":
+    return _python(script, ["judge-hook"], home)
+
+
+def _sentence(done: "subprocess.CompletedProcess[str]", label: str) -> str:
+    """The one line of an exit 0, which must be a sentence and not `on`."""
+    sentence = done.stdout.rstrip("\n")
+    expect(done.returncode == 0 and done.stdout.endswith("\n") and "\n" not in sentence and len(sentence.split()) >= 3
+           and sentence != "on", label, "wanted a sentence:", done.returncode, repr(done.stdout))
+    return sentence
 
 
 @test("command line: judge-hook prints on, or the sentence, in one line and exits 0 in both cases")
 def _():
-    with tree() as t:
-        script = _copy_board(t)
-        done = _command_line(script)
+    with tree() as checkout, user_home() as (home, t):
+        script = _copy_board(checkout)
+        done = _command_line(script, home)
         expect((done.returncode, done.stdout) == (0, "on\n"), "a tree that works:", done.returncode, repr(done.stdout))
         t.note("board-judge", "keep\n")
-        done = _command_line(script)
-        sentence = done.stdout.rstrip("\n")
-        expect(done.returncode == 0 and done.stdout.endswith("\n") and "\n" not in sentence, "kept off:", repr(done.stdout))
+        sentence = _sentence(_command_line(script, home), "kept off:")
         seen = oracle(t, int(time.time()))
         expect(seen is not None and seen[0] == "kept-off" and sentence == seen[1], "kept off:", repr(sentence), seen)
         os.remove(t.path("hooks", "state", "switches", "board-judge"))
         t.write(("settings.json",), b"[")
-        done = _command_line(script)
-        sentence = done.stdout.rstrip("\n")
-        expect(done.returncode == 0 and done.stdout.endswith("\n") and "\n" not in sentence and len(sentence.split()) >= 3
-               and sentence != "on", "settings.json broken:", done.returncode, repr(done.stdout))
+        _sentence(_command_line(script, home), "settings.json broken:")
+
+
+@test("command line: judge-hook checks ~/.claude of the home folder, not the checkout collect.py lies in")
+def _():
+    with tree() as checkout, user_home() as (home, live):
+        script = _copy_board(checkout)
+        works(checkout, "the checkout the script lies in")
+        works(live, "the tree at ~/.claude")
+        done = _command_line(script, home)
+        expect((done.returncode, done.stdout) == (0, "on\n"), "both work:", done.returncode, repr(done.stdout))
+        live.note(HOOK_ID, "keep\n")
+        sentence = _sentence(_command_line(script, home), "switched off in ~/.claude:")
+        seen = oracle(live, int(time.time()))
+        expect(seen is not None and sentence == seen[1], "the sentence of ~/.claude:", repr(sentence), seen)
+        os.remove(live.path("hooks", "state", "switches", HOOK_ID))
+        checkout.note(HOOK_ID, "keep\n")
+        done = _command_line(script, home)
+        expect((done.returncode, done.stdout) == (0, "on\n"), "switched off in the checkout only:", repr(done.stdout))
+    with tree() as checkout, user_home(live=False) as (home, _live):
+        script = _copy_board(checkout)
+        works(checkout, "the checkout the script lies in")
+        _sentence(_command_line(script, home), "a home without .claude:")
+
+
+# Run from a copy of the board, so that the checkout `collect.py` lies in is one the test made. One bundle answers for
+# every home in turn, so an answer that follows HOME was looked up at its call.
+ASK_READS = """import json
+import os
+import sys
+
+import collect
+import reads
+import store
+
+config = store.Config("desk.example.ts.net", "you@example.com", "example/watched-repo", ("/work/example",), False)
+bundle = reads.reads_for(config, collect.Tools("claude", "gh", "git"))
+answers = []
+for home in sys.argv[2:]:
+    os.environ["HOME"] = home
+    answers.append(bundle.judge_hook(int(sys.argv[1])))
+print(json.dumps(answers))
+"""
+
+
+@test("reads_for: the judge hook read checks ~/.claude of the home folder, looked up at each call")
+def _():
+    with tree() as checkout, user_home() as (on_home, _on), user_home() as (off_home, off), \
+            user_home(live=False) as (bare_home, _bare):
+        _copy_board(checkout)
+        checkout.write(("session-board", "ask_reads.py"), ASK_READS)
+        off.note(HOOK_ID, "keep\n")
+        works(checkout, "the checkout the board lies in")
+        done = _python(checkout.path("session-board", "ask_reads.py"), [str(NOW), on_home, off_home, bare_home, on_home],
+                       on_home)
+        expect(done.returncode == 0, "the reads did not run:", done.returncode, done.stderr)
+        first, switched_off, bare, again = json.loads(done.stdout)
+        expect(first == [True, ""], "a ~/.claude in which the hook works:", first)
+        seen = oracle(off)
+        expect(seen is not None and switched_off == [False, seen[1]], "switched off in ~/.claude:", switched_off, seen)
+        expect(bare[0] is False and len(bare[1].split()) >= 3, "a home without .claude:", bare)
+        expect(again == [True, ""], "back to the first home:", again)
 
 
 @test("reads_for: the judge hook read asks the check, with the time it is given")

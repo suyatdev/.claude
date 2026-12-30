@@ -124,8 +124,9 @@ security boundary.
 SubagentStart and SubagentStop, matcher `compliance-judge|observability-judge`, `"async": true`.
 Tells the session board that a judge is running: Start makes one empty file (mode 0600) named
 `<judge>.<session id>.<agent id>` in `~/.local/state/session-board/judges/`, Stop removes it. It
-makes nothing when that folder is missing (the board is off), never writes through a link, accepts
-only IDs of 1 to 64 letters, digits, `_` or `-`, prints nothing and always exits 0. It does not see a
+makes nothing when that folder is missing (the board is off), never writes through a link at that name
+(a Start leaves alone whatever already lies there), accepts only IDs of 1 to 64 letters, digits, `_`
+or `-`, prints nothing and always exits 0. It does not see a
 judge that runs in a terminal pane of its own, and an interrupted judge's file stays until its
 session is cleared or closed. Switchable (`keep`). Spec: `docs/features/session-board.md`,
 "The judge hook" in Contract 5.

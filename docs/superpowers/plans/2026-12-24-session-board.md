@@ -1452,7 +1452,7 @@ the names of its tests R2a and R2e, `hooks/run-hook.test.sh` (section 7), `docs/
 **Interfaces — consumes:** `hook_state.build`, `hook_state.registrations`, `hook_state.LauncherProbe`, `catalog.load`,
 `hook_switches.load_rules`; `Reads.judge_hook` (part 4F).
 
-**Interfaces — produces:** in `collect.py` `judge_hook(now: int, root: str = ROOT_TREE) -> Tuple[bool, str]` (works or not,
+**Interfaces — produces:** in `collect.py` `judge_hook(now: int, root: str) -> Tuple[bool, str]` (works or not,
 and why not, in words), and `collect.py judge-hook` on the command line, which prints `on` or that sentence for
 `board.sh status`. In the object: `health.judges`.
 
@@ -1533,7 +1533,7 @@ and why not, in words), and `collect.py judge-hook` on the command line, which p
 **Break on purpose:** accept any ID → "an ID with a slash …"; do not look for the folder → "no judges folder …"; keep one
 `LauncherProbe` → "a launcher that change between two reads"; compare the matcher as text → "a matcher that lacks a judge".
 
-- [ ] **Step 11 (main session):** check, receipts, card, commit `feat(hooks): mark running judges for the session board`.
+- [x] **Step 11 (main session):** check, receipts, card, commit `feat(hooks): mark running judges for the session board`.
   Then the task's review.
 
 **Settled in Task 7:** Mark said yes to the one small call and to all the corrections of Step 9 (2026-12-29). The suites hold
@@ -1541,6 +1541,12 @@ more tests than the tables: `board-judge.test.sh` has 12 (the umask, a repeated 
 one object, 2 MB of input), `judge_hook.test.py` has 9. The test of `sys.path` in `collect.test.py` names both folders now, as
 part 4D says of `collect.py`. `hooks/lib/write-test-marker.test.py` has two red tests that are older than this task: they ask for
 the receipt call in `panes/dispatch-pane-agent.test.sh` and `panes/run-pane-agent.test.sh`.
+
+**Settled in the review of Task 7:** the board and `collect.py judge-hook` check the hook in `~/.claude` (`collect.live_tree()`,
+looked up at each call), not in the checkout the board lies in: Claude Code runs only the hooks of `~/.claude`. So a board
+started from this worktree says that judges are not tracked until the branch is merged and pulled, and that is true.
+`judge_hook(now, root)` has no default for `root`. A Start leaves alone whatever lies at the marker's name, a named pipe too. Mark
+said yes to correcting the comments of `hooks/pane-dispatch-guard.sh` and one sentence in the spec's Known limits (2026-12-29).
 
 ---
 

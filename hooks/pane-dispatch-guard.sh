@@ -5,8 +5,10 @@
 # Three-lane routing, NOT a security boundary — it fails OPEN on any parse
 # failure, missing/unreadable conf, no terminal, or a prior adapter failure
 # this session (cooldown flag): those cases exit 0 (allow in-process).
-#   Lane 1 — read-only helpers (inprocess-agents.conf): always in-process.
-#   Lane 2 — judges (redirect-agents.conf): always redirected to a pane.
+#   Lane 1 — every type in inprocess-agents.conf (the read-only helpers and
+#     both judges): always in-process.
+#   Lane 2 — a judge in redirect-agents.conf that lane 1 does not list:
+#     always redirected to a pane.
 #   Lane 3 — everything else (a governed worker): consult the session's
 #     recorded pane-split policy — inline allows, panes redirects, and no
 #     policy (missing or malformed) asks the user once (exit 2) instead of
@@ -83,7 +85,7 @@ if [ ! -t 0 ]; then payload=$(cat); fi
 subagent_type=$(printf '%s' "$payload" | "$JQ_BIN" -er '.tool_input.subagent_type // empty' 2>/dev/null) || exit 0
 [ -n "$subagent_type" ] || exit 0
 
-# Lane 1: read-only helpers ALWAYS run in-process (independent of terminal/policy).
+# Lane 1: the types listed there (read-only helpers, both judges) ALWAYS run in-process (independent of terminal/policy).
 if in_conf "$INPROCESS_CONF" "$subagent_type"; then exit 0; fi
 
 # Fail-open floor: no terminal, or a prior adapter failure this session -> allow.
@@ -108,7 +110,7 @@ for key in "$sid" "$env_sid" nosession; do
   fi
 done
 
-# Lane 2: judges are ALWAYS paned, regardless of policy.
+# Lane 2: a judge that lane 1 did not let through is ALWAYS paned, regardless of policy.
 if in_conf "$CONF" "$subagent_type"; then
   {
     printf 'pane-dispatch-guard: "%s" is a judge — it always runs in its own terminal pane (%s), never in-process.\n' "$subagent_type" "$term"

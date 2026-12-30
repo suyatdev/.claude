@@ -50,7 +50,7 @@ def reads_for(config: Config, tools: Tools) -> Reads:
         trees=lambda: collect.trees(tools, main),
         card=collect.read_card,
         pulls=lambda: github.read(tools, config.repo),
-        judge_hook=lambda now: collect.judge_hook(now),
+        judge_hook=lambda now: collect.judge_hook(now, collect.live_tree()),
         offered=collect.offered,
         names=collect.card_names,
     )

@@ -1,6 +1,6 @@
 ---
 name: dispatching-pane-agents
-description: Use when dispatching a substantial subagent — a judge, a plan-task implementer, general-purpose, or a parallel fan-out — so it runs as a headless Claude session in a terminal pane via dispatch-pane-agent.sh, when reading its result file, and when choosing this session's pane-split policy. Not for Explore/Plan or other read-only helpers (those stay in-process via the Agent tool) and not for the context handoff (automatic, hook-owned).
+description: Use when dispatching a substantial subagent — a plan-task implementer, general-purpose, or a parallel fan-out — so it runs as a headless Claude session in a terminal pane via dispatch-pane-agent.sh, when reading its result file, and when choosing this session's pane-split policy. Not for Explore/Plan, other read-only helpers or the two judges (those stay in-process via the Agent tool; panes/inprocess-agents.conf lists them) and not for the context handoff (automatic, hook-owned).
 ---
 
 # Dispatching Pane Agents

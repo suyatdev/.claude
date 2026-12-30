@@ -1092,10 +1092,9 @@ setting, `inputNeededNotifEnabled`). Links to pull requests, checks, review comm
 
 ### Known limits
 
-- **Judges show only while they run inside the session.** The committed `panes/inprocess-agents.conf` names only `Explore` and
-  `Plan`, so a fresh copy of this repo sends both judges to terminal panes of their own, which the board cannot see. Task 7
-  commits the two lines that keep them inside. If judges are ever sent back to panes, they vanish from the cards, and no
-  banner comes.
+- **Judges show only while they run inside the session.** `panes/inprocess-agents.conf` names both judges, and that keeps them
+  inside. A judge in a terminal pane of its own is one the board cannot see. If judges are ever sent back to panes, they
+  vanish from the cards, and no banner comes.
 - A judge that was interrupted, or that ended while its hook was off, stays on its card until the session is cleared or
   closed.
 - Clearing a session and starting other work without renaming it leaves the old link in place, with no "Check link", unless
@@ -1179,7 +1178,7 @@ Task 11, Claude's ranking.
   named by the folder now, and remembered), "No card" and "Check link" with both its reasons
 - [x] Task 5 — `server.py` and its checks
 - [x] Task 6 — `index.html`, by touch and by keyboard
-- [ ] Task 7 — Commit the two judge lines in `panes/inprocess-agents.conf`. Then `board-judge.sh`; its entries in `switch-rules.conf`,
+- [x] Task 7 — Commit the two judge lines in `panes/inprocess-agents.conf`. Then `board-judge.sh`; its entries in `switch-rules.conf`,
   `catalog.json` (and the counts its test pins), the generated guide, `hooks/README.md` and `settings.json`. Then the check
   that tells the page when that hook would not run, for both events and both judges
 - [ ] Task 8 — `board.sh`, the launchd template, the `PORTS.md` row for 8424 in the primary checkout, the README roadmap line

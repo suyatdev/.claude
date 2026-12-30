@@ -10,8 +10,9 @@
 #     digits, "_" and "-" -- checked for both IDs, on Start AND on Stop (a Stop with a path in its ID must
 #     not remove a file outside the folder);
 #   * after EVERY case, in one place (run_hook): nothing on stdout, nothing on stderr, exit 0, over within 5 s;
-#   * what lies at the name already (a link, a folder), input that is not exactly one object, a folder
-#     the hook cannot write to, a closed stdin;
+#   * what lies at the name already (a link, a folder, a named pipe or a link to one, a file with content and
+#     an old time): a Start opens none of them; input that is not exactly one object, a folder the hook cannot
+#     write to, a closed stdin;
 #   * the hook behind hooks/run-hook.sh with a "keep" switch note (a COPY of the launcher in a temp folder).
 #
 # Every case runs with HOME set to a fresh folder from mktemp -d, so the real ~/.local/state is never read or
@@ -465,6 +466,48 @@ t_launcher() {
   RUN_CMD=("$HOOK")
 }
 
+# release <pipe>: lets go of a writer that a run past its time limit may have left waiting on the pipe
+release() { [ "$TIMED" -eq 0 ] || : <>"$1"; }
+
+t_named_pipe() {
+  local n="compliance-judge.$SID.$AID" before target was
+  # a pipe at the name: opening it for writing would wait for a reader that never comes
+  new_home
+  mkfifo -m 640 "$J/$n" || fatal "mkfifo failed"
+  before="$(snap "$H")"
+  run_hook "start over a named pipe" "$START"
+  release "$J/$n"
+  [ -p "$J/$n" ] && [ ! -L "$J/$n" ] || note "start over a named pipe: there is no pipe at the name any more"
+  unchanged "start over a named pipe" "$before" "$H"
+  run_hook "stop on a named pipe" "$STOP"
+  names_are "stop on a named pipe" ""
+  # a link to a pipe outside the folder
+  new_home; target="$TMP/pipe.$$.$RANDOM"
+  mkfifo -m 640 "$target" || fatal "mkfifo failed"
+  ln -s "$target" "$J/$n"
+  before="$(snap "$H")"; was="$(stat -f '%p %m' "$target")"
+  run_hook "start over a link to a named pipe" "$START"
+  release "$target"
+  [ -L "$J/$n" ] && [ "$(readlink "$J/$n")" = "$target" ] || note "start over a link to a named pipe: the link is not what it was"
+  [ -p "$target" ] && [ "$(stat -f '%p %m' "$target")" = "$was" ] || note "start over a link to a named pipe: the pipe is not what it was"
+  unchanged "start over a link to a named pipe" "$before" "$H"
+  run_hook "stop on a link to a named pipe" "$STOP"
+  release "$target"
+  [ -p "$target" ] || note "stop on a link to a named pipe: the pipe it points to is gone"
+}
+
+t_old_file() {
+  local n="compliance-judge.$SID.$AID" was now
+  new_home
+  printf 'keep' >"$J/$n"; chmod 640 "$J/$n"; touch -t 202001020304.05 "$J/$n"
+  was="$(stat -f '%p %m %z' "$J/$n")"
+  run_hook "start over a file with content and an old time" "$START"
+  now="$(stat -f '%p %m %z' "$J/$n")"
+  [ "$(cat "$J/$n")" = keep ] || note "start over a file with content: the content changed"
+  [ "$now" = "$was" ] || note "start over a file with an old time: mode, time, size are $now, were $was"
+  names_are "start over a file with content and an old time" "$n"
+}
+
 # ---------------------------------------------------------------- run
 
 run_test() { # name, function
@@ -488,6 +531,8 @@ run_test "the file is 0600 whatever the umask" t_umask
 run_test "a repeated start, a stop without a file and a start over a file that is there are quiet" t_repeat
 run_test "a link or a folder at the name is not written through, and a stop removes at most the link" t_link_or_folder
 run_test "more than one object, an array, and 2 MB of input make nothing" t_not_one_object
+run_test "a start over a named pipe or a link to one is over at once and opens nothing, and a stop removes the pipe" t_named_pipe
+run_test "a start over a file with content and an old time leaves its content, time and mode" t_old_file
 
 # ================================================================ tally
 printf '%d/%d passed' "$pass" "$((pass+fail))"
