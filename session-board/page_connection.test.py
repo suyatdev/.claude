@@ -25,7 +25,9 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(_HERE)  # `-I` keeps this folder off sys.path; appended, never put in front
 
 import page_kit as pk  # noqa: E402
+from moves_kit import note, press  # noqa: E402
 
+LOST = "That did not reach the board. Try again."
 kit, expect, test = pk.kit, pk.expect, pk.kit.test
 card, obj_of, at, NOW, BREAKS = pk.card, pk.obj_of, pk.at, pk.NOW, pk.BREAKS
 CONNECTED = "Connected, sessions last read at "
@@ -437,6 +439,78 @@ def _token():
             board.step(500)
         expect(board.gate.count("/") == 3, "the page loaded", board.gate.count("/"), "times: a refused token must reload once, not twice")
         expect(board.asks() and len(board.asks()) > 3, "it stopped trying")
+
+
+MINE, SENTENCE, ELSEWHERE = "his words, not saved yet", "That note cannot be saved just now.", "Written elsewhere"
+UNSAVED = ("typed and not left", "its save failed", "its save on its way")
+
+
+def field(board) -> str:
+    return board.ev("document.getElementById('focus').value")
+
+
+def leave_unsaved(board, how: str) -> None:
+    """His note is on the page and the board does not hold it: typed, its save failed, or its save is on its way."""
+    if how == UNSAVED[0]:
+        board.tab.type_into("#focus", MINE)
+        return
+    if how == UNSAVED[1]:
+        board.engine.raises["note"] = lambda: pk.sk.Refused(400, "bad_request", SENTENCE)
+    else:
+        board.gate.set_mode("silent")  # the save reaches the gate and is never answered
+    note(board, MINE)()
+    pk.sk.wait_for(lambda: len(board.posts()) == 1, "the save to reach the gate")
+    if how == UNSAVED[1]:
+        board.wait_text("#trouble", SENTENCE)
+        del board.engine.raises["note"]
+    else:
+        board.gate.set_mode("open")
+
+
+def reload_for_token(board, loads: int, token: str) -> None:
+    """Another token and a cut stream, without letting the page's clock run on: the page asks, is refused, loads again."""
+    board.run.srv.token = token * 43
+    board.gate.cut()
+    board.settle()
+    board.forward(500)
+    pk.sk.wait_for(lambda: board.gate.count("/") == loads, "the page to be loaded {} times".format(loads))
+    board.wait("__net.boards() >= 1", "the first board after the reload")
+    board.wait_text("#connection", lambda text: (text or "").startswith(CONNECTED))
+
+
+@test("connection: a reload for a refused token keeps a note that is not saved")
+def _reload_keeps_note():
+    for how in UNSAVED:
+        with pk.open_board(OBJ, allow=BREAKS + (pk.STATUS_400,)) as board:
+            leave_unsaved(board, how)
+            tried = len(board.engine.named("note"))
+            reload_for_token(board, 2, "y")
+            expect(field(board) == MINE and board.text("#trouble") == LOST, how, ": after the reload the field says", field(board),
+                   "and #trouble", board.text("#trouble"))
+            board.publish(obj_of(OBJ["cards"], focus=ELSEWHERE))
+            expect(pk.sk.holds_for(lambda: field(board) == MINE, pk.NEGATIVE), how, ": a board with another note changed the field (NEGATIVE):", field(board))
+            expect(board.text("#trouble") == LOST, how, ": the words went with that board:", board.text("#trouble"))
+            board.ev("document.getElementById('focus').focus(); true")
+            press(board, "Enter")
+            pk.sk.wait_for(lambda: board.engine.named("note")[tried:] == [(MINE,)], how + ": Enter to save his text once (saved: {})".format(board.engine.named("note")[tried:]))
+            board.wait_text("#trouble", "")
+            reload_for_token(board, 3, "z")
+            expect(field(board) == ELSEWHERE and board.text("#trouble") == "", how, ": a second reload with nothing unsaved shows", field(board), "and", board.text("#trouble"))
+
+
+@test("connection: a note that was saved after all is not called lost after the reload")
+def _reload_saved_after_all():
+    for how in UNSAVED:
+        with pk.open_board(OBJ, allow=BREAKS + (pk.STATUS_400,)) as board:
+            leave_unsaved(board, how)
+            board.engine.current = obj_of(OBJ["cards"], focus=MINE)  # the save did reach the board; no board has told this page yet
+            tried = len(board.engine.named("note"))
+            reload_for_token(board, 2, "y")
+            expect(field(board) == MINE and board.text("#trouble") == "", how, ": the field says", field(board), "and #trouble", board.text("#trouble"))
+            expect(pk.sk.holds_for(lambda: board.text("#trouble") == "" and len(board.engine.named("note")) == tried, pk.NEGATIVE),
+                   how, ": words or a save after the reload (NEGATIVE):", board.text("#trouble"))
+            board.publish(obj_of(OBJ["cards"], focus=ELSEWHERE))
+            board.wait("document.getElementById('focus').value === " + repr(ELSEWHERE), "the next board to change the field")
 
 
 # ------------------------------------------------------------------ before the first board

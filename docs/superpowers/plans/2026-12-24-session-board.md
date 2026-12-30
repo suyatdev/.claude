@@ -1338,7 +1338,7 @@ this order before `page_live.js`, under 400 lines like every part; the style goe
 - While he holds a card near the upper or lower edge of the window, the page scrolls by itself (Mark ruled on 2026-12-28).
 - While a finger is down or a menu is open, the newest board waits and is drawn afterwards. The list he sees at that moment,
   without the Done cards, is what `order` sends. The page draws his list at once and keeps it until a board arrives.
-- No reply: wait 3 seconds for a board, then say `That did not reach the board. Try again.` An error answer shows the
+- No reply: wait 3 seconds for a board that shows what was sent, then say `That did not reach the board. Try again.` An error answer shows the
   server's sentence.
 - The menu is a `role="menu"` with real buttons: arrows, Home, End and Escape work, and the focus returns to the card's menu
   button. "Link to a card" opens a second list in the same place, from `GET /api/links`.
@@ -1358,7 +1358,7 @@ this order before `page_live.js`, under 400 lines like every part; the style goe
 | `menu: Keep this link, or Keep "No card", sends true` | `check_link` with and without `link` |
 | `menu: Keep is there only if the card asked when the menu opened` | `check_link` turns true while it is open → no Keep until it is opened again |
 | `pin: the mark shows the number, one tap releases it` | `pin` 3 → the mark says 3, its label `Pinned at place 3. Release`; a tap → `"order": null` |
-| `reply: a lost one waits 3 seconds for the stream; a board in time says nothing` | No reply, no board: words at 3 seconds, none at 2.5; a board after 1 second: none at all |
+| `reply: a lost one waits 3 seconds for the stream; a board in time says nothing` | No reply, no board: words at 3 seconds, none at 2.5; a board after 1 second that shows the move: none at all |
 | `reply: an error shows the server's sentence` | 404 `card_gone` → its `message`, word for word, and the list from before |
 
 Added to the table while building:
@@ -1386,12 +1386,38 @@ Added to the table while building:
 | `focus note: a board with the text of a failed save ends the error` | The next board may change the field again |
 | `focus note: a saved note does not go back to the old one while a menu is open` | The board with the new note waits → the field keeps his text; the same while he drags |
 
+Added after the review (`page_menu.test.py`, or the suite that is named):
+
+| Test | Given → expected |
+|---|---|
+| `connection: a reload for a refused token keeps a note that is not saved` (`page_connection`) | Typed, failed or on its way → the text and the words are there after the reload, Enter saves it once; kept for one reload only |
+| `connection: a note that was saved after all is not called lost after the reload` (`page_connection`) | The first board holds his text → no words, nothing sent |
+| `reply: a board that does not show the move does not answer for it` | A move, a release, a name, "No card", Keep → the words come at 3 seconds; for "What the folder says" any board is an answer |
+| `reply: a board that shows the move answers for it, also when other cards have gone` | Its place is counted without the cards that are gone or Done; the moved card itself gone → no words |
+| `reply: a later board that shows the move takes the words away` | One without the move leaves them |
+| `reply: the words about a note stay when a move works, and the other way round` | Both at once: the note's words first |
+| `focus note: a save that failed is not sent again by hiding the page` | Hidden and shown: no `POST`; one more letter and hidden: sent once |
+| `focus note: a save that failed is not sent again by leaving the window, but by leaving the field` | Another tab comes to the front: no `POST`; the Tab key: sent once |
+| `focus note: words about a note are said to a screen reader too` | An error answer and a lost one → `#say` has them |
+| `link menu: an empty list of names is said` | `[]` → `No feature cards were found.` |
+| `drag: Escape ends it and leaves the note he is typing alone` (`page_moves`) | The card goes back, the text stays, Enter saves it |
+| `drag: held at the very edge of the window the page stops at the end of the list` (`page_moves`) | 5 pixels and 1 pixel from the edge, 20 seconds → not past the end from before the drag |
+| `drop: the pin marks show the places of his list until the next board` (`page_moves`) | After an error answer the old numbers come back |
+| `moves: the handle is no stop for the keyboard` (`page_moves`) | `tabindex="-1"`, `aria-hidden="true"` |
+
+`stream: a beat comes every BEAT seconds also while the board changes all the time` (`server_live.test.py`) wants at least 5 of its 15
+objects, not each: on a busy Mac the stream rightly sends only the newest.
+
 **Settled while building**
 
 - One main pointer; with a mouse the left button. A drag that is cancelled in any way sends nothing. The cards do not flow while he drags: the held
   card follows, and a bar stands where it would land.
 - What the menu offers is decided when it opens. Tab, a tap outside and a hidden page close it; a tap outside presses nothing else.
 - An answer to an older sending of its kind (note; move or link) changes nothing.
+- An unsaved note goes through the reload for a refused token in `sessionStorage`, for that one reload, and counts afterwards as one whose
+  save failed. Such a note is not sent by hiding the page or by leaving the window; Enter, leaving the field or a new letter sends it.
+- The words about a note and those about a move or link are kept apart; a sending that works takes away only those of its kind.
+- Until a board or an error answers a drop, the dropped card and every pinned card show their place in his list.
 - After a lost reply his list stays on the screen until the next board; only an error answer brings the board's list back at once.
 - Known, no test: iPhone's text selection and callout on the handle, `100dvh` with the address bar, and how fast 600 pixels a second feel. Task 9 looks.
 - Seen once in 12 runs of `page_moves.test.py`: Chrome quit by itself while a new tab was opened, and that one test was red. Not seen again in
@@ -1406,7 +1432,7 @@ lifts"; send the list the board has now → the same test; drop the wait of 3 se
 - [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
 - [x] **Main session.** Checked, receipts, card. Commit `feat(session-board): dragging, pins and the menu`. Then the task's
   review.
-- [ ] **Review of Task 6.** Not done yet; the box of Task 6 in the card waits for it.
+- [x] **Review of Task 6.** No blocker, four findings to fix and five small ones, all fixed, tests first; what they changed stands above.
 
 ---
 

@@ -271,7 +271,7 @@ def _lost_reply():
             board.gate.set_mode("silent")
 
             def newer() -> None:
-                board.publish(obj_of(lineup("dcba", "x")))
+                board.publish(obj_of(lineup("bacd", "x", a={"pin": 2})))  # a board that shows the move
             lose(board, lambda: choose(board, "a", "Down"), newer if in_time else None)
             if in_time:
                 expect(sk.holds_for(lambda: trouble(board) == "" and board.text("#say") != LOST, NEGATIVE),
@@ -291,7 +291,7 @@ def _refused_reply():
 
                 def late() -> None:  # a board in time says nothing; a heartbeat is none, and for the note a board needs his text
                     if in_time:
-                        board.publish(obj_of(lineup("dcba", "x"), focus="his text"))
+                        board.publish(obj_of(lineup("bacd", "x", a={"pin": 2}, b={"link": None}), focus="his text"))  # shows all three
                         return
                     board.wait("__net.beats() >= {}".format(beats + 2), "two heartbeats")
                     if name == "note":
@@ -302,6 +302,118 @@ def _refused_reply():
                            name + ": a board in time did not stop the words (NEGATIVE):", trouble(board))
                 else:
                     board.wait_text("#trouble", LOST)
+
+
+BASE = {"a": {"check_link": True}, "b": {"link": "old-link"}, "c": {"pin": 3}}
+SAYS_NOTE, NONE_FOUND, FIRST = "That note cannot be saved just now.", "No feature cards were found.", "first try"
+
+
+def world(order: str = "abcd", done: str = "x", **changes) -> dict:
+    """A board of the cards a, b, c, d in this order, with the fields of BASE, and these fields changed by card."""
+    fields = {id_: dict(one) for id_, one in BASE.items()}
+    for id_, one in changes.items():
+        fields.setdefault(id_, {}).update(one)
+    return obj_of(lineup(order, done, **fields))
+
+
+def link_names(board: pk.Board) -> None:
+    choose(board, "b", "Link to a card")
+    wait_entries(board, FIXED + list(board.engine.offer))
+
+
+# what a test of a lost reply does: (what is done before the gate goes silent, the one pick that is sent, the board that shows it)
+KINDS = {
+    "a move": (None, lambda board: choose(board, "a", "Down"), lambda: world("bacd", a={"pin": 2})),
+    "a release": (None, lambda board: choose(board, "c", "Release pin"), lambda: world(c={"pin": None})),
+    "a name": (link_names, lambda board: pick(board, "zeta card"), lambda: world(b={"link": "zeta card"})),
+    "No card": (link_names, lambda board: pick(board, "No card"), lambda: world(b={"link": None})),
+    "Keep": (None, lambda board: choose(board, "a", "Keep this link"), lambda: world(a={"check_link": False})),
+    "What the folder says": (link_names, lambda board: pick(board, FIXED[0]), None),
+}
+
+
+def lost_with(board: pk.Board, kind: str, answer) -> None:
+    """Sends this kind with the reply lost; `answer` (a board) comes after 1 second, none if None."""
+    prep, act, _shows = KINDS[kind]
+    board.engine.offer = ["zeta card", "alpha card"]
+    if prep:
+        prep(board)
+    board.gate.set_mode("silent")
+    lose(board, lambda: act(board), (lambda: board.publish(answer)) if answer is not None else None)
+
+
+def said_nothing(board: pk.Board, what: str) -> None:
+    expect(sk.holds_for(lambda: trouble(board) == "" and board.text("#say") != LOST, NEGATIVE), what, "(NEGATIVE):", trouble(board))
+
+
+@test("reply: a board that does not show the move does not answer for it")
+def _board_without_it():
+    for kind in KINDS:
+        with pk.open_board(world()) as board:
+            lost_with(board, kind, world("dcba"))
+            if kind == "What the folder says":  # any board answers it
+                said_nothing(board, kind + ": a board in time did not stop the words")
+                continue
+            board.wait_text("#trouble", LOST)
+            board.wait_text("#say", LOST)
+    with pk.open_board(world()) as board:  # a link to a card that is Done now has not been answered; only a card that is gone is
+        lost_with(board, "a name", world("acd", done="xb"))
+        board.wait_text("#trouble", LOST)
+
+
+@test("reply: a board that shows the move answers for it, also when other cards have gone")
+def _board_with_it():
+    cases = [(kind, KINDS[kind][2]() if KINDS[kind][2] else world("dcba")) for kind in KINDS]
+    cases += [("a move", world("acd", done="xb", a={"pin": 1})), ("a move", world("bcd")), ("a move", world("bcd", done="xa")),
+              ("a name", world("acd")), ("No card", world("acd"))]
+    for kind, answer in cases:
+        with pk.open_board(world()) as board:
+            lost_with(board, kind, answer)
+            said_nothing(board, "{}: a board that shows it did not stop the words ({})".format(kind, ids(board)))
+
+
+@test("reply: a later board that shows the move takes the words away")
+def _later_board():
+    for kind in ("a move", "No card"):
+        with pk.open_board(world()) as board:
+            lost_with(board, kind, None)
+            board.wait_text("#trouble", LOST)
+            board.publish(world("dcba"))
+            expect(sk.holds_for(lambda: trouble(board) == LOST, NEGATIVE), kind, ": a board without it took the words away (NEGATIVE):", trouble(board))
+            board.publish(KINDS[kind][2]())
+            board.wait_text("#trouble", "")
+
+
+@test("reply: the words about a note stay when a move works, and the other way round")
+def _words_per_kind():
+    with pk.open_board(world(), allow=(pk.STATUS_400, STATUS_404)) as board:
+        board.engine.raises["note"] = lambda: sk.Refused(400, "bad_request", SAYS_NOTE)
+        note(board, FIRST)()
+        board.wait_text("#trouble", SAYS_NOTE)
+        choose(board, "a", "Down")
+        wait_sent(board, "/api/pin", 1)
+        board.idle()
+        expect(sk.holds_for(lambda: trouble(board) == SAYS_NOTE, NEGATIVE), "a move that worked took away the words about the note (NEGATIVE):", trouble(board))
+        board.engine.raises["drop"] = lambda: sk.Refused(404, "card_gone", GONE)
+        choose(board, "c", "Up")
+        board.wait_text("#trouble", SAYS_NOTE + " " + GONE)
+        del board.engine.raises["note"]
+        board.ev("document.getElementById('focus').focus(); true")
+        press(board, "Enter")
+        board.wait_text("#trouble", GONE)
+        del board.engine.raises["drop"]
+        choose(board, "d", "Up")
+        board.wait_text("#trouble", "")
+
+
+@test("link menu: an empty list of names is said")
+def _no_names():
+    with pk.open_board(world()) as board:
+        board.engine.offer = []
+        choose(board, "b", "Link to a card")
+        sk.wait_for(lambda: NONE_FOUND in (board.text("#menu") or ""), "the sentence for a list without names, in the menu")
+        board.wait_text("#say", NONE_FOUND)
+        expect(entries(board) == FIXED and UNREAD not in (board.text("#menu") or ""), "the menu holds", entries(board), board.text("#menu"))
 
 
 @test("reply: the late answer to an older move changes nothing")
@@ -426,6 +538,71 @@ def _saved_note_stays():
             if how == "handle":
                 hand.up()
             expect(board.posts() == [{"text": "New note"}], how + ": the notes sent were", board.posts())
+
+
+@test("focus note: a save that failed is not sent again by hiding the page")
+def _failed_save_not_resent():
+    with pk.open_board(obj_of(lineup(done="x"), focus="Start"), allow=(pk.STATUS_400,)) as board:
+        board.engine.raises["note"] = lambda: sk.Refused(400, "bad_request", SAYS_NOTE)
+        note(board, FIRST)()
+        board.wait_text("#trouble", SAYS_NOTE)
+        board.publish(obj_of(lineup(done="x"), focus="Written elsewhere"))
+        board.hide()
+        board.hide(False)
+        board.wait("__net.boards() >= 3", "the page to be given a board after it was shown again")
+        expect(sk.holds_for(lambda: len(board.posts()) == 1 and board.ev("document.getElementById('focus').value") == FIRST
+                            and trouble(board) == SAYS_NOTE, NEGATIVE),
+               "hiding the page sent the failed note again, or took the text or the words away (NEGATIVE):", board.posts(), trouble(board))
+        del board.engine.raises["note"]
+        board.ev("(function () { var f = document.getElementById('focus'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); })()")
+        board.tab.send("Input.insertText", {"text": "!"})
+        board.hide()
+        sk.wait_for(lambda: len(board.posts()) == 2, "a letter and then hiding to send the note once (sent: {})".format(board.posts()))
+        sk.wait_for(lambda: len(board.engine.named("note")) >= 2, "the engine to be given the note after the new letter")
+        expect(board.engine.named("note")[1:] == [(FIRST + "!",)], "the note sent after the new letter:", board.engine.named("note"))
+
+
+def leave_window(board: pk.Board) -> None:
+    """Another tab comes to the front and goes again: the field gets a `blur` and stays the active element, the page is not hidden."""
+    board.ev("(function () { var f = document.getElementById('focus'); f.focus(); window.__left = 0;"
+             " f.addEventListener('blur', function () { if (document.activeElement === f) window.__left += 1; }, {once: true}); })()")
+    other = board.tab.send("Target.createTarget", {"url": "about:blank"})["targetId"]
+    board.wait("window.__left === 1", "the field to be told that the window was left")
+    board.tab.send("Target.closeTarget", {"targetId": other})
+    board.tab.send("Page.bringToFront", {})
+    board.wait("document.hasFocus()", "the window to have the focus again")
+
+
+@test("focus note: a save that failed is not sent again by leaving the window, but by leaving the field")
+def _failed_save_other_window():
+    with pk.open_board(obj_of(lineup(done="x"), focus="Start"), allow=(pk.STATUS_400,)) as board:
+        board.engine.raises["note"] = lambda: sk.Refused(400, "bad_request", SAYS_NOTE)
+        board.tab.type_into("#focus", FIRST)
+        leave_window(board)
+        board.wait_text("#trouble", SAYS_NOTE)
+        expect(len(board.posts()) == 1, "leaving the window with a new note did not send it once:", board.posts())
+        board.publish(obj_of(lineup(done="x"), focus="Written elsewhere"))
+        leave_window(board)
+        expect(sk.holds_for(lambda: len(board.posts()) == 1 and board.ev("document.getElementById('focus').value") == FIRST
+                            and trouble(board) == SAYS_NOTE, NEGATIVE),
+               "leaving the window sent the failed note again, or took the text or the words away (NEGATIVE):", board.posts(), trouble(board))
+        del board.engine.raises["note"]
+        press(board, "Tab")
+        sk.wait_for(lambda: board.engine.named("note")[1:] == [(FIRST,)], "leaving the field to send the note once")
+        board.wait_text("#trouble", "")
+
+
+@test("focus note: words about a note are said to a screen reader too")
+def _note_words_said():
+    with pk.open_board(obj_of(lineup(done="x"), focus="Start"), allow=(pk.STATUS_400,)) as board:
+        board.engine.raises["note"] = lambda: sk.Refused(400, "bad_request", SAYS_NOTE)
+        note(board, FIRST)()
+        board.wait_text("#say", SAYS_NOTE)
+    with pk.open_board(obj_of(lineup(done="x"), focus="Start")) as board:
+        board.gate.set_mode("silent")
+        lose(board, note(board, FIRST))
+        board.wait_text("#trouble", LOST)
+        board.wait_text("#say", LOST)
 
 
 @test("menu: a page that gets hidden closes it, and the newest board is there")

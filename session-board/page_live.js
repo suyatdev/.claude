@@ -46,6 +46,7 @@ function reloadOnce() {
   } catch (err) {
     return false;
   }
+  keepNote();
   location.reload();
   return true;
 }
@@ -172,7 +173,7 @@ function visibility() {
   if (!document.hidden) return wake();
   endDrag(false);
   closeMenu();
-  commit();
+  commit(true);
   stopAll();
 }
 
@@ -190,7 +191,8 @@ function wire() {
     typed(field);
   });
   field.addEventListener('keydown', noteKey);
-  field.addEventListener('blur', commit);
+  // A blur that leaves the field the active element is the window losing the front, not him leaving the field.
+  field.addEventListener('blur', () => commit(document.activeElement === field));
   wireMoves();
   wireMenu();
   document.addEventListener('visibilitychange', visibility);
@@ -201,6 +203,7 @@ function wire() {
 
 function start() {
   wire();
+  restoreNote();
   update({paceFrom: Date.now(), pulse: Date.now()});
   redraw();
   if (!document.hidden) wake();

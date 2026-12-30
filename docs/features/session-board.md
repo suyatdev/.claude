@@ -1178,7 +1178,7 @@ Task 11, Claude's ranking.
 - [x] Task 4 — `store.py`, `watch.py`, `collect.py`, with the backup read, the word `shell`, all three kinds of link (picked,
   named by the folder now, and remembered), "No card" and "Check link" with both its reasons
 - [x] Task 5 — `server.py` and its checks
-- [ ] Task 6 — `index.html`, by touch and by keyboard
+- [x] Task 6 — `index.html`, by touch and by keyboard
 - [ ] Task 7 — Commit the two judge lines in `panes/inprocess-agents.conf`. Then `board-judge.sh`; its entries in `switch-rules.conf`,
   `catalog.json` (and the counts its test pins), the generated guide, `hooks/README.md` and `settings.json`. Then the check
   that tells the page when that hook would not run, for both events and both judges

@@ -1,12 +1,17 @@
 // Page part 2 of 6: the state and the drawing of the document, and the one gate for boards; it needs the words, and drawNote from page_note.js.
 let state = {
   board: null, skew: 0, down: false, frozen: 0, run: 0, liveSince: 0, quiet: 0, paceFrom: 0, pulse: 0,
-  marked: '', say: '', trouble: '', note: {sent: null, pending: null, draft: null},
-  held: false, waiting: null, order: null, menu: null,
+  marked: '', say: '', trouble: {note: '', board: ''}, lostShows: null, note: {sent: null, pending: null, draft: null, failed: false},
+  held: false, waiting: null, order: null, moved: [], menu: null,
 };
 
 function update(patch) {
   state = Object.assign({}, state, patch);
+}
+
+// The patch that sets the words of one kind (the note, or a move or link) and leaves the other kind's words alone.
+function kindWords(kind, words) {
+  return {trouble: Object.assign({}, state.trouble, {[kind]: words})};
 }
 
 function shownNow() {
@@ -22,22 +27,28 @@ function newest() {
   return state.waiting || state.board;
 }
 
-// What is on the screen, in the order he sees it.
+// What is on the screen, in the order he sees it. Until a board answers a drop, the dropped cards and the pinned ones show
+// their place in his list.
 function shownCards() {
-  return state.board ? arrange(state.board.cards, state.order) : [];
+  if (!state.board) return [];
+  const cards = arrange(state.board.cards, state.order);
+  if (!state.order) return cards;
+  const places = cards.filter((card) => !isDone(card)).map((card) => card.id);
+  const marked = (card) => !isDone(card) && (state.moved.includes(card.id) || isPinned(card));
+  return cards.map((card) => (marked(card) ? Object.assign({}, card, {pin: places.indexOf(card.id) + 1}) : card));
 }
 
 // The one place where a board that arrives is drawn or waits: a hand on a handle, or an open menu, holds it back. A board
 // that arrives ends his order; the order of a drop that is still to come is set when he lets go.
 function admit(board) {
   if (state.held) update({waiting: board});
-  else update({board, waiting: null, order: null});
+  else update({board, waiting: null, order: null, moved: []});
 }
 
 // He lets go (a drop, a cancel, a closed menu): the board that waited is drawn, after a drop in his order.
 function release(order) {
   const next = state.waiting;
-  update({held: false, waiting: null, board: next || state.board, order: order || (next ? null : state.order)});
+  update({held: false, waiting: null, board: next || state.board, order: order || (next ? null : state.order), moved: next ? [] : state.moved});
   redraw();
 }
 
@@ -129,6 +140,11 @@ function drawTools(box, card) {
     setText(box.children[i], tools[role][1]);
     setOrDrop(box.children[i], 'aria-disabled', tools[role][2]);
   });
+  const handle = box.querySelector('[data-role="handle"]');
+  if (handle) {
+    setAttr(handle, 'tabindex', '-1');
+    setAttr(handle, 'aria-hidden', 'true');
+  }
   const menu = box.querySelector('[data-role="menu"]');
   setAttr(menu, 'aria-haspopup', 'menu');
   setAttr(menu, 'aria-expanded', state.menu === card.id ? 'true' : 'false');
@@ -200,7 +216,7 @@ function drawCards(cards, now, down, marked) {
 }
 
 function draw(board, now, down) {
-  setText($('trouble'), state.trouble);
+  setText($('trouble'), troubleWords(state.trouble));
   setText($('say'), state.say);
   setText($('connection'), connectionWords(board, down, now));
   setFlag($('connection'), 'data-down', down);
@@ -209,7 +225,7 @@ function draw(board, now, down) {
   setText($('merge'), mergeWords(board.health, board.merge, now));
   drawList($('banners'), bannerWords(board, now), 'p');
   drawList($('bottom'), bottomWords(board, now), 'p');
-  drawCards(arrange(board.cards, state.order), now, down, state.marked);
+  drawCards(shownCards(), now, down, state.marked);
   drawNote(newest());
 }
 

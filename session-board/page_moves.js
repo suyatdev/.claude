@@ -18,10 +18,11 @@ function bodyMessage(res) {
 }
 
 // A sending has a number, and the answer to an older one of its kind changes nothing. A reply that does not come, or a
-// connection that fails at once, is judged after LOST_WAIT: a board that came in between says it better than words.
+// connection that fails at once, is judged after LOST_WAIT: a board that came in between says it better than words, if it
+// shows what was sent (`how.shows`).
 function send(path, body, how) {
   const n = ++sendCount;
-  const rec = {kind: how.kind, text: how.text, seen: false, over: false, abort: new AbortController(), wait: 0};
+  const rec = {kind: how.kind, shows: how.shows, seen: false, over: false, abort: new AbortController(), wait: 0};
   sendings.set(n, rec);
   newestSending[how.kind] = n;
   const settle = (verdict) => {
@@ -41,42 +42,49 @@ function send(path, body, how) {
   fetch(path, init).then(reply, () => {});
 }
 
-// A board has come in: every sending of its kind that it could answer is seen.
+// A board has come in: every sending that it shows is seen, and so are the words about a lost move that it shows, which go.
 function seeBoard(board) {
   sendings.forEach((rec) => {
-    if (rec.kind !== 'note' || rec.text === noteOf(board)) rec.seen = true;
+    if (rec.shows(board)) rec.seen = true;
   });
+  if (state.lostShows && state.lostShows(board)) update(Object.assign({lostShows: null}, kindWords('board', '')));
 }
 
-// The words, said where he reads and where a screen reader does.
-function tell(words) {
-  update({trouble: words, say: words});
+// The words of one kind, said where he reads and where a screen reader does.
+function tell(kind, words) {
+  update(Object.assign({say: words}, kindWords(kind, words)));
   redraw();
 }
 
 // A move that the board refused: his list goes and the newest board comes back, as soon as nothing is held.
 function refuse(words) {
-  update({waiting: state.held ? newest() : null});
-  if (!state.held) update({board: newest(), order: null});
-  tell(words);
+  update({waiting: state.held ? newest() : null, lostShows: null});
+  if (!state.held) update({board: newest(), order: null, moved: []});
+  tell('board', words);
 }
 
-function sendBoard(path, body) {
+// `shows` says whether a board has what this sending asked for.
+function sendBoard(path, body, shows) {
   send(path, body, {
     kind: 'board',
+    shows,
     ok: () => {
-      update({trouble: ''});
+      update(Object.assign({lostShows: null}, kindWords('board', '')));
       redraw();
     },
     refused: refuse,
-    lost: (seen) => (seen ? undefined : tell(LOST)),
+    lost: (seen) => {
+      if (seen) return;
+      update({lostShows: shows});
+      tell('board', LOST);
+    },
   });
 }
 
 // His list is drawn at once (the caller released the boards), then sent.
 function pinned(id, order, said) {
-  update({say: said});
-  sendBoard('/api/pin', {id, order});
+  update({say: said, moved: order ? state.moved.concat(id) : state.moved});
+  sendBoard('/api/pin', {id, order}, (board) => moveShown(board, id, order));
   redraw();
 }
 
@@ -120,6 +128,8 @@ function edgeStep() {
   const edge = $('top').getBoundingClientRect().bottom;
   const way = grip.at.y > innerHeight - EDGE ? 1 : (grip.at.y < edge + EDGE ? -1 : 0);
   grip.owed = way ? grip.owed + way * EDGE_SPEED * time / 1000 : 0;
+  // The held card is moved by a transform, which makes the document longer: the page ends where it ended before the drag.
+  grip.owed = Math.min(grip.owed, Math.max(0, grip.height - innerHeight - scrollY));
   const step = Math.trunc(grip.owed);
   if (!step) return;
   grip.owed -= step;
@@ -131,6 +141,7 @@ function edgeStep() {
 function beginDrag() {
   grip.begun = true;
   grip.rects = pageRects();
+  grip.height = document.documentElement.scrollHeight;
   grip.last = Date.now();
   grip.timer = setInterval(edgeTick, EDGE_TICK);
   cardOf(grip.id).setAttribute('data-dragged', '');

@@ -12,6 +12,7 @@ const LINES = new Map([
 const NO_LIST = 'Disconnected. No list has come yet';
 const LOST = 'That did not reach the board. Try again.';
 const UNREAD = 'The feature cards could not be read.';
+const NONE_FOUND = 'No feature cards were found.';
 const FOLDER_SAYS = 'What the folder says';
 const NO_CARD = 'No card';
 const JUDGE_HOOK = 'Judges are not being tracked: their hook is off or not working';
@@ -150,6 +151,34 @@ function flatten(text) {
 
 function isDone(card) {
   return card.stage === 'done';
+}
+
+function isPinned(card) {
+  return Number.isInteger(card.pin) && card.pin > 0;
+}
+
+// The words about a note, then the words about a move or link, a sentence that both say once.
+function troubleWords(trouble) {
+  const words = [trouble.note, trouble.board].filter(Boolean);
+  return words.length === 2 && words[0] === words[1] ? words[0] : words.join(' ');
+}
+
+// Whether this board shows what a move asked for: the place in the list that was sent, or the place when the cards that this
+// board does not have or has as Done are left out. A card that is gone or Done has nothing left to move.
+function moveShown(board, id, order) {
+  const one = board.cards.find((card) => card.id === id);
+  if (!one || isDone(one)) return true;
+  if (order === null) return !isPinned(one);
+  const live = new Set(board.cards.filter((card) => !isDone(card)).map((card) => card.id));
+  return isPinned(one) && [order, order.filter((other) => live.has(other))].some((list) => list.indexOf(id) + 1 === one.pin);
+}
+
+// The same for a link: a name, "No card" (false), Keep (true); "What the folder says" (null) is answered by any board.
+function linkShown(board, id, choice) {
+  const one = board.cards.find((card) => card.id === id);
+  if (!one || choice === null) return true;
+  if (choice === true) return one.check_link === false;
+  return one.link === (choice === false ? null : choice);
 }
 
 // His list first, then the cards he did not have, in the board's order; Done cards last. A card that is gone is skipped.

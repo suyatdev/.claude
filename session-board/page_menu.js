@@ -79,7 +79,7 @@ function linkTo(card, said) {
   const {id, name} = menuNow;
   leaveMenu();
   update({say: name + ': ' + said});
-  sendBoard('/api/link', {id, card});
+  sendBoard('/api/link', {id, card}, (board) => linkShown(board, id, card));
   redraw();
 }
 
@@ -92,9 +92,10 @@ function readNames(mine, seq) {
   const shown = (found) => {
     clearTimeout(wait);
     if (menuNow !== mine || mine.seq !== seq) return;
-    if (found) return addEntries(found.map((name) => ({words: name, act: () => linkTo(name, 'linked to ' + name)})));
-    $('menu').append(el('p', {role: 'none'}, UNREAD));
-    update({say: UNREAD});
+    if (found && found.length) return addEntries(found.map((name) => ({words: name, act: () => linkTo(name, 'linked to ' + name)})));
+    const words = found ? NONE_FOUND : UNREAD; // an empty list is an answer, no answer is not
+    $('menu').append(el('p', {role: 'none'}, words));
+    update({say: words});
     placeMenu();
     redraw();
   };

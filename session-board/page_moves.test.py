@@ -12,13 +12,14 @@ partner file); without Chrome each test is skipped, by name. TEST_ONLY=<part of 
 
 import os
 import sys
+import threading
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(_HERE)  # `-I` keeps this folder off sys.path; appended, never put in front
 
 import page_kit as pk  # noqa: E402
 from moves_kit import (  # noqa: E402
-    FIXED, Hand, choose, ids, layout, lineup, middle, nothing_sent, open_menu, pick, press, see, sent, wait_entries, wait_sent)
+    FIXED, Hand, choose, click, ids, layout, lineup, middle, nothing_sent, open_menu, pick, press, see, sent, wait_entries, wait_sent)
 
 kit, expect, test, sk = pk.kit, pk.expect, pk.kit.test, pk.sk
 card, obj_of, NEGATIVE = pk.card, pk.obj_of, pk.NEGATIVE
@@ -70,6 +71,13 @@ MENU_BOX_JS = ("(function () { var m = document.getElementById('menu'), r = m.ge
 LOW_ENTRIES_JS = ("[].filter.call(document.querySelectorAll('#menu [role=\"menuitem\"]'), "
                   "function (b) { return b.getBoundingClientRect().height < 44; }).length")
 CROWD = [card("c{}".format(i), "card {}".format(i)) for i in range(30)]
+GONE, STATUS_404 = "That card is not on the board any more.", "the server responded with a status of 404"
+PINS_JS = ("[].reduce.call(document.querySelectorAll('#cards li[data-id]'), function (out, li) { "
+           "var p = li.querySelector('[data-role=\"pin\"]'); "
+           "if (p) out[li.getAttribute('data-id')] = [(p.textContent || '').trim(), p.getAttribute('aria-label')]; return out; }, {})")
+HANDLES_JS = ("[].map.call(document.querySelectorAll('#cards li[data-id] [data-role=\"handle\"]'), "
+              "function (h) { return [h.getAttribute('tabindex'), h.getAttribute('aria-hidden')]; })")
+NO_PIN = ["", "Not pinned"]
 
 
 # ------------------------------------------------------------------ what is read from the page while a card is held
@@ -129,6 +137,14 @@ def carry(board: pk.Board, hand: Hand, held: str, before) -> list:
     x, y, expected = aim(board, rects, held, before)
     hand.move_to(x, y)
     return expected
+
+
+def pinned_at(place: int) -> list:
+    return [str(place), "Pinned at place {}. Release".format(place)]
+
+
+def marks_are(board: pk.Board, want: dict, what: str) -> None:
+    sk.wait_for(lambda: board.ev(PINS_JS) == want, "{} (the pin marks are {}, wanted {})".format(what, board.ev(PINS_JS), want))
 
 
 def measure(board: pk.Board, root: str = "document.body") -> dict:
@@ -379,6 +395,87 @@ def _list_stays():
         see(board, ["c", "b", "d", "a", "x"], "the next board's order")
 
 
+@test("drag: Escape ends it and leaves the note he is typing alone")
+def _escape_keeps_note():
+    with pk.open_board(obj_of(lineup(done="x"), focus="Start")) as board:
+        board.tab.type_into("#focus", "his text")
+        hand = Hand(board, "mouse")
+        carry(board, hand, "a", "d")
+        expect_marks(board, "a", "d")
+        expect(board.ev("document.activeElement.id") == "focus", "the test's own premise: a press on the handle leaves the focus in the field")
+        press(board, "Escape")
+        expect_marks(board, None)
+        expect(board.ev(LEFT_JS) == [] and ids(board) == ["a", "b", "c", "d", "x"], "the card did not go back:", board.ev(LEFT_JS), ids(board))
+        hand.up()
+        nothing_sent(board, "Escape during a drag sent something")
+        expect(sk.holds_for(lambda: board.ev("document.getElementById('focus').value") == "his text", NEGATIVE),
+               "Escape took the note he is typing away (NEGATIVE):", board.ev("document.getElementById('focus').value"))
+        board.ev("document.getElementById('focus').focus(); true")
+        press(board, "Enter")
+        expect(wait_sent(board, "/api/focus", 1) == [{"text": "his text"}], "Enter in the field sent", sent(board, "/api/focus"))
+
+
+@test("drag: held at the very edge of the window the page stops at the end of the list")
+def _very_edge():
+    for gap in (5, 1):
+        with pk.open_board(obj_of(CROWD), size=(390, 800)) as board:
+            hand, inner = Hand(board), board.ev("innerHeight")
+            board.ev("window.scrollTo(0, 0); true")
+            end, rects = board.ev("document.documentElement.scrollHeight - innerHeight"), layout(board)
+            held = rects[0]["id"]
+            bx, by = hand.grab(held)
+            hand.move_to(bx + 12, by, step=4)
+            hand.move_to(14, inner - gap, step=40)
+            for _ in range(80):  # 20 seconds
+                board.forward(250)
+            expect(scroll_y(board) <= end, gap, "pixels from the lower edge: the page scrolled to", scroll_y(board), "past the end", end,
+                   "that it had before the drag")
+            expected = landing(rects, held, 14, inner - gap + scroll_y(board))
+            hand.up()
+            expect(wait_sent(board, "/api/pin", 1)[-1] == {"id": held, "order": expected} and expected[-1] == held, gap,
+                   "pixels from the lower edge: the drop is not the last place:", sent(board, "/api/pin")[-1]["order"][-3:])
+
+
+@test("drop: the pin marks show the places of his list until the next board")
+def _pin_marks_follow_his_list():
+    old, new = {"a": NO_PIN, "b": NO_PIN, "c": pinned_at(3), "d": NO_PIN}, {"a": pinned_at(3), "b": NO_PIN, "c": pinned_at(2), "d": NO_PIN}
+    with pk.open_board(obj_of(lineup(done="x", c={"pin": 3})), constants={"BEAT": 0.15}) as board:
+        marks_are(board, old, "the marks of the board")
+        hand = Hand(board, "mouse")
+        carry(board, hand, "a", "d")
+        hand.up()
+        wait_sent(board, "/api/pin", 1)
+        see(board, ["b", "c", "a", "d", "x"])
+        marks_are(board, new, "the dropped card and the pinned card to show their places in his list")
+        board.wait("__net.beats() > 1", "a heartbeat")
+        board.forward(3000)
+        expect(sk.holds_for(lambda: board.ev(PINS_JS) == new, NEGATIVE), "a tick or a heartbeat changed the marks (NEGATIVE):", board.ev(PINS_JS))
+        click(board, *middle(board, "c", "pin"))
+        wait_sent(board, "/api/pin", 2)
+        board.idle()
+        expect(sk.holds_for(lambda: board.ev(PINS_JS) == new, NEGATIVE), "Release changed a mark before a board came (NEGATIVE):", board.ev(PINS_JS))
+        board.publish(obj_of(lineup("bcad", "x", c={"pin": 3})))
+        marks_are(board, {"a": NO_PIN, "b": NO_PIN, "c": pinned_at(3), "d": NO_PIN}, "the next board to bring its own numbers")
+    with pk.open_board(obj_of(lineup(done="x", c={"pin": 3})), allow=(STATUS_404,)) as board:
+        go, calls = threading.Event(), []
+
+        def slow(id_, order) -> None:  # the reply waits until the test lets it go, and is an error
+            calls.append(id_)
+            go.wait(30)
+            raise sk.Refused(404, "card_gone", GONE)
+        board.engine.drop = slow
+        try:
+            hand = Hand(board, "mouse")
+            carry(board, hand, "a", "d")
+            hand.up()
+            sk.wait_for(lambda: calls, "the drop to reach the board")
+            marks_are(board, new, "the marks to show his list while the reply is awaited")
+        finally:
+            go.set()
+        board.wait_text("#trouble", GONE)
+        marks_are(board, old, "the old numbers to come back after the error")
+
+
 @test("drag: an error in the middle leaves no card shifted, and the next board is drawn")
 def _error_midway():
     with pk.open_board(obj_of(lineup(done="x")), allow=(BOOM,)) as board:
@@ -449,6 +546,17 @@ def _html_is_text():
         expect(board.ev("window.__pwned === undefined && document.querySelectorAll('img, b#pwn, i').length === 0 "
                         "&& document.querySelectorAll('script').length === 1"), "a handler of the text ran, or the text became an element")
         expect(not [one for one in board.tab.requests if one["url"].rstrip("/").endswith(("/x", "/y"))], "the text made a request")
+
+
+@test("moves: the handle is no stop for the keyboard")
+def _handle_is_no_stop():
+    with pk.open_board(obj_of(lineup(done="x"))) as board:
+        got = board.ev(HANDLES_JS)
+        expect(len(got) == 4 and all(one == ["-1", "true"] for one in got), "every handle needs tabindex -1 and aria-hidden true:", got)
+        board.publish(obj_of(lineup("dcbea", "x")))
+        see(board, ["d", "c", "b", "e", "a", "x"])
+        got = board.ev(HANDLES_JS)
+        expect(len(got) == 5 and all(one == ["-1", "true"] for one in got), "after a new board, the handles hold", got)
 
 
 @test("moves: the menu, the marks and the handle can be read and hit")
