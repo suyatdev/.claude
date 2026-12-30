@@ -1601,13 +1601,13 @@ with a test.
 **Break on purpose:** write the config before the last check → "changes nothing …"; make a new topic each time → "keeps the
 topic"; leave out the search for another use of port 80 → "with port 80 in use".
 
-- [ ] **Tests only** (`bash session-board/board.test.sh`, which ends with the receipt call of `hooks/run-hook.test.sh`). Red:
+- [x] **Tests only** (`bash session-board/board.test.sh`, which ends with the receipt call of `hooks/run-hook.test.sh`). Red:
   `board.sh` is missing.
-- [ ] **Code only.** Green. `chmod +x session-board/board.sh`.
-- [ ] **Breaks.** Each turned its test red, and each file is back byte for byte.
-- [ ] README, Roadmap: one line that says what the page shows, that it changes when something changes and not on a timer,
+- [x] **Code only.** Green. `chmod +x session-board/board.sh`.
+- [x] **Breaks.** Each turned its test red, and each file is back byte for byte.
+- [x] README, Roadmap: one line that says what the page shows, that it changes when something changes and not on a timer,
   that `session-board/board.sh on` starts it, and ADR 0059.
-- [ ] `~/.claude/PORTS.md`: the row from Task 1 still fits. This branch does not touch that file, because the live copy has
+- [x] `~/.claude/PORTS.md`: the row from Task 1 still fits. This branch does not touch that file, because the live copy has
   rows that are not committed.
 - [ ] **Main session.** Checked, receipt, card. Commit `feat(session-board): setup, on, off and status`. Then the task's
   review.
