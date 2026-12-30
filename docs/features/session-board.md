@@ -1181,7 +1181,7 @@ Task 11, Claude's ranking.
 - [x] Task 7 — Commit the two judge lines in `panes/inprocess-agents.conf`. Then `board-judge.sh`; its entries in `switch-rules.conf`,
   `catalog.json` (and the counts its test pins), the generated guide, `hooks/README.md` and `settings.json`. Then the check
   that tells the page when that hook would not run, for both events and both judges
-- [ ] Task 8 — `board.sh`, the launchd template, the `PORTS.md` row for 8424 in the primary checkout, the README roadmap line
+- [x] Task 8 — `board.sh`, the launchd template, the `PORTS.md` row for 8424 in the primary checkout, the README roadmap line
 - [ ] Task 9 — Live check with Mark on both phones: every scenario so far that needs a real session, merge or finger, such as a
   folder that is moved off its merged branch, a second pull request for a merged feature, a turn that ends while a command
   still runs and planning that starts under a pick; the merge count against GitHub's own list, and every gray card against

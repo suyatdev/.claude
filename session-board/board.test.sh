@@ -3,8 +3,8 @@
 # Spec: docs/features/session-board.md, Contract 5, "Observability", "Running it, and turning it off".
 #
 # Nothing here reaches the real launchd, Tailscale, ~/Library/LaunchAgents or ~/.local/state: every call of the
-# script gets a fresh HOME and a PATH of four stand-ins (launchctl, tailscale, curl, sleep) before the system
-# folders, so /usr/local/bin is never searched. A script that names one of the four by a full path, or sets PATH,
+# script gets a fresh HOME and a PATH of five stand-ins (launchctl, tailscale, curl, sleep, lsof) before the system
+# folders, so /usr/local/bin is never searched. A script that names one of the five by a full path, or sets PATH,
 # is not run at all. The stand-ins agree with each other across calls, over files in one folder per case.
 # The script is copied with its template and store.py into a throwaway folder; collect.py and server.py there are
 # stand-ins too.
@@ -32,6 +32,10 @@ SERVE_ON='^tailscale serve --bg '
 SERVE_OFF='^tailscale serve --http=80 off$'
 ELSEWHERE='{"TCP":{"80":{"HTTP":true}},"Web":{"desk.example.ts.net:80":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}'
 TWO_HANDLERS='{"TCP":{"80":{"HTTP":true}},"Web":{"desk.example.ts.net:80":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8424"},"/x":{"Proxy":"http://127.0.0.1:3000"}}}}}'
+OURS_80='"desk.example.ts.net:80":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8424"}}}'; OLD_80="${OURS_80/desk./old.}"
+HTTP_80='"TCP":{"80":{"HTTP":true}}'; FG_80='"Foreground":{"s1":{"TCP":{"80":{"HTTP":true}}}}'
+NOT_OURS=("{$HTTP_80,\"Web\":{$OLD_80}}" "{$HTTP_80,\"Web\":{$OURS_80,$OLD_80}}" "{$FG_80}" "{$HTTP_80,\"Web\":{$OURS_80},$FG_80}"
+  "{\"TCP\":{\"80\":{\"HTTP\":false}},\"Web\":{$OURS_80}}" "{\"TCP\":{\"80\":{\"HTTPS\":true}},\"Web\":{$OURS_80}}")
 
 TMP="$(mktemp -d)" || exit 1
 TMP="$(cd "$TMP" && pwd -P)"
@@ -55,6 +59,11 @@ there() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
 case "${1:-}" in
   print)
     [ "${2:-}" = "$label" ] || bad "$@"
+    if [ -e "$S/looks-left" ]; then   # a job that holds its pid for some looks and then finds the port taken
+      n="$(cat "$S/looks-left")"
+      if [ "$n" -gt 0 ]; then echo $((n-1)) >"$S/looks-left"
+      else rm -f "$S/looks-left" "$S/running"; echo "$(date +%s) stopped why=port_taken" >>"$HOME/.local/state/session-board/board.log"; fi
+    fi
     if [ -e "$S/leaving" ]; then
       n="$(cat "$S/leaving")"
       if [ "$n" -le 0 ]; then rm -f "$S/loaded" "$S/running" "$S/leaving"; else echo $((n-1)) >"$S/leaving"; fi
@@ -78,6 +87,7 @@ case "${1:-}" in
     [ -e "$S/lies" ] && exit 0
     : >"$S/loaded"
     if [ -e "$S/not-running" ]; then rm -f "$S/running"; else : >"$S/running"; fi
+    [ ! -e "$S/dies-after" ] || cp "$S/dies-after" "$S/looks-left"
     if [ -e "$S/line-at-bootstrap" ]; then
       mkdir -p "$HOME/.local/state/session-board"
       echo "$(date +%s) $(cat "$S/line-at-bootstrap")" >>"$HOME/.local/state/session-board/board.log"
@@ -92,17 +102,17 @@ cat >"$STUBS/tailscale" <<'STUB'
 S="${STUB_STATE:?}"
 echo "tailscale $*" >>"$S/calls"
 there() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
-fail() { echo 'failed to connect to local Tailscale service' >&2; exit 1; }
+fail() { echo "failed to connect to local Tailscale service ${1:-}" >&2; exit 1; }
 case "$*" in
   "status --json") [ -e "$S/status-fails" ] && fail; cat "$S/status.json" ;;
   "serve status --json") [ -e "$S/serve-status-fails" ] && fail; cat "$S/serve.json" ;;
   "serve --bg --http=80 8424")
-    [ -e "$S/serve-fails" ] && fail
+    [ -e "$S/serve-fails" ] && fail listener-busy
     cp "${STUB_FIX:?}/serve-status.json" "$S/serve.json"
     printf 'Available within your tailnet:\n\nhttp://desk.example.ts.net/\n\nServe started and running in the background.\n' ;;
   "serve --http=80 off")
     echo "serveoff loaded=$(there "$S/loaded") job=$(there "$HOME/Library/LaunchAgents/local.session-board.plist") judges=$(there "$HOME/.local/state/session-board/judges")" >>"$S/seen"
-    [ -e "$S/serve-off-fails" ] && fail
+    [ -e "$S/serve-off-fails" ] && fail handler-gone
     echo '{}' >"$S/serve.json" ;;
   *) echo "tailscale $*" >>"${STUB_BAD:?}"; exit 99 ;;
 esac
@@ -138,7 +148,7 @@ case "$mode" in
 esac
 code=000
 if [ -n "$up" ]; then
-  code=200
+  code=200; echo answered >>"$S/calls"
   if [ -z "$out" ]; then echo '<html></html>'; else echo '<html></html>' >"$out"; fi
 fi
 [ -z "$fmt" ] || printf '%b' "$(printf '%s' "$fmt" | sed "s/%{http_code}/$code/g")"
@@ -148,6 +158,15 @@ STUB
 cat >"$STUBS/sleep" <<'STUB'
 #!/bin/bash
 echo "sleep $*" >>"${STUB_STATE:?}/calls"
+STUB
+
+# 0 only if the pid is the job's, the job runs and no other program ("port-other") holds the port
+cat >"$STUBS/lsof" <<'STUB'
+#!/bin/bash
+S="${STUB_STATE:?}"
+echo "lsof $*" >>"$S/calls"
+[[ "$*" =~ ^-a\ -nP\ -p\ ([0-9]+)\ -iTCP:8424\ -sTCP:LISTEN$ ]] || { echo "lsof $*" >>"${STUB_BAD:?}"; exit 99; }
+[ "${BASH_REMATCH[1]}" = 4242 ] && [ -e "$S/loaded" ] && [ -e "$S/running" ] && [ ! -e "$S/port-other" ]
 STUB
 
 cat >"$TMP/collect.py" <<'STUB'
@@ -172,17 +191,17 @@ sys.exit(int(read("hook-exit", "0")))
 STUB
 
 chmod +x "$STUBS"/*
-cp "$STUBS/launchctl" "$STUBS/curl" "$STUBS/sleep" "$NOTS/"
+cp "$STUBS/launchctl" "$STUBS/curl" "$STUBS/sleep" "$STUBS/lsof" "$NOTS/"
 
 # ---------------------------------------------------------------- safety, before the first test
 
-for p in launchctl tailscale curl sleep; do
+for p in launchctl tailscale curl sleep lsof; do
   [ "$(env -i PATH="$STUBS:$SYSPATH" /bin/bash -c "command -v $p")" = "$STUBS/$p" ] || fatal "the stand-in for $p is not found first"
 done
 [ -z "$(env -i PATH="$NOTS:$SYSPATH" /bin/bash -c 'command -v tailscale')" ] || fatal "a real tailscale is on the PATH for 'missing Tailscale'"
 if [ -f "$BOARD" ] && grep -vE '^[[:space:]]*#' "$BOARD" \
-   | grep -qiE '/(s?bin|MacOS)/(launchctl|tailscale|curl|sleep)([^a-z]|$)|(^|[;[:space:]])PATH='; then
-  fatal "$BOARD names launchctl, tailscale, curl or sleep by a full path, or sets PATH: not run, it could reach the real ones"
+   | grep -qiE '/(s?bin|MacOS)/(launchctl|tailscale|curl|sleep|lsof)([^a-z]|$)|(^|[;[:space:]])PATH='; then
+  fatal "$BOARD names launchctl, tailscale, curl, sleep or lsof by a full path, or sets PATH: not run, it could reach the real ones"
 fi
 
 # ---------------------------------------------------------------- helpers
@@ -200,6 +219,7 @@ board_in() {
   cp "$BOARD" "$1/board.sh"
   [ ! -f "$TEMPLATE" ] || cp "$TEMPLATE" "$1/launchd/$LABEL.plist.template"
   cp "$HERE/store.py" "$TMP/collect.py" "$1/"
+  [ ! -f "$(dirname "$BOARD")/serve_port.jq" ] || cp "$(dirname "$BOARD")/serve_port.jq" "$1/"
   echo '# stand-in: launchd is not real here, so this never runs' >"$1/server.py"
 }
 
@@ -247,6 +267,8 @@ refused() {
   grep -qiE -- "$3" "$ERR" || note "$2: stderr does not say /$3/: $(head -2 "$ERR" | tr '\n' ' ')"
 }
 address_last() { tail -n 1 "$OUT" | grep -qF "$ADDR"; }
+unserved() { unsaid "$ADDR" "$1: the address"; none "$SERVE_ON" "$1"; }
+at() { grep -nE -m 1 -- "$1" "$S/calls" | cut -d: -f1; }   # the line of the first such call
 count() { grep -cE -- "$1" "$S/calls"; }
 none() { [ "$(count "$1")" -eq 0 ] || note "$2: called '$(grep -E -- "$1" "$S/calls" | head -1)'"; }
 once() { [ "$(count "$1")" -eq 1 ] || note "$2: $(count "$1") calls like /$1/, wanted 1"; }
@@ -322,9 +344,10 @@ t_umask() {
   local um
   for um in 000 077; do
     world; UM="$um"; setup_board; private_modes "umask $um"; run on; rc 0 "on under umask $um"
+    eq "$(mode_of "$H/.local/state")" 700 "umask $um: mode of a new ~/.local/state"
     eq "$(mode_of "$JOB")" 644 "umask $um: mode of the job file"
   done
-  ready; chmod 755 "$ST"; chmod 644 "$ST/config.json"; setup_board
+  ready; chmod 755 "$ST"; chmod 644 "$ST/config.json" "$ST/ping-topic"; setup_board
   private_modes "over a folder and a file that were open to others"
 }
 t_host() {
@@ -441,6 +464,8 @@ t_on() {
   req "the job does not run" running; req "port 80 is not served to 8424" ours
   once "$BOOTSTRAP" "first on"; once "$SERVE_ON" "first on"
   [ "$(count '^curl ')" -ge 1 ] || note "on never asked the board for an answer"
+  [ "$(at '^answered')" -lt "$(at "$SERVE_ON")" ] 2>/dev/null || note "port 80 was served before the board had answered"
+  unsaid 'within your tailnet|Serve started' "what tailscale serve writes to stdout"
   req "plutil refuses the job file" plutil -lint -s "$JOB"; eq "$(mode_of "$JOB")" 644 "mode of the job file"
   eq "$(argument 0) $(argument 1)" "/usr/bin/python3 $B/server.py" "ProgramArguments"
   no "__HOME__ is left in the job file" grep -q __HOME__ "$JOB"
@@ -462,10 +487,12 @@ t_on_refused() {
   ready; flag bootstrap-fails; run on; refused 2 "bootstrap fails" 'job|launchd|bootstrap|load|start'
   none "$SERVE_ON" "bootstrap fails"; ready; flag serve-fails; run on; refused 2 "serve fails" 'serve|address|tailscale'
   req "serve fails: the job is gone" loaded; no "serve fails: the address was printed as a success" address_last
+  said 'listener-busy' "serve fails: Tailscale's own words"; ready; rm -f "$B/serve_port.jq"; run on
+  refused 1 "without serve_port.jq" '.'; untouched "without serve_port.jq"
 }
 t_port80() {
   local conf before
-  for conf in "$ELSEWHERE" "$TWO_HANDLERS" \
+  for conf in "$ELSEWHERE" "$TWO_HANDLERS" "${NOT_OURS[@]}" \
       '{"TCP":{"80":{"TCPForward":"127.0.0.1:22"}}}' \
       '{"TCP":{"80":{"HTTP":true}},"Web":{"desk.example.ts.net:80":{"Handlers":{"/api":{"Proxy":"http://127.0.0.1:8424"}}}}}' \
       '{"TCP":{"80":{"HTTP":true}},"Web":{"desk.example.ts.net:80":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:84240"}}}}}' \
@@ -474,6 +501,7 @@ t_port80() {
     eq "$(served)" "$before" "serve config"
   done
   for conf in '{"TCP":{"443":{"HTTPS":true}},"Web":{"desk.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}' \
+      "{${FG_80/\"80\"/\"443\"}}" \
       '{"TCP":{"8080":{"HTTP":true}},"Web":{"desk.example.ts.net:8080":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}'; do
     ready; echo "$conf" >"$S/serve.json"; run on; rc 0 "free: $conf"; once "$SERVE_ON" "free: $conf"
   done
@@ -505,6 +533,10 @@ t_port_taken() {
   ready; flag not-running; echo 'stopped why=port_taken' >"$S/line-at-bootstrap"; echo always >"$S/curl"; run on
   rc 2 "another program answers on 8424"; said port_taken "on"; no "the address was printed as a success" address_last
   [ "$(count '^sleep ')" -le 2 ] || note "a stopped line did not end the wait at once: $(count '^sleep ') sleeps"
+  ready; flag port-other; echo 3 >"$S/dies-after"; echo always >"$S/curl"; run on
+  refused 2 "a pid at first, then port_taken" port_taken; unserved "a pid at first, then port_taken"
+  ready; flag not-running; echo always >"$S/curl"; run on; rc 2 "no pid, and another program answers"; unserved "no pid"
+  ready; flag port-other; run on; rc 2 "the job's pid does not hold the port"; unserved "a pid without the port"
 }
 t_old_stopped() {
   ready; logline 100 'stopped why=port_taken'; run on; rc 0 "a good start after an old stopped line"
@@ -517,7 +549,7 @@ t_never_answers() {
   { [ "$n" -ge 9 ] && [ "$n" -le 10 ]; } || note "$n sleeps, wanted 9 or 10 (10 looks, 1 second apart)"
   eq "$(count '^sleep 1$')" "$n" "sleeps of 1 second"
   [ "$(count '^curl ')" -le 11 ] || note "$(count '^curl ') looks"
-  no "the address was printed as a success" address_last
+  no "the address was printed as a success" address_last; none "$SERVE_ON" "never an answer"
 }
 t_stopped_job() {
   started; unflag running; run on; rc 0 "a job that had stopped"
@@ -579,8 +611,9 @@ serveoff loaded=no job=no judges=yes' "what was there at each step"
 }
 t_off_elsewhere() {
   local conf before
-  for conf in "$ELSEWHERE" "$TWO_HANDLERS"; do
-    started; judges; echo "$conf" >"$S/serve.json"; before="$(served)"; run off; rc 0 "port 80 led elsewhere"
+  for conf in "$ELSEWHERE" "$TWO_HANDLERS" "${NOT_OURS[@]}"; do
+    started; judges; echo "$conf" >"$S/serve.json"; before="$(served)"; status "not ours: $conf"
+    unsaid "$ADDR" "status, $conf"; said 'not( [a-z]+)? served' "status, $conf"; run off; rc 0 "port 80 led elsewhere"
     eq "$(served)" "$before" "serve config"; none "$SERVE_OFF" "port 80 led elsewhere"
     said '80|left' "no line says that the address was left alone"; gone "port 80 led elsewhere"
   done
@@ -597,6 +630,7 @@ t_off_tailscale() {
     started; judges
     if [ "$how" = no-tailscale ]; then RUN_PATH="$NOTS:$SYSPATH"; else flag "$how"; fi
     run off; refused 2 "$how" 'tailscale|address|serve|80'; gone "$how"
+    [ "$how" != serve-off-fails ] || said 'handler-gone' "$how: Tailscale's own words"
   done
 }
 t_off_link() {
@@ -648,9 +682,13 @@ t_status() {
   board_in "$W/second copy"; SCRIPT="$W/second copy/board.sh"; status "asked from another folder"
   head -n 2 "$OUT" | grep -qF -- "$B" || note "the folder is not the job file's"
   unflag running; status "loaded, not running"; req "loaded but stopped: the first line: $(first_line)" says_not_running
+  said port_taken "loaded but stopped: its reason"
+  logline 20 'error type=KeyError file=server.py line=77'; run off; status "after off"
+  req "after off: the first line: $(first_line)" says_not_running; said 'not( [a-z]+)? loaded' "after off"
+  unsaid 'KeyError|line=77|port_taken|again' "after off: a reason from the log"
 }
 t_status_logs() {
-  ready; logline 700 'stopped why=config_type field=repo' board.log.1; logline 600 'github why=ping ms=580 ok=1' board.log.1
+  ready; flag loaded; logline 700 'stopped why=config_type field=repo' board.log.1; logline 600 'github why=ping ms=580 ok=1' board.log.1
   status "only board.log.1"; on_line config_type repo "the reason from board.log.1"
   on_line ping '(^|[^0-9])(9|10|11) min' "the last ping from board.log.1"
   logline 300 'error type=OSError file=server.py line=77'; logline 240 'github why=ping ms=580 ok=1'

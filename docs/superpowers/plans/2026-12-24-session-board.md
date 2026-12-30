@@ -1554,7 +1554,7 @@ said yes to correcting the comments of `hooks/pane-dispatch-guard.sh` and one se
 
 Spec: Contract 5 (`config.json`, the topic), "Observability", "Running it, and turning it off".
 
-**Files:** Create `session-board/board.sh`, `session-board/board.test.sh`,
+**Files:** Create `session-board/board.sh`, `session-board/serve_port.jq`, `session-board/board.test.sh`,
 `session-board/launchd/local.session-board.plist.template`. Modify `README.md`. The style of script, stubs and exit codes is
 that of `memsearch/bin/install-schedule` and its suite.
 
@@ -1575,11 +1575,11 @@ with a test.
 - `setup` checks everything before it writes: wrong use, each folder, that the first one is a main checkout (`.git` is a
   folder), Tailscale `Running` with a name and a login. The name loses its final dot. The topic is 32 random letters and
   digits without a newline, made only if there is none.
-- `on`: needs a config; refuses if port 80 already leads somewhere else; job, then `tailscale serve --bg --http=80 8424`,
-  then waits up to 10 seconds for an answer on `127.0.0.1:8424`, else prints the reason of the last `stopped` or `error` line,
-  whichever is newer; prints the address. A second `on` changes nothing.
+- `on`: needs a config; refuses if port 80 already leads somewhere else; job, then waits up to 10 seconds until the job itself
+  answers on `127.0.0.1:8424`, else prints the reason of the last `stopped` or `error` line, whichever is newer; only then
+  `tailscale serve --bg --http=80 8424`, so that port 80 never leads to another program; prints the address. A second `on` changes nothing.
 - `off`: stops the job and removes its file, takes the address down, removes the judges folder. Config, state and topic stay.
-- `status`: runs or not, and from which folder; if not, the reason, as `on` prints it; served or not; the five marks with the age of that line; the last ping;
+- `status`: runs or not, and from which folder; if not, that the job is not loaded, or else the reason, as `on` prints it; served or not; the five marks with the age of that line; the last ping;
   today's calls and tokens from `state.json`, 0 if its `day` is not today; the judge hook's sentence. Never the topic, the
   focus note or a name.
 
@@ -1609,7 +1609,7 @@ topic"; leave out the search for another use of port 80 → "with port 80 in use
   that `session-board/board.sh on` starts it, and ADR 0059.
 - [x] `~/.claude/PORTS.md`: the row from Task 1 still fits. This branch does not touch that file, because the live copy has
   rows that are not committed.
-- [ ] **Main session.** Checked, receipt, card. Commit `feat(session-board): setup, on, off and status`. Then the task's
+- [x] **Main session.** Checked, receipt, card. Commit `feat(session-board): setup, on, off and status`. Then the task's
   review.
 
 ---

@@ -4,7 +4,7 @@
 #
 #   board.sh setup --repo <owner/name> --folder <main checkout> [--folder <path>...]
 #       writes config.json and, if there is none, the ping topic into ~/.local/state/session-board
-#   board.sh on        loads the launchd job beside this script, serves port 80 and prints the address
+#   board.sh on        loads the launchd job beside this script; once it answers, serves port 80 and prints the address
 #   board.sh off       stops the job, removes its file, takes the address down and removes the judges folder
 #   board.sh status    one fact per line; it prints no name, note, folder of work or topic
 #
@@ -25,18 +25,11 @@ readonly IN_TREE='__HOME__/.claude/session-board' ANY_HOME='__HOME__'
 readonly REPO_FORM='^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'
 readonly MARKS='sessions bell github ping judges'
 readonly EXIT_REFUSED=1 EXIT_FAILED=2 EXIT_USAGE=64
-# "free", "ours" (every entry for port 80 has our one handler and nothing else) or "other"
-readonly SERVE_FILTER='
-  if type != "object" then error("no object") else
-    [(.Web // {}) | to_entries[] | select(.key | endswith(":80")) | .value.Handlers // {}] as $web
-    | if ($web | length) == 0 and .TCP["80"] == null then "free"
-      elif ($web | length) > 0 and ($web | all(keys == ["/"] and .["/"].Proxy == $ours)) then "ours"
-      else "other" end
-  end'
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)" || exit "$EXIT_FAILED"
 readonly HERE
 readonly TEMPLATE="$HERE/launchd/$LABEL.plist.template"
+readonly SERVE_FILTER="$HERE/serve_port.jq"   # answers who has port 80
 readonly STATE_DIR="$HOME/.local/state/session-board" AGENTS="$HOME/Library/LaunchAgents"
 readonly CONFIG="$STATE_DIR/config.json" TOPIC="$STATE_DIR/ping-topic" JOB="$AGENTS/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
@@ -54,13 +47,24 @@ usage() { printf '%s\n' "$USAGE" >&2; exit "$EXIT_USAGE"; }
 
 # ------------------------------------------------------------------ what is there
 is_loaded() { launchctl print "$SERVICE" >/dev/null 2>&1; }
-has_pid() { launchctl print "$SERVICE" 2>/dev/null | grep -qE '^[[:space:]]*pid = [0-9]+$'; }
+job_pid() { launchctl print "$SERVICE" 2>/dev/null | sed -nE 's/^[[:space:]]*pid = ([0-9]+)$/\1/p' | head -n 1; }
+has_pid() { [ -n "$(job_pid)" ]; }
+# has_port: the job's own process holds the port. A pid alone does not show that: the job lives for a moment before
+# it finds the port taken, and the other program answers meanwhile.
+has_port() {
+  local pid; pid="$(job_pid)"
+  [ -n "$pid" ] && lsof -a -nP -p "$pid" -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1
+}
 
-# serve_state: sets SERVED; fails when tailscale gives no answer that can be read
+# serve_state: sets SERVED; when that cannot be found out it fails and says why in UNREAD
 serve_state() {
   local answer
+  UNREAD='serve_port.jq is missing beside board.sh'
+  [ -f "$SERVE_FILTER" ] || return 1
+  UNREAD="'tailscale serve status' gave no answer that can be read"
   answer="$(tailscale serve status --json 2>/dev/null)" || return 1
-  SERVED="$(printf '%s' "$answer" | /usr/bin/jq -er --arg ours "$OUR_PROXY" "$SERVE_FILTER" 2>/dev/null)" || return 1
+  SERVED="$(printf '%s' "$answer" |
+    /usr/bin/jq -er --arg ours "$OUR_PROXY" --arg at "$(config_host):80" -f "$SERVE_FILTER" 2>/dev/null)" || return 1
 }
 
 config_host() { /usr/bin/jq -r '.host | strings' "$CONFIG" 2>/dev/null; }
@@ -243,7 +247,7 @@ start_job() {
 
 serve_address() {
   [ "$SERVED" != ours ] || return 0
-  tailscale serve --bg --http=80 "$PORT" >/dev/null 2>&1 </dev/null ||
+  tailscale serve --bg --http=80 "$PORT" >/dev/null </dev/null ||
     die "$EXIT_FAILED" "tailscale serve could not set up the address: the job stays, run board.sh on again"
 }
 
@@ -252,14 +256,11 @@ answers() {
     "$OUR_PROXY/" 2>/dev/null)" = 200 ]
 }
 
-# wait_for_answer <since>: a "stopped" line ends the wait, because another program may answer on the port
+# wait_for_answer <since>: until the job itself answers on the port. A "stopped" line ends the wait at once.
 wait_for_answer() {
   local look=1
   while [ -z "$(log_line "$1" stopped)" ]; do
-    if answers && has_pid; then
-      printf 'the board is on\nhttp://%s/\n' "$(config_host)"
-      return 0
-    fi
+    if answers && has_port; then return 0; fi
     [ "$look" -lt "$LOOKS" ] || break
     sleep 1
     look=$((look+1))
@@ -270,25 +271,24 @@ wait_for_answer() {
 cmd_on() {
   local since; since="$(date +%s)"
   [ -f "$CONFIG" ] || die "$EXIT_REFUSED" "there is no config yet: run setup first"
-  serve_state ||
-    die "$EXIT_REFUSED" "'tailscale serve status' gave no answer that can be read: start Tailscale, then run on again"
+  serve_state || die "$EXIT_REFUSED" "port 80 cannot be checked: $UNREAD; put that right, then run on again"
   [ "$SERVED" != other ] ||
     die "$EXIT_REFUSED" "port 80 already leads somewhere else (see 'tailscale serve status'): free it first"
   render_job
   start_job
-  serve_address
   wait_for_answer "$since"
+  serve_address   # only now, so that port 80 is never set up to lead to another program
+  printf 'the board is on\nhttp://%s/\n' "$(config_host)"
 }
 
 # ------------------------------------------------------------------ off
 take_address_down() {
-  serve_state ||
-    { err "tailscale does not answer, so the address on port 80 was not taken down: run board.sh off again"; return 1; }
+  serve_state || { err "$UNREAD, so the address on port 80 was not taken down: run board.sh off again"; return 1; }
   case "$SERVED" in
     free) return 0 ;;
     other) printf 'port 80 leads somewhere else, so it was left alone\n'; return 0 ;;
   esac
-  tailscale serve --http=80 off >/dev/null 2>&1 </dev/null && return 0
+  tailscale serve --http=80 off >/dev/null </dev/null && return 0
   err "tailscale could not take the address down: run 'tailscale serve --http=80 off'"
   return 1
 }
@@ -316,16 +316,17 @@ show_job() {
     from=", from ${server%/*}"
   fi
   if has_pid; then printf 'running%s\n' "$from"; return 0; fi
+  # A job that is not loaded was turned off, or never on: an old line of the log is not why.
+  is_loaded || { printf 'not running%s: the job is not loaded, board.sh on starts it\n' "$from"; return 0; }
   printf 'not running%s\nreason: %s\n' "$from" "$(reason 0)"
 }
 
 show_address() {
-  local host
-  serve_state || { printf 'address: not known, tailscale does not answer\n'; return 0; }
+  serve_state || { printf 'address: not known, %s\n' "$UNREAD"; return 0; }
   case "$SERVED" in
     free) printf 'not served\n' ;;
     other) printf 'not served: port 80 leads somewhere else\n' ;;
-    ours) host="$(config_host)"; printf 'served at http://%s/\n' "${host:-(no config names the host)}" ;;
+    ours) printf 'served at http://%s/\n' "$(config_host)" ;;
   esac
 }
 
