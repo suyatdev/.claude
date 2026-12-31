@@ -140,6 +140,7 @@ No ADR: it is one more exemption of the kind that the hook has had from the star
   - Done 2026-12-31: red 183/7, see below.
 - [x] 2 — Code: R1; the suite green; commit
   - Also updated the two comments in `hooks/phase-guard.sh` that the new exit made wrong.
+  - Found, not fixed (outside this card; same on `main`): in a partial clone where a tracked plan card's content was never downloaded, step 8 starts the program in `remote.origin.uploadpack`, and the hook then lets the write through (measured 2026-12-31 in a throwaway clone).
 - [x] 3 — Texts: R3; `hooks/dashboard/build_guide.test.py` green
   - Also updated the sentence under the order of operations in `phase-guard-hook.md` that the new exit made wrong.
 - [ ] 4 — Reviewer (Opus xhigh), observability judge, pull request
