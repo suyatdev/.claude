@@ -1,7 +1,7 @@
 ---
-phase: planning
-model_tier: high
-branch: none
+phase: implementation
+model_tier: low
+branch: bugfix/phase-guard-ignored-files
 ---
 
 # phase-guard lets files through that git ignores
@@ -134,7 +134,8 @@ No ADR: it is one more exemption of the kind that the hook has had from the star
 
 ## Tasks
 
-- [ ] 0 — Compliance and observability judges on this card (Opus xhigh); fix findings; commit card and ledger rows
+- [x] 0 — Compliance and observability judges on this card (Opus xhigh); fix findings; commit card and ledger rows
+  - PASS round 2, committed as passed in df8a73ad. Gate confirmed 2026-12-31.
 - [ ] 1 — Tests first: a new group A9 in `hooks/phase-guard.test.sh` with the scenarios above; see it red for the right reason and write that down under *Verification*
 - [ ] 2 — Code: R1; the suite green; commit
 - [ ] 3 — Texts: R3; `hooks/dashboard/build_guide.test.py` green
