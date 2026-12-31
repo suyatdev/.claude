@@ -555,10 +555,10 @@ IFS=$old_ifs
 # One question first: a file git ignores is scratch work (briefs, job notes, results), not
 # implementation code. Asked only here, so an edit that is allowed anyway costs nothing more.
 # Exit 1 (not ignored) and any error fall through to the deny. The full path, because a short one
-# beginning with `:` is read as pathspec magic. fsmonitor off and no lazy fetch, because either
-# can start a program named in the repository's own settings.
+# beginning with `:` is read as pathspec magic. fsmonitor off, no lazy fetch and no terminal for
+# stdout (a pager), because each can start a program named in the repository's own settings.
 # docs/features/phase-guard-ignored-files.md.
-GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false -C "$root" check-ignore -q -- "$root/$rel" 2>/dev/null && exit 0
+GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false -C "$root" check-ignore -q -- "$root/$rel" >/dev/null 2>&1 && exit 0
 
 # All four elements of the Deny message contract, because a block that says only "no" sends
 # the session hunting for a bypass — which is the failure this message exists to prevent.

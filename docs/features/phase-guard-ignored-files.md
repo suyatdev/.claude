@@ -153,3 +153,8 @@ No ADR: it is one more exemption of the kind that the hook has had from the star
 - **Task 1, red:** 183 passed, 7 failed. The 4 ignored files were refused (exit 2), and the 3 rows "the hook asked git" counted 0. Both "the bare question starts the program" controls passed.
 - **Task 2, green:** 190 passed, 0 failed. On a scratch copy, leaving out `core.fsmonitor=false` or `GIT_NO_LAZY_FETCH=1`, or asking with the short path, each fails only its own rows.
 - **Task 3:** `build_guide.test.py` 78 passed and `catalog.test.py` 282 passed, on Python 3.9.6 and 3.14; `phase-guard.test.sh` 190 passed again.
+- **Task 4, review** (Opus xhigh, 2026-12-31): nothing important, three minor findings, all fixed.
+  - No row noticed a missing `-C "$root"` or the raw path from the request. Rows A9.6 and A9.7 do now.
+  - `pager.check-ignore` could start a program when the hook's output is a terminal. The line now ends in `>/dev/null 2>&1`, not `2>/dev/null` as in R1; row A9.8 was red before that (195 passed, 1 failed).
+  - A comment in `hooks/worktree-guard.sh` cited line numbers of `phase-guard.sh` that this change moved. It names Step 10 now.
+- **After the review:** `phase-guard.test.sh` 196 passed, `worktree-guard.test.sh` 243 passed and 1 skipped, `build_guide.test.py` 78 passed. On scratch copies, undoing each of the three points in the line fails only its own rows.

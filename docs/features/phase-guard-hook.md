@@ -272,10 +272,10 @@ an existing one). Exit 0 = allow silently; exit 2 = deny with reason on stderr.
    step 7's parse loop; this sentence and the decision-table row above are the same rule stated
    twice, so they move together.)*
 10. Otherwise **deny (exit 2)**, unless git ignores the file. Asked once, and only here:
-    `GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false -C "$root" check-ignore -q -- "$root/$rel"`.
+    `GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false -C "$root" check-ignore -q -- "$root/$rel" >/dev/null 2>&1`.
     Exit 0 (ignored) → ⊘. Exit 1 and any error → deny. A tracked file counts as not ignored. The full
-    path, so a name beginning with `:` is not read as pathspec magic; fsmonitor off and no lazy fetch,
-    so asking starts no program named in the repository's settings
+    path, so a name beginning with `:` is not read as pathspec magic; fsmonitor off, no lazy fetch and
+    no terminal for a pager, so asking starts no program named in the repository's settings
     (`docs/features/phase-guard-ignored-files.md`).
 
 **Fail-closed only at step 10** — after a `planning` file is positively identified, confirmed

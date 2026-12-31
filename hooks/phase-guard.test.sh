@@ -1300,6 +1300,52 @@ with_git_shim "$SHIM_IGNSEEN" allow_silent "A9.5 a claimed branch is let through
   "$(payload Write file_path "$OPENG/src/new.py")"
 count_is "A9.5b ...without asking git about ignored files" 0 "$GIT_SHIM_IGN_LOG" 'check-ignore'
 
+# A9.6 — the question goes to the FILE'S repository, like every step before it (group A6). The rows
+# above all stand in the target repository, so they pass just as well on a hook that asks the
+# session's. The worktree lies in a folder its main checkout ignores: asked there, its source would
+# count as ignored.
+allow_silent "A9.6 cwd in another repo, ignored file, let through" "$BARE" \
+  "$(payload Write file_path "$IGN/out/result.md")"
+IGNWT="$TMP/a9-worktree"; ignore_fixture "$IGNWT"
+( cd "$IGNWT" && git worktree add -q -b linked out/w )
+feature_file "$IGNWT/out/w" docs/features/a.md planning none
+deny "A9.6b cwd in the main checkout, source in a worktree under an ignored folder, denies" "$IGNWT" \
+  "$(payload Write file_path "$IGNWT/out/w/src/new.py")"
+
+# A9.7 — a relative target means the session's folder, not the repository root: from src/, this is
+# src/out/x.py, which "/out/" does not cover.
+deny_as_today "A9.7 a relative target is resolved before git is asked" "$IGN/src" \
+  "$(payload Write file_path out/x.py)" src/out/x.py
+
+# A9.8 — one more setting that can start a program: git honours pager.check-ignore, but only when
+# stdout is a terminal, so this row needs one.
+on_a_terminal() { # $1 cwd, $2 stdin, then a command — stdout is a pseudo-terminal, exit code passed on
+  python3 -c '
+import os, pty, subprocess, sys
+master, slave = pty.openpty()
+done = subprocess.run(sys.argv[3:], cwd=sys.argv[1], input=sys.argv[2].encode(),
+                      stdout=slave, stderr=subprocess.DEVNULL)
+os.close(slave); os.close(master)
+sys.exit(done.returncode)' "$@"
+}
+PAGED="$TMP/a9-pager"; ignore_fixture "$PAGED"
+evil_program "$TMP/a9-pager.sh" "$TMP/a9-pager-ran"
+git -C "$PAGED" config pager.check-ignore "$TMP/a9-pager.sh"
+on_a_terminal "$PAGED" "" git check-ignore -q -- "$PAGED/src/new.py"
+if [ -e "$TMP/a9-pager-ran" ]; then
+  printf 'ok   — A9.8 control: the bare question starts the pager\n'; pass=$((pass+1))
+else
+  printf 'FAIL — A9.8 control: the bare question started nothing, so the fixture tests nothing\n'; fail=$((fail+1))
+fi
+rm -f "$TMP/a9-pager-ran"
+on_a_terminal "$PAGED" "$(payload Write file_path "$PAGED/src/new.py")" bash "$HOOK"; got=$?
+if [ "$got" -eq 2 ] && [ ! -e "$TMP/a9-pager-ran" ]; then
+  printf 'ok   — A9.8 on a terminal: refused, and the pager has not run\n'; pass=$((pass+1))
+else
+  printf 'FAIL — A9.8 on a terminal: exit %s (want 2), pager %s\n' "$got" \
+    "$([ -e "$TMP/a9-pager-ran" ] && echo ran || echo 'not run')"; fail=$((fail+1))
+fi
+
 # --- Group D: the record — doc↔code drift tripwires ---------------------------------------------
 # RUNS 6-9 each found the explanatory record contradicting the code while every behavioural test
 # stayed green: the suite could not see the document, so a clean run certified nothing about the
