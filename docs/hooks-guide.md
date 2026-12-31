@@ -684,11 +684,11 @@ Keep the work in step with the agreed plan and the agreed way of running helper 
 
 A feature card is a Markdown file in `docs/features/`. Its top section has a `phase` line that reads `planning`, `implementation` or `review`. While any card still reads `planning`, and no card at `implementation` or `review` names the branch you are on, this guard refuses edits to source files and prints what to do next. Opening the gate is your decision: it takes your exact words `gate confirmed`.
 
-It lets through edits to anything under `docs/`, `.claude/`, `rules/` and `skills/`, to `settings.json`, to memory files under `projects/*/memory/`, and to Markdown files at the top level of the repository. It also lets everything through in a repository that has no `docs/features/` folder, and on a branch that a card at `implementation` or `review` claims. A planning card whose feature has already moved on to `implementation` or `review` on some branch no longer blocks anything.
+It lets through edits to anything under `docs/`, `.claude/`, `rules/` and `skills/`, to `settings.json`, to memory files under `projects/*/memory/`, and to Markdown files at the top level of the repository. It also lets everything through in a repository that has no `docs/features/` folder, and on a branch that a card at `implementation` or `review` claims. It also lets through any file that git ignores, such as a note or a result file in an ignored scratch folder. A planning card whose feature has already moved on to `implementation` or `review` on some branch no longer blocks anything.
 
 When it cannot finish its check (no `git`, no `python3`, a card it cannot read, a detached HEAD, meaning a checkout that is not on any branch) it lets the write through and says so once per session, so a broken guard is not silent.
 
-What it misses: it only watches the three edit tools, so a file changed through the shell (`sed -i`, `cat > file`, `tee`) is not checked. On a branch that is open, Claude can still write source for a different feature that is still at planning. Nothing stops a spec or checklist edit during implementation; that half of the phase gate is left to judgment. It is a guardrail, not a security boundary.
+What it misses: it only watches the three edit tools, so a file changed through the shell (`sed -i`, `cat > file`, `tee`) is not checked. On a branch that is open, Claude can still write source for a different feature that is still at planning. Nothing stops a spec or checklist edit during implementation; that half of the phase gate is left to judgment. Code in a file that git ignores passes, including new source under a broad ignore rule such as `cache/`. It is a guardrail, not a security boundary.
 
 **Examples:**
 

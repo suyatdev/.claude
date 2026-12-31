@@ -919,8 +919,8 @@ chmod 644 "$UNOPENABLE/docs/features/a.md"
 #
 # Justifiably silent, each already covered in Group A1: no payload; not a git repo; no
 # docs/features/; a path outside the root; an exempt path; nothing at planning; every planning
-# card superseded; the branch is claimed. Every one of those is an evaluation that never started
-# or one that RAN and came back "not applicable".
+# card superseded; the branch is claimed; and, covered in Group A9, git ignores the file. Every one of
+# those is an evaluation that never started or one that RAN and came back "not applicable".
 #
 # Must be audible: no interpreter (A2.1); no git on PATH (A4.5); an unreadable payload (A1.4,
 # A1.5); an unresolvable write target (A5.6); any entry skipped (A2.4, A2.15, A2.18-A2.22); the
