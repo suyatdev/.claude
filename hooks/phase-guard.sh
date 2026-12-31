@@ -33,8 +33,8 @@ LF='
 # byte-identical, since every ⊘ emits nothing. Those exits speak. Everything UPSTREAM of that
 # knowledge ("no payload", "not a repo", "never opted in") stays silent, and so does an
 # evaluation that RAN and returned "not applicable" (path outside the root, exempt path,
-# nothing at planning, every card superseded, branch claimed) — there the hook genuinely has
-# nothing to say. Two exceptions sit outside the rule, one in each direction: a missing `git`
+# nothing at planning, every card superseded, branch claimed, git ignores the file) — there the hook
+# genuinely has nothing to say. Two exceptions sit outside the rule, one in each direction: a missing `git`
 # or `python` speaks though it is upstream of the opt-in test, because it states something
 # about EVERY repo on this machine rather than about this one; and a detached HEAD speaks
 # while still allowing, because it is a deliberate policy exception, not a failure to evaluate.
@@ -528,8 +528,8 @@ if [ -n "$branches" ]; then
 fi
 
 # --- Step 9: is the current branch claimed? ----------------------------------------------
-# Both fail-opens are here rather than upstream: the only path onward from this step is deny,
-# so a transient git failure would otherwise flip the hook from fail-open to fail-everything.
+# Both fail-opens are here rather than upstream: the only path onward from this step leads to the
+# deny, so a transient git failure would otherwise flip the hook from fail-open to fail-everything.
 branch=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null) ||
   { warn_once nogit "${sid_payload:-$sid_env}" "$NOGIT_MSG"; exit 0; }
 [ -n "$branch" ] ||
@@ -552,6 +552,14 @@ done
 IFS=$old_ifs
 
 # --- Step 10: deny -----------------------------------------------------------------------
+# One question first: a file git ignores is scratch work (briefs, job notes, results), not
+# implementation code. Asked only here, so an edit that is allowed anyway costs nothing more.
+# Exit 1 (not ignored) and any error fall through to the deny. The full path, because a short one
+# beginning with `:` is read as pathspec magic. fsmonitor off and no lazy fetch, because either
+# can start a program named in the repository's own settings.
+# docs/features/phase-guard-ignored-files.md.
+GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false -C "$root" check-ignore -q -- "$root/$rel" 2>/dev/null && exit 0
+
 # All four elements of the Deny message contract, because a block that says only "no" sends
 # the session hunting for a bypass — which is the failure this message exists to prevent.
 # The phase is printed as the constant `planning` rather than echoed back from the file:

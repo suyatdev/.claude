@@ -136,8 +136,10 @@ No ADR: it is one more exemption of the kind that the hook has had from the star
 
 - [x] 0 — Compliance and observability judges on this card (Opus xhigh); fix findings; commit card and ledger rows
   - PASS round 2, committed as passed in df8a73ad. Gate confirmed 2026-12-31.
-- [ ] 1 — Tests first: a new group A9 in `hooks/phase-guard.test.sh` with the scenarios above; see it red for the right reason and write that down under *Verification*
-- [ ] 2 — Code: R1; the suite green; commit
+- [x] 1 — Tests first: a new group A9 in `hooks/phase-guard.test.sh` with the scenarios above; see it red for the right reason and write that down under *Verification*
+  - Done 2026-12-31: red 183/7, see below.
+- [x] 2 — Code: R1; the suite green; commit
+  - Also updated the two comments in `hooks/phase-guard.sh` that the new exit made wrong.
 - [ ] 3 — Texts: R3; `hooks/dashboard/build_guide.test.py` green
 - [ ] 4 — Reviewer (Opus xhigh), observability judge, pull request
 - [ ] 5 — After the merge and the pull: hand two requests straight to `~/.claude/hooks/phase-guard.sh`, a write into an ignored folder and one into a source file of a throwaway repository. (Not through the launcher: the switch is off, so it
@@ -145,4 +147,6 @@ No ADR: it is one more exemption of the kind that the hook has had from the star
 
 ## Verification
 
-Empty until task 1.
+- **Before group A9** (2026-12-31): `bash hooks/phase-guard.test.sh`, 159 passed, 0 failed.
+- **Task 1, red:** 183 passed, 7 failed. The 4 ignored files were refused (exit 2), and the 3 rows "the hook asked git" counted 0. Both "the bare question starts the program" controls passed.
+- **Task 2, green:** 190 passed, 0 failed. On a scratch copy, leaving out `core.fsmonitor=false` or `GIT_NO_LAZY_FETCH=1`, or asking with the short path, each fails only its own rows.
