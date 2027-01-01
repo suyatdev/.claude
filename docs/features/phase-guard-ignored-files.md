@@ -1,7 +1,7 @@
 ---
 phase: review
 model_tier: high
-branch: bugfix/phase-guard-ignored-files
+branch: none  # merged in PR #138 (e5294f5d); the branch is deleted
 ---
 
 # phase-guard lets files through that git ignores
@@ -145,7 +145,7 @@ No ADR: it is one more exemption of the kind that the hook has had from the star
   - Also updated the sentence under the order of operations in `phase-guard-hook.md` that the new exit made wrong.
 - [x] 4 — Reviewer (Opus xhigh), observability judge, pull request
   - Done 2026-12-31: pull request #138; results under *Verification*.
-- [ ] 5 — After the merge and the pull: hand two requests straight to `~/.claude/hooks/phase-guard.sh`, a write into an ignored folder and one into a source file of a throwaway repository. (Not through the launcher: the switch is off, so it
+- [x] 5 — After the merge and the pull: hand two requests straight to `~/.claude/hooks/phase-guard.sh`, a write into an ignored folder and one into a source file of a throwaway repository. (Not through the launcher: the switch is off, so it
   would let both through.) Then tell Mark that he can switch `phase-guard` back on; after that, one refused edit through Claude Code itself
 
 ## Verification
@@ -160,4 +160,6 @@ No ADR: it is one more exemption of the kind that the hook has had from the star
   - A comment in `hooks/worktree-guard.sh` cited line numbers of `phase-guard.sh` that this change moved. It names Step 10 now.
 - **After the review:** `phase-guard.test.sh` 196 passed, `worktree-guard.test.sh` 243 passed and 1 skipped, `build_guide.test.py` 78 passed. On scratch copies, undoing each of the three points in the line fails only its own rows.
 - **Observability judge** (Opus xhigh, 2026-12-31, on 06b6b00f): low risk, high confidence, one concern (traceability). From its findings: "What could slip through" now names all of `hooks/state/`, not only the switches.
-  The message of e9e73eb8 says 143 refusals were in ignored folders; git confirmed 141. The step 8 gap under task 2 still has no card of its own.
+  The message of e9e73eb8 says 143 refusals were in ignored folders; git confirmed 141. The step 8 gap under task 2 has its own card since 2027-01-01: `docs/features/phase-guard-partial-clone.md`.
+- **Task 5** (2027-01-01, pull request #138 merged as e5294f5d and pulled): handed straight to the live hook, a write into an ignored folder passed (exit 0, no text) and one into a source file was refused (exit 2).
+  Mark then switched `phase-guard` back on. Through Claude Code itself, in the same throwaway repository, `src/new.py` was refused with the usual text and `out/result.md` was written. Card closed.
