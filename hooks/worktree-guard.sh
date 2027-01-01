@@ -742,7 +742,7 @@ common_dir=$(git -C "$fp_phys" rev-parse --path-format=absolute --git-common-dir
 # --- the deny -----------------------------------------------------------------------------
 # All five elements the card's Deny message contract names (:1438): what was blocked, why,
 # the state that caused it, the legitimate fixes, and a NARROW closing claim. The shape comes
-# from phase-guard.sh:537-561, whose comment counts FOUR without listing them; which element
+# from Step 10 of phase-guard.sh, whose comment counts FOUR without listing them; which element
 # the card's fifth corresponds to is not determinable from that file, so no mapping is claimed
 # here. Follow the card's list, which is the one written out. Element 4
 # names the real escape hatches — settings.json is exempt so the registration stays

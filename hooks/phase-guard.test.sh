@@ -919,8 +919,8 @@ chmod 644 "$UNOPENABLE/docs/features/a.md"
 #
 # Justifiably silent, each already covered in Group A1: no payload; not a git repo; no
 # docs/features/; a path outside the root; an exempt path; nothing at planning; every planning
-# card superseded; the branch is claimed. Every one of those is an evaluation that never started
-# or one that RAN and came back "not applicable".
+# card superseded; the branch is claimed; and, covered in Group A9, git ignores the file. Every one of
+# those is an evaluation that never started or one that RAN and came back "not applicable".
 #
 # Must be audible: no interpreter (A2.1); no git on PATH (A4.5); an unreadable payload (A1.4,
 # A1.5); an unresolvable write target (A5.6); any entry skipped (A2.4, A2.15, A2.18-A2.22); the
@@ -1178,6 +1178,173 @@ deny    "A8.3 a real planning card still denies beside an excluded .spec.md" "$A
 err_has   "A8.3b names real.md"      'docs/features/real\.md'
 err_lacks "A8.3c does not name real.spec.md" 'docs/features/real\.spec\.md'
 no_flag_for a8-mixed "A8.3d ...and the deny is the only thing that fired — no noparse flag"
+
+# --- Group A9: a file that git ignores is let through ----------------------------------------------
+# docs/features/phase-guard-ignored-files.md. Step 10 asks git one question before it refuses.
+
+# The refusal must stay word for word, so every "still refused" row compares the whole of stderr
+# with this text, not just the exit code.
+deny_as_today() { # $1 desc, $2 cwd, $3 payload, $4 path relative to the repo
+  local desc="$1" want="$TMP/want.$((n+1))"
+  cat > "$want" <<EOF
+phase-guard: write blocked — $4
+
+Implementation is not authorized on this branch: a feature file is still at
+phase: planning, and no feature file records this branch as its own.
+
+  current branch: main
+
+Still at planning:
+  - docs/features/a.md — phase: planning
+
+Two legitimate fixes (feature files live under docs/, which this guard never blocks):
+  1. Open the gate — on the literal user phrase "gate confirmed", advance the file
+     to phase: implementation and record its branch: main
+  2. If the file is stale or abandoned, advance or delete it.
+
+There is no bypass environment variable; this guard ships without one by design.
+EOF
+  deny "$desc" "$2" "$3"
+  if cmp -s "$want" "$err"; then
+    printf 'ok   — %s, with the text of today\n' "$desc"; pass=$((pass+1))
+  else
+    printf 'FAIL — %s: stderr is not the text of today: %s\n' "$desc" "$(cat "$err")"; fail=$((fail+1))
+  fi
+}
+
+ignore_fixture() { # $1 dir — opted in, one plan no branch claims, the three ignore rules committed
+  mkrepo "$1"; feature_file "$1" docs/features/a.md planning none
+  mkdir -p "$1/src" "$1/out"
+  printf '/out/\n*.tmp\n!keep.tmp\n' > "$1/.gitignore"
+  ( cd "$1" && git add .gitignore && git commit -q -m ignore )
+}
+
+IGN="$TMP/a9-ignored"; ignore_fixture "$IGN"
+printf 'x = 1\n' > "$IGN/out/tracked.py"
+( cd "$IGN" && git add -f out/tracked.py && git commit -q -m tracked )
+ln -s src "$IGN/alias"
+
+for f in out/result.md out/deep/x.py notes.tmp out/é.py; do
+  allow_silent "A9.1 ignored, let through in silence: $f" "$IGN" "$(payload Write file_path "$IGN/$f")"
+done
+
+for f in src/new.py keep.tmp .gitignore out/tracked.py alias/new.py :out/x.py; do
+  deny_as_today "A9.2 not ignored, still refused: $f" "$IGN" "$(payload Write file_path "$IGN/$f")" "$f"
+done
+
+# A9.3 — git cannot answer. The shim's own line on stderr must not reach the refusal, and the log
+# proves the question was asked at all: without it the row passes on a hook that never asks.
+export GIT_SHIM_IGN_LOG="$TMP/a9-asked.log"
+SHIM_IGNFAIL="$TMP/shim-ignore-fails"
+# shellcheck disable=SC2016  # the shim resolves these, not this script.
+make_git_shim "$SHIM_IGNFAIL" '  *" check-ignore "*) printf "%s\n" "$*" >> "$GIT_SHIM_IGN_LOG"; echo "fatal: shim" >&2; exit 128 ;;'
+with_git_shim "$SHIM_IGNFAIL" deny_as_today "A9.3 check-ignore ends with an error, still refused" \
+  "$IGN" "$(payload Write file_path "$IGN/out/result.md")" out/result.md
+count_is "A9.3b ...and it was asked" 1 "$GIT_SHIM_IGN_LOG" 'check-ignore'
+
+# A9.4 — asking starts nothing. Each repository first proves, with the bare question, that it CAN
+# start its program; a fixture that cannot would make the row after it pass for nothing.
+evil_program() { # $1 path of the script, $2 marker it leaves behind
+  printf '#!/bin/sh\n: > "%s"\nexit 1\n' "$2" > "$1"; chmod +x "$1"
+}
+SHIM_IGNSEEN="$TMP/shim-ignore-seen"
+# shellcheck disable=SC2016  # same: logs, then falls through to the real git.
+make_git_shim "$SHIM_IGNSEEN" '  *" check-ignore "*) printf "%s\n" "$*" >> "$GIT_SHIM_IGN_LOG" ;;'
+
+starts_nothing() { # $1 label, $2 repo, $3 marker
+  rm -f "$3"
+  git -C "$2" check-ignore -q -- "$2/src/new.py" >/dev/null 2>&1
+  if [ -e "$3" ]; then
+    printf 'ok   — %s control: the bare question starts the program\n' "$1"; pass=$((pass+1))
+  else
+    printf 'FAIL — %s control: the bare question started nothing, so the fixture tests nothing\n' "$1"
+    fail=$((fail+1))
+  fi
+  rm -f "$3"
+  : > "$GIT_SHIM_IGN_LOG"
+  with_git_shim "$SHIM_IGNSEEN" deny_as_today "$1 refused" "$2" \
+    "$(payload Write file_path "$2/src/new.py")" src/new.py
+  count_is "$1 ...the hook asked about ignored files" 1 "$GIT_SHIM_IGN_LOG" 'check-ignore'
+  if [ -e "$3" ]; then
+    printf 'FAIL — %s the program ran\n' "$1"; fail=$((fail+1))
+  else
+    printf 'ok   — %s the program has not run\n' "$1"; pass=$((pass+1))
+  fi
+}
+
+FSM="$TMP/a9-fsmonitor"; ignore_fixture "$FSM"
+evil_program "$TMP/a9-fsm.sh" "$TMP/a9-fsm-ran"
+git -C "$FSM" config core.fsmonitor "$TMP/a9-fsm.sh"
+starts_nothing "A9.4 core.fsmonitor:" "$FSM" "$TMP/a9-fsm-ran"
+
+# A partial clone whose .gitignore a sparse checkout left out. Merely deleting the file is not
+# enough: git reads the index copy, and fetches it, only for an entry marked skip-worktree. The
+# plan card stays untracked, or step 8 would fetch it and start the program on its own.
+UPSRC="$TMP/a9-upstream"; ignore_fixture "$UPSRC"
+printf 'y = 2\n' > "$UPSRC/src/keep.py"
+( cd "$UPSRC" && git add src/keep.py && git commit -q -m src && git config uploadpack.allowFilter true )
+PART="$TMP/a9-partial"
+git clone -q --no-checkout --filter=blob:none "file://$UPSRC" "$PART"
+( cd "$PART" && git sparse-checkout set --no-cone '/src/' && git checkout -q main )
+feature_file "$PART" docs/features/a.md planning none
+evil_program "$TMP/a9-up.sh" "$TMP/a9-up-ran"
+git -C "$PART" config remote.origin.uploadpack "$TMP/a9-up.sh"
+starts_nothing "A9.4 partial clone:" "$PART" "$TMP/a9-up-ran"
+
+# A9.5 — an open gate stays open, and git is not asked. Its counterpart, that the same shim does
+# see the question when the gate is shut, is A9.4's "the hook asked".
+OPENG="$TMP/a9-open"; ignore_fixture "$OPENG"
+feature_file "$OPENG" docs/features/b.md implementation main
+: > "$GIT_SHIM_IGN_LOG"
+with_git_shim "$SHIM_IGNSEEN" allow_silent "A9.5 a claimed branch is let through" "$OPENG" \
+  "$(payload Write file_path "$OPENG/src/new.py")"
+count_is "A9.5b ...without asking git about ignored files" 0 "$GIT_SHIM_IGN_LOG" 'check-ignore'
+
+# A9.6 — the question goes to the FILE'S repository, like every step before it (group A6). The rows
+# above all stand in the target repository, so they pass just as well on a hook that asks the
+# session's. The worktree lies in a folder its main checkout ignores: asked there, its source would
+# count as ignored.
+allow_silent "A9.6 cwd in another repo, ignored file, let through" "$BARE" \
+  "$(payload Write file_path "$IGN/out/result.md")"
+IGNWT="$TMP/a9-worktree"; ignore_fixture "$IGNWT"
+( cd "$IGNWT" && git worktree add -q -b linked out/w )
+feature_file "$IGNWT/out/w" docs/features/a.md planning none
+deny "A9.6b cwd in the main checkout, source in a worktree under an ignored folder, denies" "$IGNWT" \
+  "$(payload Write file_path "$IGNWT/out/w/src/new.py")"
+
+# A9.7 — a relative target means the session's folder, not the repository root: from src/, this is
+# src/out/x.py, which "/out/" does not cover.
+deny_as_today "A9.7 a relative target is resolved before git is asked" "$IGN/src" \
+  "$(payload Write file_path out/x.py)" src/out/x.py
+
+# A9.8 — one more setting that can start a program: git honours pager.check-ignore, but only when
+# stdout is a terminal, so this row needs one.
+on_a_terminal() { # $1 cwd, $2 stdin, then a command — stdout is a pseudo-terminal, exit code passed on
+  python3 -c '
+import os, pty, subprocess, sys
+master, slave = pty.openpty()
+done = subprocess.run(sys.argv[3:], cwd=sys.argv[1], input=sys.argv[2].encode(),
+                      stdout=slave, stderr=subprocess.DEVNULL)
+os.close(slave); os.close(master)
+sys.exit(done.returncode)' "$@"
+}
+PAGED="$TMP/a9-pager"; ignore_fixture "$PAGED"
+evil_program "$TMP/a9-pager.sh" "$TMP/a9-pager-ran"
+git -C "$PAGED" config pager.check-ignore "$TMP/a9-pager.sh"
+on_a_terminal "$PAGED" "" git check-ignore -q -- "$PAGED/src/new.py"
+if [ -e "$TMP/a9-pager-ran" ]; then
+  printf 'ok   — A9.8 control: the bare question starts the pager\n'; pass=$((pass+1))
+else
+  printf 'FAIL — A9.8 control: the bare question started nothing, so the fixture tests nothing\n'; fail=$((fail+1))
+fi
+rm -f "$TMP/a9-pager-ran"
+on_a_terminal "$PAGED" "$(payload Write file_path "$PAGED/src/new.py")" bash "$HOOK"; got=$?
+if [ "$got" -eq 2 ] && [ ! -e "$TMP/a9-pager-ran" ]; then
+  printf 'ok   — A9.8 on a terminal: refused, and the pager has not run\n'; pass=$((pass+1))
+else
+  printf 'FAIL — A9.8 on a terminal: exit %s (want 2), pager %s\n' "$got" \
+    "$([ -e "$TMP/a9-pager-ran" ] && echo ran || echo 'not run')"; fail=$((fail+1))
+fi
 
 # --- Group D: the record — doc↔code drift tripwires ---------------------------------------------
 # RUNS 6-9 each found the explanatory record contradicting the code while every behavioural test

@@ -271,7 +271,12 @@ an existing one). Exit 0 = allow silently; exit 2 = deny with reason on stderr.
    *(`review` added by `docs/features/trim-safety-followups.md`, item B. The claim set is built in
    step 7's parse loop; this sentence and the decision-table row above are the same rule stated
    twice, so they move together.)*
-10. Otherwise **deny (exit 2)**.
+10. Otherwise **deny (exit 2)**, unless git ignores the file. Asked once, and only here:
+    `GIT_NO_LAZY_FETCH=1 git -c core.fsmonitor=false -C "$root" check-ignore -q -- "$root/$rel" >/dev/null 2>&1`.
+    Exit 0 (ignored) → ⊘. Exit 1 and any error → deny. A tracked file counts as not ignored. The full
+    path, so a name beginning with `:` is not read as pathspec magic; fsmonitor off, no lazy fetch and
+    no terminal for a pager, so asking starts no program named in the repository's settings
+    (`docs/features/phase-guard-ignored-files.md`).
 
 **Fail-closed only at step 10** — after a `planning` file is positively identified, confirmed
 un-superseded, and the branch confirmed unclaimed *and not detached*. Everything upstream fails open
@@ -281,7 +286,7 @@ closed because it guards one rare command where a false block costs a single ret
 
 **The two git subprocesses in steps 8–9 are covered by that rule explicitly** (added round 2,
 compliance `core-conduct/explicit-error-handling`). Steps 1–7 each named a ⊘ exit; steps 8–9
-originally named none, and the only path onward from them is *deny* — so a transient `git` failure
+originally named none, and the only path onward from them leads to the *deny* — so a transient `git` failure
 would have flipped the hook from fail-open to fail-everything, inverting Q3's own principle in the
 two steps most likely to fail on a large repo.
 
@@ -340,6 +345,7 @@ policy exception rather than an evaluation failure, and an unannounced one was a
 | Nothing at `planning` | 7 | The ordinary quiet case |
 | Every `planning` card superseded | 8 | Their gates already opened |
 | Branch is claimed | 9 | A legitimate, positive allow |
+| Git ignores the file | 10 | Scratch work (briefs, job notes, results), not implementation code |
 
 **Must be audible** — the guard is off where it would otherwise have been enforcing:
 
