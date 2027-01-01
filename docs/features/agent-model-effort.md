@@ -54,11 +54,21 @@ Model and effort are read from each run record.
 **Started as a terminal pane** (`claude -p --agent <name>`, the command `panes/run-pane-agent.sh` runs):
 
 - Model: followed the agent file (`builder` on Sonnet, `compliance-judge` on Opus, with the default set to Haiku).
-- Effort: **did not follow the agent file.** `builder` ran at `xhigh`, the level saved for Sonnet 5.6 in the live
-  `settings.json`. Adding `--effort medium` to the command did set it.
+- Effort: **did not follow the agent file.** `builder` ran at `xhigh`, the level in the live `settings.json` (saved
+  for Sonnet 5.6, and as the general level). `compliance-judge` ran at `low` when the settings were forced to `low`.
+  Adding `--effort medium` to the `builder` command did set it.
 
 Open issue: a paned agent takes its effort from `settings.json`, not its agent file. Fixing it means
-`panes/run-pane-agent.sh` passing `--effort`, which was not in the approved change.
+`panes/run-pane-agent.sh` passing `--effort`, which was not in the approved change. Until then, the first Spec
+scenario above and the "set only in `agents/*.md`" wording in `rules/gates.md` hold for starts inside a chat;
+in a pane they hold for the model only.
+
+Trade-offs, raised by the observability judge (risk low, confidence high, on commit 8495f929):
+
+- `superpowers:subagent-driven-development` moves a stuck builder to a stronger model in fix rounds 4-5. The new rule
+  stops that unless Mark names a model for that run.
+- The built-in `Plan` skips the CLAUDE.md files. This one loads them, so it follows the house rules but costs more to
+  start. `omitClaudeMd: true` would reverse that.
 
 Not checked: `Plan` and `observability-judge` started as panes, and whether the new rule is followed in real
 `superpowers:subagent-driven-development` work. No repo test suite was found that opens the edited agent, rule or
