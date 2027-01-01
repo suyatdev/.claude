@@ -119,7 +119,7 @@ Scenario: an open gate stays open
 - Code in an ignored file. Such a draft can be copied into place later, or the ignore rule can change; from the moment it is tracked it is refused again.
 - **New source under a broad ignore rule.** With a rule such as `plugins/` or `cache/`, a new `src/plugins/feature.py` passes, and `git status` does not show it either (measured). In 54 checkouts on this Mac the ignored files are
   build output, installed packages and scratch scripts, not project source.
-- Notes in `hooks/state/switches/` can be written with the edit tools during planning, because that folder is ignored. The shell could always do that.
+- Notes in `hooks/state/` can be written with the edit tools during planning, because that folder is ignored: the hook switches, and also the approvals of the secret guard, the notes of quiet mode and the test receipts. The shell could always do that.
 - A file that is itself a link, lies in an ignored folder and points to tracked source; and a tracked file in an ignored folder when its name is typed in other capitals. Both are rare.
 - Whoever changes the ignore rules can open the gate. `.gitignore` itself stays refused during planning. `.git/info/exclude` does not: the hook lets that write through today, with a
   note (measured). The hook is a reminder, not a lock.
@@ -143,7 +143,8 @@ No ADR: it is one more exemption of the kind that the hook has had from the star
   - Found, not fixed (outside this card; same on `main`): in a partial clone where a tracked plan card's content was never downloaded, step 8 starts the program in `remote.origin.uploadpack`, and the hook then lets the write through (measured 2026-12-31 in a throwaway clone).
 - [x] 3 — Texts: R3; `hooks/dashboard/build_guide.test.py` green
   - Also updated the sentence under the order of operations in `phase-guard-hook.md` that the new exit made wrong.
-- [ ] 4 — Reviewer (Opus xhigh), observability judge, pull request
+- [x] 4 — Reviewer (Opus xhigh), observability judge, pull request
+  - Done 2026-12-31: pull request #138; results under *Verification*.
 - [ ] 5 — After the merge and the pull: hand two requests straight to `~/.claude/hooks/phase-guard.sh`, a write into an ignored folder and one into a source file of a throwaway repository. (Not through the launcher: the switch is off, so it
   would let both through.) Then tell Mark that he can switch `phase-guard` back on; after that, one refused edit through Claude Code itself
 
@@ -158,3 +159,5 @@ No ADR: it is one more exemption of the kind that the hook has had from the star
   - `pager.check-ignore` could start a program when the hook's output is a terminal. The line now ends in `>/dev/null 2>&1`, not `2>/dev/null` as in R1; row A9.8 was red before that (195 passed, 1 failed).
   - A comment in `hooks/worktree-guard.sh` cited line numbers of `phase-guard.sh` that this change moved. It names Step 10 now.
 - **After the review:** `phase-guard.test.sh` 196 passed, `worktree-guard.test.sh` 243 passed and 1 skipped, `build_guide.test.py` 78 passed. On scratch copies, undoing each of the three points in the line fails only its own rows.
+- **Observability judge** (Opus xhigh, 2026-12-31, on 06b6b00f): low risk, high confidence, one concern (traceability). From its findings: "What could slip through" now names all of `hooks/state/`, not only the switches.
+  The message of e9e73eb8 says 143 refusals were in ignored folders; git confirmed 141. The step 8 gap under task 2 still has no card of its own.
