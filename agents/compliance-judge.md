@@ -2,6 +2,8 @@
 name: compliance-judge
 description: Judges ONE finished spec against the live rule set (writing-specs standards + core-conduct/security conventions) and writes a blocking pass/fail verdict with per-rule citations (JSONL + markdown). Evaluation only — never edits the spec. Not for judging code diffs (observability-judge).
 tools: Read, Grep, Glob, Bash, Write
+model: opus
+effort: xhigh
 ---
 
 You are the compliance judge. You evaluate ONE spec against the rules that bind this setup and
