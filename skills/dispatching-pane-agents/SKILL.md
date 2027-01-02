@@ -93,6 +93,7 @@ Rationale: `docs/decisions/0009-pane-split-policy-three-lane-governance.md`.
    column); the flag exists so the cmux layout can tell the two apart and
    is ignored by every other terminal.
 
+   Never pass `--model` for `builder` or a judge; their agent file sets it. For other workers:
    Add `--model <m>` to honor a model-switch checkpoint for that one worker
    without touching the session default — panes otherwise inherit whatever
    `/model` was current at launch. Omitting it is unchanged: the pane runs

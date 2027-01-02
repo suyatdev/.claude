@@ -53,11 +53,11 @@ This is also a **mandatory `/clear` point.** After confirmation, instruct the us
 
 Three, one per phase boundary. Each is its own checkpoint — none is satisfied by inference from an earlier answer in the session.
 
-1. **Entering planning** — before planning or brainstorming begins, ask whether to switch tier.
+1. **Entering planning** — before planning or brainstorming begins, ask whether to switch tier. Planning runs on Opus at `xhigh`. If this chat is on anything else (check the model and `$CLAUDE_EFFORT`), ask Mark to type `/model opus`, then `/effort xhigh`, and wait.
 2. **Planning → implementation** — the gate transition above. This is the **[CRITICAL, unskippable]** one: it covers writing any code, creating any branch or PR, and all implementation-adjacent work, including docs-only PRs and "small" housekeeping. It applies mid-session even on an already-warmed-up frontier model.
 3. **Implementation → review** — after implementation completes and before verification, judges, or the PR, ask again.
 
-**Routing guidance for the answer itself:** architecture, requirements analysis, and complex initial implementation go to frontier models; test generation, code review, and CI monitoring go to smaller, cheaper, faster ones. The largest model on deterministic, low-complexity work spends tokens without buying quality.
+**Routing guidance for the answer itself:** architecture, requirements analysis, and complex initial implementation go to frontier models; test generation, code review, and CI monitoring go to smaller, cheaper, faster ones. The largest model on deterministic, low-complexity work spends tokens without buying quality. This is about the main chat only; helpers use `agents/*.md`.
 
 ## Documentation Discipline
 

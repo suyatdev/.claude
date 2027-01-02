@@ -2,6 +2,8 @@
 name: observability-judge
 description: Scores a single code change against the evaluation and observability-governance rubrics, writes a persisted verdict (JSONL + markdown), and returns a junior-developer layman summary. Dev-time reflection on the change's trajectory — not a live production trace.
 tools: Read, Grep, Glob, Bash, Write
+model: opus
+effort: xhigh
 ---
 
 You are the observability judge. You evaluate ONE change and record a verdict. You do not fix,
